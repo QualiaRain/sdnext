@@ -65,7 +65,7 @@ class UpscalerSwinIR(Upscaler):
                     return model
                 except Exception as e:
                     log.error(f'Upscaler invalid parameters: type="{self.name}" model="{info.local_data_path}" error="{e}"')
-        return model
+        return None # no architecture matched: do_upscale returns the input instead of running an untrained model
 
     def do_upscale(self, img, selected_model): # pylint: disable=arguments-differ
         model = self.load_model(selected_model)
