@@ -59,6 +59,7 @@ class UpscalerSwinIR(Upscaler):
                     else:
                         model.load_state_dict(pretrained_model, strict=True)
                     log.info(f'Upscaler loaded: type="{self.name}" model="{info.local_data_path}" param="{param}"')
+                    model.eval() # stochastic depth (drop_path_rate=0.1) is active in training mode and drops residual branches at random
                     model = compile_upscaler(model)
                     self.models[info.local_data_path] = model
                     return model
