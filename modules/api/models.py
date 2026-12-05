@@ -265,7 +265,7 @@ class ItemExtension(BaseModel):
 
 class ItemScheduler(BaseModel):
     name: str = Field(title="Name", description="Scheduler name")
-    cls: str = Field(title="Class", description="Scheduler class name")
+    cls: str | None = Field(title="Class", description="Scheduler class name, null for the Default entry and the group separator rows")
     options: dict[str, Any] = Field(title="Options", description="Dictionary of scheduler options")
 
 ### request/response classes
