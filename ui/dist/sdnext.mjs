@@ -10497,10 +10497,10 @@ function readCardDescription(page, item) {
     setENState({ op: "readCardDescription", page, item });
   });
 }
-function getCardsForActivePage() {
+function getCardsForActivePage(tabName = getENActiveTab()) {
   const pageName = getENActivePage();
   if (!pageName) return [];
-  let allCards = Array.from(gradioApp().querySelectorAll(".extra-network-cards > .card"));
+  let allCards = Array.from(gradioApp().querySelectorAll(`#${tabName}_extra_tabs .extra-network-cards > .card`));
   allCards = allCards.filter((el2) => el2.dataset.page?.toLowerCase().includes(pageName.toLowerCase()));
   return allCards;
 }
@@ -10758,12 +10758,27 @@ function refeshDetailsEN(args) {
   enDirty = false;
   return args;
 }
-function refreshENpage() {
-  if (getCardsForActivePage().length === 0) {
-    const tabName = getENActiveTab();
+function refreshENpage(tabName = getENActiveTab()) {
+  if (getCardsForActivePage(tabName).length === 0) {
     const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
     if (btnRefresh) btnRefresh.click();
   }
+}
+var enFirstAccess = /* @__PURE__ */ new Set();
+function buildENpageOnFirstAccess(tabName, retries = 20) {
+  if (!gradioApp().getElementById(`${tabName}_extra_tabs`)?.checkVisibility()) return;
+  if (tabName !== getENActiveTab()) {
+    if (retries > 0) setTimeout(() => buildENpageOnFirstAccess(tabName, retries - 1), 250);
+    return;
+  }
+  const pageName = getENActivePage();
+  if (!pageName || enFirstAccess.has(`${tabName}/${pageName}`)) return;
+  if (gradioApp().querySelector(`#${tabName}_extra_tabs .extra-networks-page > .pending`)) {
+    setTimeout(() => buildENpageOnFirstAccess(tabName, retries), 500);
+    return;
+  }
+  enFirstAccess.add(`${tabName}/${pageName}`);
+  refreshENpage(tabName);
 }
 function setupExtraNetworksForTab(tabName) {
   let tabs = gradioApp().querySelector(`#${tabName}_extra_tabs`);
@@ -10854,6 +10869,15 @@ function setupExtraNetworksForTab(tabName) {
   if (settingsEl) resizeObserver.observe(settingsEl);
   if (interfaceEl) resizeObserver.observe(interfaceEl);
   if (!en) return;
+  const extraTabs = gradioApp().getElementById(`${tabName}_extra_tabs`);
+  if (window.opts.extra_network_skip_indexing && extraTabs && !en.contains(extraTabs)) {
+    new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) buildENpageOnFirstAccess(tabName);
+    }).observe(extraTabs);
+    tabs.addEventListener("click", (e) => {
+      if (e.target.closest("button")?.parentElement === tabs) setTimeout(() => buildENpageOnFirstAccess(tabName), 0);
+    });
+  }
   let lastView;
   let heightInitialized = false;
   const intersectionObserver = new IntersectionObserver((entries) => {

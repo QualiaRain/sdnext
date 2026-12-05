@@ -190,10 +190,10 @@ function readCardDescription(page, item) {
   });
 }
 
-function getCardsForActivePage() {
+function getCardsForActivePage(tabName = getENActiveTab()) {
   const pageName = getENActivePage();
   if (!pageName) return [];
-  let allCards = Array.from<any>(gradioApp().querySelectorAll('.extra-network-cards > .card'));
+  let allCards = Array.from<any>(gradioApp().querySelectorAll(`#${tabName}_extra_tabs .extra-network-cards > .card`));
   allCards = allCards.filter((el) => el.dataset.page?.toLowerCase().includes(pageName.toLowerCase()));
   // log('getCardsForActivePage', pagename, cards.length);
   return allCards;
@@ -523,13 +523,30 @@ function refeshDetailsEN(args) {
 }
 
 // refresh on en show
-function refreshENpage() {
-  if (getCardsForActivePage().length === 0) {
+function refreshENpage(tabName = getENActiveTab()) {
+  if (getCardsForActivePage(tabName).length === 0) {
     // log('refreshENpage');
-    const tabName = getENActiveTab();
     const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
     if (btnRefresh) btnRefresh.click();
   }
+}
+
+// with "build info on first access" pages start empty and are built by a refresh when first shown, once per tab and page
+const enFirstAccess = new Set<string>();
+function buildENpageOnFirstAccess(tabName: string, retries = 20) {
+  if (!gradioApp().getElementById(`${tabName}_extra_tabs`)?.checkVisibility()) return;
+  if (tabName !== getENActiveTab()) { // main tab still switching, as modern ui does once at startup
+    if (retries > 0) setTimeout(() => buildENpageOnFirstAccess(tabName, retries - 1), 250);
+    return;
+  }
+  const pageName = getENActivePage();
+  if (!pageName || enFirstAccess.has(`${tabName}/${pageName}`)) return;
+  if (gradioApp().querySelector(`#${tabName}_extra_tabs .extra-networks-page > .pending`)) { // a refresh of this tab is still running and gradio drops another click until it is done
+    setTimeout(() => buildENpageOnFirstAccess(tabName, retries), 500);
+    return;
+  }
+  enFirstAccess.add(`${tabName}/${pageName}`);
+  refreshENpage(tabName);
 }
 
 // init
@@ -636,6 +653,15 @@ function setupExtraNetworksForTab(tabName) {
 
   // en style
   if (!en) return;
+  const extraTabs = gradioApp().getElementById(`${tabName}_extra_tabs`);
+  if (window.opts.extra_network_skip_indexing && extraTabs && !en.contains(extraTabs)) { // modern ui shows the pages outside of en, so the observer below never sees them
+    new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) buildENpageOnFirstAccess(tabName);
+    }).observe(extraTabs);
+    tabs.addEventListener('click', (e) => { // page selected
+      if ((e.target as HTMLElement).closest('button')?.parentElement === tabs) setTimeout(() => buildENpageOnFirstAccess(tabName), 0);
+    });
+  }
   let lastView;
   let heightInitialized = false;
   const intersectionObserver = new IntersectionObserver((entries) => {
