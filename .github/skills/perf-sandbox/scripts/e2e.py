@@ -12,7 +12,7 @@ Requires a running server with the model loaded.
 Usage:
     venv/bin/python e2e.py [--url http://127.0.0.1:7860] [--runs 3] [--model Diffusers/tiny-sd] [--json out.json] [--compare ref.json]
 
-With --compare the exit code is 1 when any hash differs from the reference file.
+With --compare the exit code is 1 when any hash differs from the reference file, or when a case returned no images (here or in the reference).
 """
 import io
 import sys
@@ -90,14 +90,19 @@ def main():
         _res, out['img2img_512_20'] = run_case(args, '/sdapi/v1/img2img', payload)
         print('img2img_512_20', json.dumps(out['img2img_512_20']), flush=True)
 
+    empty = [k for k, v in out.items() if isinstance(v, dict) and not v['hashes']] # no images means the request failed, for example while the model was still loading
+    if empty:
+        print(f'error: no images returned for {empty}; not a usable result')
     if args.json:
         with open(args.json, 'w', encoding='utf8') as f:
             json.dump(out, f, indent=2)
+        if empty:
+            return 1
     if args.compare:
         with open(args.compare, encoding='utf8') as f:
             ref = json.load(f)
         bad = [k for k, v in out.items() if isinstance(v, dict) and k in ref and v['hashes'] != ref[k]['hashes']]
-        missing = [k for k in ref if isinstance(ref[k], dict) and k not in out]
+        missing = [k for k in ref if isinstance(ref[k], dict) and (k not in out or not ref[k]['hashes'] or k in empty)]
         print(f'compare: reference={args.compare} differ={bad} missing={missing} result={"identical" if not bad and not missing else "DIFFERENT"}')
         return 1 if bad or missing else 0
     return 0

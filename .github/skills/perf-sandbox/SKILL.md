@@ -49,7 +49,7 @@ bash $S/mkwt.sh my-change     # one copy per variant you want to compare
 ## Running The App
 
 ```bash
-bash $S/run-app.sh <copy> <port> [extra launch.py args]   # waits until the API answers, prints pid and log path
+bash $S/run-app.sh <copy> <port> [extra launch.py args]   # waits until startup has finished and the API answers, prints pid and log path
 bash $S/stop-app.sh <copy> <port>
 bash $S/stop-app.sh --all                                 # stop every server any copy started; only when nothing else on the machine still needs one
 ```

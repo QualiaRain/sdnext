@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start SD.Next from a working copy on its own port and wait until the API answers.
+# Start SD.Next from a working copy on its own port and wait until startup has finished (including the startup model load) and the API answers.
 #
 # Usage: run-app.sh <copy> <port> [extra launch.py args]
 #   Log: <copy>/tmp/server-<port>.log   PID file: <copy>/tmp/server-<port>.pid   Stop with: stop-app.sh <copy> <port>
@@ -31,8 +31,9 @@ ROOTFLAG=""; [ "$(id -u)" = "0" ] && ROOTFLAG="-f"
 OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}" nohup "$PY" launch.py $ROOTFLAG --port "$PORT" --models-dir "$MODELS" "$@" > "tmp/server-$PORT.log" 2>&1 &
 PID=$!
 echo "$PID" > "tmp/server-$PORT.pid"
-for _ in $(seq 1 300); do
-  if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/sdapi/v1/version"; then echo "ready pid=$PID port=$PORT log=$WT/tmp/server-$PORT.log"; exit 0; fi
+for _ in $(seq 1 600); do
+  # ready when the API answers and startup has finished: the startup model load can still run after the API is up, and requests sent then get no images
+  if grep -q 'Startup time' "tmp/server-$PORT.log" 2>/dev/null && curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/sdapi/v1/version"; then echo "ready pid=$PID port=$PORT log=$WT/tmp/server-$PORT.log"; exit 0; fi
   if ! kill -0 "$PID" 2>/dev/null; then echo "server exited early, last log lines:"; tail -40 "tmp/server-$PORT.log"; rm -f "tmp/server-$PORT.pid"; exit 1; fi
   sleep 1
 done
