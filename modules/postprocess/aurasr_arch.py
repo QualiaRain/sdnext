@@ -798,7 +798,7 @@ class AuraSR:
                     "or use `use_safetensors=False` to load the model with PyTorch."
                 ) from e
         else:
-            checkpoint = torch.load(hf_model_path / "model.ckpt" if not Path(model_id).is_file() else model_id)
+            checkpoint = torch.load(hf_model_path / "model.ckpt" if not Path(model_id).is_file() else model_id, map_location="cpu") # saved from cuda; the caller moves the model to its device
 
         model.upsampler.load_state_dict(checkpoint, strict=True)
         return model

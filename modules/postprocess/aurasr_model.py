@@ -1,3 +1,4 @@
+import os
 import torch
 from PIL import Image
 from modules import shared, devices
@@ -20,7 +21,9 @@ class UpscalerAuraSR(Upscaler):
     def do_upscale(self, img: Image.Image, selected_model): # pylint: disable=arguments-differ
         from modules.postprocess.aurasr_arch import AuraSR
         if self.model is None:
-            self.model = AuraSR.from_pretrained("vladmandic/aurasr", use_safetensors=False, local_files_only=shared.opts.offline_mode)
+            from huggingface_hub import snapshot_download
+            folder = snapshot_download("vladmandic/aurasr", local_files_only=shared.opts.offline_mode) # the vendored from_pretrained does not take local_files_only
+            self.model = AuraSR.from_pretrained(os.path.join(folder, "model.ckpt"), use_safetensors=False)
         devices.torch_gc()
 
         self.model.upsampler.to(devices.device)
