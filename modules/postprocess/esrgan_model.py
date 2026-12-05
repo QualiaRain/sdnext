@@ -131,8 +131,9 @@ class UpscalerESRGAN(Upscaler):
             return img
         model.to(devices.device)
         img = esrgan_upscale(model, img)
-        if shared.opts.upscaler_unload and selected_model in self.models:
-            del self.models[selected_model]
+        info = self.find_model(selected_model) if shared.opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
+        if info is not None and info.local_data_path in self.models:
+            del self.models[info.local_data_path]
             log.debug(f"Upscaler unloaded: type={self.name} model={selected_model}")
             devices.torch_gc(force=True)
         return img
