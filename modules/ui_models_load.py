@@ -5,7 +5,7 @@ import gradio as gr
 import torch
 import diffusers
 from huggingface_hub import hf_hub_download
-from modules import shared, errors, shared_items, sd_models, sd_checkpoint, devices, model_quant, modelloader
+from modules import shared, errors, shared_items, sd_models, sd_checkpoint, devices, model_quant, modelloader, call_queue
 from modules.logger import log
 
 
@@ -321,5 +321,5 @@ def create_ui(gr_status, gr_file):
 
     btn_load_receipe.click(fn=load_receipe, inputs=[gr_file], outputs=[gr_status, gr_file])
     btn_save_receipe.click(fn=save_receipe, inputs=[model, repo], outputs=[gr_status])
-    btn_load_model.click(fn=load_model, inputs=[model, cls, repo, dataframes], outputs=[gr_status])
-    btn_unload_model.click(fn=unload_model, inputs=[], outputs=[gr_status])
+    btn_load_model.click(fn=call_queue.wrap_queued_call(load_model), inputs=[model, cls, repo, dataframes], outputs=[gr_status]) # queued: replacing or unloading the model under a running generation breaks it
+    btn_unload_model.click(fn=call_queue.wrap_queued_call(unload_model), inputs=[], outputs=[gr_status])

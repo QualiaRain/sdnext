@@ -223,8 +223,8 @@ def create_ui(disabled_tabs=None):
             restart_submit = gr.Button(value="Restart server", variant='primary', elem_id="restart_submit")
             shutdown_submit = gr.Button(value="Shutdown server", variant='primary', elem_id="shutdown_submit")
             enable_profiling = gr.Button(value='Start profiling', variant='primary', elem_id="enable_profiling")
-            unload_sd_model.click(fn=unload_sd_weights, inputs=[], outputs=[])
-            reload_sd_model.click(fn=reload_sd_weights, inputs=[], outputs=[])
+            unload_sd_model.click(fn=call_queue.wrap_queued_call(unload_sd_weights), inputs=[], outputs=[]) # queued: unloading under a running generation leaves the model on meta tensors
+            reload_sd_model.click(fn=call_queue.wrap_queued_call(reload_sd_weights), inputs=[], outputs=[])
             enable_profiling.click(fn=switch_profiling, inputs=[], outputs=[enable_profiling])
             restart_submit.click(fn=lambda: shared.restart_server(restart=True), _js="() => { restartReload(); }")
             shutdown_submit.click(fn=lambda: shared.restart_server(restart=False), _js="() => { restartReload(); }")
@@ -484,16 +484,18 @@ def create_quicksettings(interfaces):
             if '@' not in model: # diffusers
                 loaded = modelloader.load_reference(model)
                 if loaded:
-                    shared.opts.sd_model_checkpoint = model
-                    sd_models.reload_model_weights(force=True)
+                    with call_queue.queue_lock: # wait for a running generation before replacing its model
+                        shared.opts.sd_model_checkpoint = model
+                        sd_models.reload_model_weights(force=True)
                     return model
                 return shared.opts.sd_model_checkpoint
             else: # civitai
                 model, url = model.split('@')
                 loaded = modelloader.load_civitai(model, url)
                 if loaded is not None:
-                    shared.opts.sd_model_checkpoint = loaded
-                    sd_models.reload_model_weights(force=True)
+                    with call_queue.queue_lock: # wait for a running generation before replacing its model
+                        shared.opts.sd_model_checkpoint = loaded
+                        sd_models.reload_model_weights(force=True)
                     return loaded
                 return shared.opts.sd_model_checkpoint
 
