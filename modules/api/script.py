@@ -1,4 +1,5 @@
 import copy
+import threading
 from fastapi.exceptions import HTTPException
 import gradio as gr
 from modules.api import models
@@ -56,6 +57,9 @@ def get_script(script_name, script_runner):
     return script_runner.scripts[script_idx]
 
 
+ui_lock = threading.Lock() # gradio keeps the current Blocks context in one global: two threads building script uis at once would clear it under each other
+
+
 def init_default_script_args(script_runner):
     # find max idx from the scripts in runner and generate a none array to init script_args
     last_arg_index = 1
@@ -69,7 +73,7 @@ def init_default_script_args(script_runner):
     # get default values
     if gr is None:
         return script_args
-    with gr.Blocks(): # will throw errors calling ui function without this
+    with ui_lock, gr.Blocks(): # will throw errors calling ui function without this
         for script in script_runner.scripts:
             if script.ui(script.is_img2img):
                 ui_default_values = []
