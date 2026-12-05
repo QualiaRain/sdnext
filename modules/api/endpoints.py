@@ -222,16 +222,20 @@ def get_schedulers():
 def post_unload_checkpoint():
     """Unload the current model and refiner from memory to free VRAM."""
     from modules import sd_models
-    sd_models.unload_model_weights(op='model')
-    sd_models.unload_model_weights(op='refiner')
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        sd_models.unload_model_weights(op='model')
+        sd_models.unload_model_weights(op='refiner')
     return Response(status_code=204)
 
 def post_reload_checkpoint(force:bool=False):
     """Reload the selected checkpoint. Set ``force=True`` to unload first and do a clean reload."""
     from modules import sd_models
-    if force:
-        sd_models.unload_model_weights(op='model')
-    sd_models.reload_model_weights()
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        if force:
+            sd_models.unload_model_weights(op='model')
+        sd_models.reload_model_weights()
     return Response(status_code=204)
 
 def post_lock_checkpoint(lock:bool=False):
@@ -270,13 +274,15 @@ def get_checkpoint():
 def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bool = False):
     """Load a checkpoint by name. Optionally set dtype and force a clean reload."""
     from modules import sd_models, devices
-    if force:
-        sd_models.unload_model_weights(op='model')
-    if dtype is not None:
-        shared.opts.cuda_dtype = dtype
-        devices.set_dtype()
-    shared.opts.sd_model_checkpoint = sd_model_checkpoint
-    model = sd_models.reload_model_weights()
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        if force:
+            sd_models.unload_model_weights(op='model')
+        if dtype is not None:
+            shared.opts.cuda_dtype = dtype
+            devices.set_dtype()
+        shared.opts.sd_model_checkpoint = sd_model_checkpoint
+        model = sd_models.reload_model_weights()
     return { 'ok': model is not None }
 
 def post_refresh_checkpoints():
