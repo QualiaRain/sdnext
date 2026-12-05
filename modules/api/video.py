@@ -22,8 +22,9 @@ class ReqVideo(BaseModel):
     frames: int = Field(default=17, ge=1, le=1024, title="Frames", description="Number of frames; 1 produces a single still image on workflow models")
     steps: int = Field(default=50, ge=1, le=200, title="Steps", description="Number of inference steps")
     sampler_name: str = Field(default="Default", title="Sampler", description="Sampler name; Default keeps the model scheduler")
-    sampler_shift: float = Field(default=-1.0, title="Sampler shift", description="Scheduler flow shift; -1 keeps the model default")
+    sampler_shift: float = Field(default=-1.0, title="Sampler shift", description="Scheduler flow shift, the video schedule on models with a separate audio schedule; -1 keeps the model default")
     dynamic_shift: bool = Field(default=False, title="Dynamic shift", description="Enable dynamic scheduler shifting")
+    audio_shift: float = Field(default=-1.0, title="Audio shift", description="Audio schedule shift on models with a separate audio scheduler; -1 keeps the model default")
     seed: int = Field(default=-1, title="Seed", description="Generation seed; -1 for random")
     guidance_scale: float = Field(default=-1.0, title="Guidance scale", description="CFG scale; -1 keeps the model default")
     guidance_true: float = Field(default=-1.0, title="True guidance", description="True CFG scale; -1 keeps the model default")
@@ -76,6 +77,18 @@ class ItemVideoModel(BaseModel):
     workflow: str | None = Field(default=None, title="Workflow", description="Modular workflow name when the model dispatches on inputs; ref2va conditions on references and ignores the keyframe images")
     base: bool = Field(default=False, title="Base", description="Also listed in the base checkpoint dropdown")
     loaded: bool = Field(default=False, title="Loaded", description="Currently loaded through the video registry")
+
+
+class ItemVideoCodec(BaseModel):
+    name: str = Field(title="Name", description="Encoder name; pass as mp4_codec")
+    title: str = Field(title="Title", description="Display name")
+    description: str = Field(default="", title="Description", description="Short description of the encoder")
+    ext: str = Field(title="Extension", description="Default container extension; pass as mp4_ext")
+    allowed_exts: list[str] = Field(default=[], title="Allowed extensions", description="Containers the encoder can be written to")
+    options: str = Field(default="", title="Options", description="Default encoder options, key=value pairs separated by ':'")
+    pix_fmt: str | None = Field(default=None, title="Pixel format", description="Pixel format used when none is given; null when the preset names none")
+    hardware: bool | None = Field(default=None, title="Hardware", description="Encoder runs on a GPU or other device and opens only where that hardware and its driver are present; null when the encoder is not available")
+    available: bool | None = Field(default=None, title="Available", description="Encoder is compiled into the installed av package; null when av is not installed")
 
 
 def model_mode(m: models_def.Model) -> str:
@@ -173,6 +186,7 @@ class APIVideo:
                     sampler_name=sampler_name,
                     sampler_shift=req.sampler_shift,
                     dynamic_shift=req.dynamic_shift,
+                    audio_shift=req.audio_shift,
                     seed=req.seed,
                     guidance_scale=req.guidance_scale,
                     guidance_true=req.guidance_true,
@@ -246,6 +260,36 @@ class APIVideo:
                     base=m.base,
                     loaded=(m.name == video_load.loaded_model),
                 ))
+        return items
+
+    def get_video_codecs(self):
+        """List the encoder presets video saves accept and which of them the installed av package provides; no encoder is opened."""
+        from modules.video_models.video_codecs import codecs_config
+        from modules.video_models.video_utils import is_hardware_codec
+        try:
+            import av
+        except Exception:
+            av = None
+        items = []
+        for name, cfg in codecs_config.items():
+            available = (name in av.codecs_available) if av is not None else None
+            hardware = None
+            if available:
+                try:
+                    hardware = is_hardware_codec(av.Codec(name, 'w'))
+                except Exception:
+                    hardware = None
+            items.append(ItemVideoCodec(
+                name=name,
+                title=cfg.get('name', name),
+                description=cfg.get('desc', ''),
+                ext=cfg.get('ext', ''),
+                allowed_exts=cfg.get('allowed_exts', []),
+                options=cfg.get('options', ''),
+                pix_fmt=cfg.get('pix_fmt'),
+                hardware=hardware,
+                available=available,
+            ))
         return items
 
     def get_video_file(self, file: str):

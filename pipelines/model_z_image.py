@@ -17,11 +17,12 @@ def init_nunchaku():
     nunchaku_repo = f"nunchaku-ai/nunchaku-z-image-turbo/svdq-{nunchaku_precision}_r{nunchaku_rank}-z-image-turbo.safetensors"
     repo_id, filename = nunchaku_repo.rsplit('/', 1)
     log.debug(f'Load module: quant=Nunchaku module=transformer repo="{nunchaku_repo}" attention={shared.opts.nunchaku_attention}')
-    local_path = hf_hub_download(repo_id=repo_id, filename=filename, cache_dir=shared.opts.hfcache_dir)
+    local_path = hf_hub_download(repo_id=repo_id, filename=filename, cache_dir=shared.opts.hfcache_dir, local_files_only=shared.opts.offline_mode)
     transformer = nunchaku.NunchakuZImageTransformer2DModel.from_pretrained( # pylint: disable=no-member
         local_path,
         cache_dir=shared.opts.hfcache_dir,
         torch_dtype=devices.dtype,
+        local_files_only=shared.opts.offline_mode,
     )
     return transformer
 
@@ -45,7 +46,8 @@ def load_z_image(checkpoint_info, diffusers_load_config=None):
         transformer = init_nunchaku()
 
     if transformer is None:
-        transformer = generic.load_transformer(repo_id, cls_name=diffusers.ZImageTransformer2DModel, load_config=diffusers_load_config)
+        from pipelines.native_transformer import make_default_spec
+        transformer = generic.load_transformer(repo_id, cls_name=diffusers.ZImageTransformer2DModel, load_config=diffusers_load_config, native_spec=make_default_spec(diffusers.ZImageTransformer2DModel))
 
     text_encoder = generic.load_text_encoder(repo_id, cls_name=transformers.Qwen3ForCausalLM, load_config=diffusers_load_config)
 

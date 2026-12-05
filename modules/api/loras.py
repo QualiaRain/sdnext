@@ -10,11 +10,11 @@ def get_lora(lora: str) -> dict:
     return obj.__dict__
 
 
-def get_loras():
-    """List all available LoRA networks with name, alias, path, and metadata."""
+def get_loras(metadata: bool = True):
+    """List all available LoRA networks with name, alias, path, and metadata. Set metadata=false to return empty metadata and a much smaller response."""
     from modules.lora import network, lora_load
     def create_lora_json(obj: network.NetworkOnDisk):
-        return { "name": obj.name, "alias": obj.alias, "path": obj.filename, "metadata": obj.metadata }
+        return { "name": obj.name, "alias": obj.alias, "path": obj.filename, "metadata": obj.metadata if metadata else {} }
     return [create_lora_json(obj) for obj in lora_load.available_networks.values()]
 
 
@@ -34,7 +34,8 @@ def get_loaded():
 
 def _invalidate_extra_networks():
     """Reset extra-networks page caches so the v2 API picks up changes."""
-    from modules import shared
+    from modules import shared, ui_extra_networks
+    ui_extra_networks.clear_extra_network_caches()
     for page in shared.extra_networks:
         page.refresh_time = 0
         page.create_items('txt2img')

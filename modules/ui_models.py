@@ -1,13 +1,15 @@
 import os
 import inspect
+from datetime import datetime
 from html import escape
 from typing import cast
 import gradio as gr
-from modules import errors, sd_models, sd_vae, extras, sd_samplers, ui_symbols, modelstats
+from modules import errors, shared, sd_models, sd_vae, extras, sd_samplers, ui_symbols, modelstats
 from modules.ui_components import ToolButton
 from modules.ui_common import create_refresh_button
 from modules.call_queue import wrap_gradio_gpu_call
 from modules.shared import opts, log
+from modules.sd_hijack_hfhub import prune_hf_cache, scan_hf_cache, clear_hf_cache_scan
 
 
 extra_ui = []
@@ -27,6 +29,9 @@ def create_models_table(rows: list | None = None):
     if rows is None:
         rows = []
     rows = sorted(rows, key=lambda row: str(getattr(row, 'model_name', '')).lower())
+    hf_cache = {}
+    if any('models--' in row.filename for row in rows):
+        hf_cache = {repo.repo_id: repo for repo in scan_hf_cache(shared.opts.hfcache_dir).repos}
     html = """
         <table class="simple-table sortable-table" data-sortable="true" data-default-sort-key="name" data-default-sort-order="asc" data-sort-key="name" data-sort-order="asc">
             <thead>
@@ -47,10 +52,23 @@ def create_models_table(rows: list | None = None):
         </table>
     """
     tbody = ''
+    stats = {}
+    sizes = {}
     for row in rows:
         try:
             f = row.filename
-            size, mtime = modelstats.stat(f)
+            if f.endswith('.safetensors'):
+                size, mtime = modelstats.stat_cached(f)
+            elif 'models--' in f:
+                repo = row.name.replace('Diffusers/', '')
+                repo = hf_cache.get(repo)
+                if repo:
+                    size = repo.size_on_disk
+                    mtime = datetime.fromtimestamp(repo.last_modified).replace(microsecond=0)
+                else:
+                    size, mtime = 0, 0
+            else:
+                size, mtime = 0, 0
             size = round(size / 1024 / 1024 / 1024, 3)
             if os.path.isfile(f):
                 typ = os.path.splitext(f)[1][1:]
@@ -58,16 +76,19 @@ def create_models_table(rows: list | None = None):
                 typ = 'diffusers'
             else:
                 typ = 'unknown'
-            guess = 'Stable Diffusion' # set default guess
+            stats[typ] = stats.get(typ, 0) + 1
+            sizes[typ] = sizes.get(typ, 0) + size
+            model_name = escape(str(row.model_name))
+            guess = 'Stable Diffusion XL' # set default guess
             guess = sd_detect.guess_by_size(f, guess)
             guess = sd_detect.guess_by_name(f, guess)
             guess, pipeline = sd_detect.guess_by_model_index(f, name=None, current_guess=guess)
             guess = sd_detect.guess_variant(f, guess)
+            guess_name = escape(str(guess))
+            guess = guess.removesuffix('SDNQ').strip()
             pipeline = sd_detect.shared_items.get_pipelines().get(guess, None) if pipeline is None else pipeline
-            model_name = escape(str(row.model_name))
             pipeline_name = escape(pipeline.__name__ if pipeline else '(unknown)')
             typ_name = escape(str(typ))
-            guess_name = escape(str(guess))
             hash_name = escape(str(row.shorthash))
             mtime_sort = mtime.timestamp() if hasattr(mtime, 'timestamp') else 0
             tbody += f"""
@@ -84,10 +105,22 @@ def create_models_table(rows: list | None = None):
             """
         except Exception as e:
             log.error(f'Model list: row={vars(row)} {e}')
+    if stats or sizes:
+        log.info(f'Model stats: count={stats} sizes={sizes}')
     return html.format(tbody=tbody)
 
 def create_ui():
     log.debug('UI initialize: tab=models')
+
+    def refresh_models_table():
+        modelstats.clear_stat_cache()
+        clear_hf_cache_scan()
+        return create_models_table(list(sd_models.checkpoints_list.values()))
+
+    def refresh_hf_cache_table():
+        clear_hf_cache_scan()
+        return create_models_table(sd_models.list_hfcache())
+
     dummy_component = gr.Label(visible=False)
     with gr.Row(elem_id="models_tab"):
         with gr.Column(elem_id='models_output_container', scale=1):
@@ -139,6 +172,13 @@ def create_ui():
                     html = create_modules_table(model.modules)
                     return [html, meta]
 
+                def save_model(name, path, shard, overwrite):
+                    jobid = shared.state.begin('Save model')
+                    try:
+                        return sd_models.save_model(name, path, shard, overwrite)
+                    finally:
+                        shared.state.end(jobid)
+
                 with gr.Row():
                     model_analyze = gr.Button(value="Analyze model", variant='primary')
                 with gr.Row():
@@ -155,7 +195,7 @@ def create_ui():
                         save_result = gr.HTML(value="", elem_id="model_save_outcome")
                     with gr.Row():
                         model_save = gr.Button(value="Save model", variant='primary')
-                        model_save.click(fn=sd_models.save_model, inputs=[save_name, save_path, save_shard, save_overwrite], outputs=[save_result])
+                        model_save.click(fn=save_model, inputs=[save_name, save_path, save_shard, save_overwrite], outputs=[save_result])
                 with gr.Accordion(label="Metadata", open=False):
                     model_meta = gr.JSON(label="Metadata", value={}, elem_id="model_meta")
 
@@ -165,23 +205,27 @@ def create_ui():
                 with gr.Row():
                     gr.HTML('<h2>List all locally available models</h2><br>')
                 with gr.Row():
-                    model_list_btn = gr.Button(value="Refresh list", variant='primary')
-                    model_checkhash_btn = gr.Button(value="Calculate hashes", variant='secondary')
+                    model_list_btn = gr.Button(value="Refresh list", elem_id="model_list_btn", variant='primary')
+                    model_checkhash_btn = gr.Button(value="Calculate hashes", elem_id="model_checkhash_btn", variant='secondary')
+                    model_list_prune_btn = gr.Button(value="Prune cache", elem_id="model_list_prune", variant='secondary')
                 with gr.Row():
                     model_table = gr.HTML(value=create_models_table(), elem_id="model_list_table", elem_classes="scroll-auto")
 
                 model_checkhash_btn.click(fn=update_model_hashes, inputs=[], outputs=[model_table])
-                model_list_btn.click(fn=lambda: create_models_table(list(sd_models.checkpoints_list.values())), inputs=[], outputs=[model_table])
+                model_list_btn.click(fn=refresh_models_table, inputs=[], outputs=[model_table])
+                model_list_prune_btn.click(fn=prune_hf_cache, inputs=[], outputs=[model_table])
 
             with gr.Tab(label="Cache List", elem_id="models_cache_tab"):
                 with gr.Row():
                     gr.HTML('<h2>List models in Hugging Face cache</h2><br>')
                 with gr.Row():
                     model_cache_btn = gr.Button(value="Refresh list", variant='primary')
+                    cache_list_prune_btn = gr.Button(value="Prune cache", elem_id="cache_list_prune", variant='secondary')
                 with gr.Row():
                     cache_table = gr.HTML(value=create_models_table(), elem_id="model_cache_table", elem_classes="scroll-auto")
 
-                model_cache_btn.click(fn=lambda: create_models_table(sd_models.list_hfcache()), inputs=[], outputs=[cache_table])
+                model_cache_btn.click(fn=refresh_hf_cache_table, inputs=[], outputs=[cache_table])
+                cache_list_prune_btn.click(fn=prune_hf_cache, inputs=[], outputs=[cache_table])
 
             with gr.Tab(label="Metadata", elem_id="models_metadata_tab"):
                 from modules.civitai.metadata_civitai import civit_search_metadata, civit_update_metadata
@@ -521,7 +565,7 @@ def create_ui():
                 )
 
             with gr.Tab(label="CivitAI", elem_id="models_civitai_tab") as civitai_tab:
-                from modules.civitai.search_civitai import search_civitai, create_model_cards, base_models
+                from modules.civitai.search_civitai import search_civitai, create_model_cards
 
                 sort_fallback = ['', 'Most Downloaded', 'Highest Rated', 'Most Liked', 'Most Discussed',
                                  'Most Collected', 'Most Images', 'Newest', 'Oldest']
@@ -543,15 +587,25 @@ def create_ui():
                     opts.civitai_token = token
                     opts.save()
 
-                def civitai_download(model_urls, model_names, model_types, model_bases,
+                def civitai_download(model_urls, file_ids, model_types, model_bases,
                                      model_ids, version_ids, model_path, civit_token, model_output):
                     from modules.civitai.download_civitai import download_civit_model
-                    for model_url, model_name, model_type, model_base, model_id, version_id in zip(
-                            model_urls, model_names, model_types, model_bases, model_ids, version_ids, strict=False):
+                    from modules.civitai.names_civitai import resolve_file
+                    for model_url, file_id, model_type, model_base, model_id, version_id in zip(
+                            model_urls, file_ids, model_types, model_bases, model_ids, version_ids, strict=False):
+                        resolved, error, _status = resolve_file(int(version_id or 0), int(file_id or 0), token=civit_token)
+                        if resolved is None:
+                            log.error(f'CivitAI download: {error}')
+                            yield f"<h4>Download failed</h4><div>{error}</div><br>" + model_output
+                            continue
+                        model_url = resolved['url'] or model_url
+                        model_name = resolved['filename']
+                        model_type = resolved['model_type'] or model_type
                         msg = f"<h4>Initiating download</h4><div>{model_name} | {model_type} | <a href='{model_url}'>{model_url}</a></div><br>"
                         yield msg + model_output
                         download_civit_model(model_url, model_name, model_path, model_type, civit_token,
-                                             base_model=model_base, model_id=int(model_id or 0), version_id=int(version_id or 0))
+                                             base_model=model_base, model_id=int(model_id or 0), version_id=int(version_id or 0),
+                                             expected_hash=resolved['expected_hash'])
                         yield model_output
 
                 def civitai_toggle_subfolder(enabled, template):
@@ -572,7 +626,7 @@ def create_ui():
                     civit_download_btn = gr.Button(value="Download model", variant='primary', elem_id="civitai_download_btn", visible=False)
                     with gr.Row():
                         civit_type = gr.Dropdown(choices=type_fallback, label='CivitAI model type', value='', elem_id='civit_type')
-                        civit_base = gr.Dropdown(choices=base_models, label='CivitAI base model', value='')
+                        civit_base = gr.Dropdown(choices=[''], label='CivitAI base model', value='')
                     with gr.Row():
                         civit_sort = gr.Dropdown(choices=sort_fallback, label='CivitAI sort', value='', elem_id='civit_sort')
                         civit_period = gr.Dropdown(
@@ -628,14 +682,15 @@ def create_ui():
 
                 def civitai_on_tab_enter():
                     nonlocal _civitai_loaded
-                    if _civitai_loaded:
-                        return [gr.update(), gr.update(), gr.update(), gr.update(), gr.update()]
-                    _civitai_loaded = True
                     from modules.civitai.client_civitai import client
-                    options = client.discover_options()
+                    options = client.discover_options()  # cached, so every visit can refresh the choices
                     type_choices = [''] + (options.get('types', []) or type_fallback[1:])
                     sort_choices = [''] + (options.get('sort', []) or sort_fallback[1:])
-                    base_choices = [''] + (options.get('base_models', []) or base_models[1:])
+                    hidden_bases = {entry.get('name') for entry in options.get('base_models_info', []) if entry.get('hidden')}  # retired bases, which the site's own filter omits too
+                    base_choices = [''] + [base for base in options.get('base_models', []) if base not in hidden_bases]
+                    if _civitai_loaded:
+                        return [gr.update(choices=type_choices), gr.update(choices=sort_choices), gr.update(choices=base_choices), gr.update(), gr.update()]
+                    _civitai_loaded = True
                     results = search_civitai(query='', sort='Most Downloaded', period='AllTime', limit=20)
                     html = create_model_cards(results)
                     return [

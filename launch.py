@@ -37,13 +37,14 @@ except Exception:
 
 
 def init_args():
-    global parser, args # pylint: disable=global-statement
+    global parser # pylint: disable=global-statement
     import modules.cmd_args
     modules.cmd_args.parse_args()
     parser = modules.cmd_args.parser
     installer.add_args(parser)
-    args, _ = parser.parse_known_args()
+    _args, _ = parser.parse_known_args()
     rec('args')
+    return _args
 
 
 def init_paths():
@@ -62,8 +63,8 @@ def get_custom_args():
         current = getattr(args, arg)
         if current != default:
             custom[arg] = getattr(args, arg)
-    log.info(f'Command line args: {sys.argv[1:]}')
-    log.info(f'Command line parsed: {installer.print_dict(custom)}')
+    log.info(f'Command line args: {installer.mask_args(sys.argv[1:], args)}')
+    log.info(f'Command line parsed: {installer.print_dict(installer.mask_dict(custom))}')
     if os.environ.get('SD_ENV_DEBUG', None) is not None:
         env = os.environ.copy()
         if 'PATH' in env:
@@ -90,7 +91,6 @@ def commit_hash(): # compatibility function
     return stored_commit_hash
 
 
-@lru_cache
 def run(command, desc=None, errdesc=None, custom_env=None, live=False): # compatibility function
     if desc is not None:
         log.info(desc)
@@ -170,7 +170,7 @@ def clean_server():
     modules_to_remove = ['webui', 'modules', 'scripts', 'gradio',
                          'onnx', 'torch', 'pytorch', 'lightning', 'tensor', 'diffusers', 'transformers', 'tokenize', 'safetensors', 'gguf', 'accelerate', 'peft', 'triton', 'huggingface',
                          'PIL', 'cv2', 'timm', 'numpy', 'scipy', 'sympy', 'sklearn', 'skimage', 'sqlalchemy', 'flash_attn', 'bitsandbytes', 'xformers', 'matplotlib', 'optimum', 'pandas', 'pi', 'git', 're', 'altair',
-                         'framepack', 'nudenet', 'agent_scheduler', 'basicsr', 'war',
+                         'framepack', 'nudenet', 'agent_scheduler', 'war',
                          'fastapi', 'urllib', 'uvicorn', 'web', 'http', 'google', 'starlette', 'socket']
     removed_removed = []
     for module_loaded in modules_loaded:
@@ -183,16 +183,12 @@ def clean_server():
                     pass
     collected = gc.collect() # python gc
     modules_cleaned = sorted(sys.modules.keys())
-    # modules_keys = [m.split('.')[0] for m in modules_cleaned if not m.startswith('_')]
-    # modules_sorted = {}
-    # for module_key in modules_keys:
-    #     modules_sorted[module_key] = len([m for m in modules_cleaned if m.startswith(module_key)])
-    # log.trace(f'Server modules: {modules_sorted}')
     t1 = time.time()
     log.trace(f'Server modules: total={len(modules_loaded)} unloaded={len(removed_removed)} remaining={len(modules_cleaned)} gc={collected} time={t1-t0:.2f}')
 
 
 def start_server(immediate=True, server=None):
+    profiler = None
     if args.profile:
         import cProfile
         profiler = cProfile.Profile()
@@ -210,21 +206,23 @@ def start_server(immediate=True, server=None):
     module_spec = importlib.util.spec_from_file_location('webui', 'webui.py')
     server = importlib.util.module_from_spec(module_spec)
     log.debug(f'Starting module: {server}')
-    module_spec.loader.exec_module(server)
+    gc_threshold = gc.get_threshold()
+    gc.set_threshold(gc_threshold[0], gc_threshold[1], 1 << 30) # no automatic full collections while importing webui: each rescans everything imported so far and frees almost nothing
+    try:
+        module_spec.loader.exec_module(server)
+    finally:
+        gc.set_threshold(*gc_threshold)
 
     uvicorn = None
     if args.test:
         from pipelines.generic_test import test_pipelines
         test_pipelines()
-        # log.info("Console test: \033[31m ANSI color red \033[0m")
-        # log.info("Console test: \033[34m ANSI color blue \033[0m")
-        # log.info("Console test: \033[33m ANSI color yellow \033[0m")
         log.info("Test only: exiting...")
         server.wants_restart = False
         uvicorn = server.webui(restart=not immediate, _exit=True)
     else:
         uvicorn = server.webui(restart=not immediate, profiler=profiler if args.profile else None)
-    if args.profile:
+    if args.profile and profiler is not None:
         profiler.disable()
         installer.print_profile(profiler, 'WebUI')
         profiler.clear()
@@ -235,33 +233,37 @@ def start_server(immediate=True, server=None):
 
 def main():
     global args # pylint: disable=global-statement
-    init_args() # setup argparser and default folders
+    args = init_args() # setup argparser and default folders
     installer.args = args
     installer.setup_logging(debug=args.debug, trace=args.trace, filename=args.log)
-    log.info('Starting SD.Next')
+    log.info('Starting: [bold cyan]SD.Next[/]')
     installer.get_logfile()
     try:
         sys.excepthook = installer.custom_excepthook
     except Exception:
         pass
     installer.read_options()
+    installer.set_offline_mode() # before dependency checks, extension preloads, and model-library imports; even with --skip-env
     if args.skip_all:
         args.quick = True
     installer.check_python()
+    installer.check_git()
     if args.reset:
         installer.git_reset()
     if args.skip_git or args.skip_all:
         log.info('Skipping GIT operations')
     log.info(f'Platform: {installer.print_dict(installer.get_platform())}')
+    log.info(f'Toolkit: {installer.print_dict(installer.get_tools())}')
     installer.check_version()
     installer.check_venv()
-    log.info(f'Args: {sys.argv[1:]}')
+    log.info(f'Args: {installer.mask_args(sys.argv[1:], args)}')
     if not args.skip_env:
         installer.set_environment()
     if args.uv and shutil.which('uv') is None:
         installer.install('uv', 'uv')
     installer.install_gradio()
     installer.check_torch()
+    installer.check_numpy()
     installer.check_onnx()
     installer.check_transformers()
     installer.check_diffusers()
@@ -339,15 +341,11 @@ def main():
         if float(monitor_rate) > 0 and t_current - t_monitor > float(monitor_rate):
             log.trace(f'Monitor: {get_memory_stats(detailed=True)}')
             t_monitor = t_current
-            # from modules.api.validate import get_api_stats
-            # get_api_stats()
-            # from modules import memstats
-            # memstats.get_objects()
         if not alive:
             if uv is not None and uv.wants_restart:
                 clean_server()
                 log.info('Server restarting...')
-                os.execv(sys.executable, ['python'] + sys.argv)
+                installer.restart(sys.argv)
             else:
                 log.info('Exiting...')
                 from modules import errors

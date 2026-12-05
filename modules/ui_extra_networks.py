@@ -7,16 +7,15 @@ import time
 import json
 import html
 import base64
+import hashlib
 import urllib.parse
 import threading
 from types import SimpleNamespace
-from pathlib import Path
 from html.parser import HTMLParser
 from collections import OrderedDict
 import gradio as gr
 from PIL import Image
-from fastapi.exceptions import HTTPException
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from modules import paths, shared, devices, files_cache, errors, infotext, ui_symbols, ui_components, modelstats
 from modules.logger import log
 from modules.json_helpers import writefile
@@ -24,9 +23,11 @@ from modules.json_helpers import writefile
 
 allowed_dirs = []
 refresh_time = 0
+clone_pages = {} # txt2img page components by page name, other tabs copy them in the browser
 extra_pages = shared.extra_networks
 debug = log.trace if os.environ.get('SD_EN_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: EN')
+
+card_empty = '<div class="card"></div>'
 card_full = '''
     <div class='card' onclick={card_click} title='{name}' data-page='{page}' data-name='{name}' data-filename='{filename}' data-short='{short}' data-tags='{tags}' data-mtime='{mtime}' data-size='{size}' data-search='{search}' data-version='{version}' style='--data-color: {color}'>
         <div class='overlay'>
@@ -52,26 +53,71 @@ card_list = '''
     </div>
 '''
 preview_map = None
+embedded_previews = {} # key -> base64 image data uri, served by /sdapi/v1/network/preview instead of being inlined in the page html
+embedded_types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']
+
+
+def embedded_preview_url(preview: str | None):
+    # url for a base64 raster data uri; key is a content hash so the url changes whenever the image does
+    if not isinstance(preview, str) or not preview.startswith('data:'):
+        return None
+    header, _sep, payload = preview.partition(',')
+    params = [p.strip().lower() for p in header[5:].split(';')]
+    if params[0] not in embedded_types or 'base64' not in params[1:] or len(payload) == 0:
+        return None
+    key = hashlib.sha256(preview.encode()).hexdigest()[:16]
+    embedded_previews[key] = preview
+    return f"{shared.opts.subpath}/sdapi/v1/network/preview?key={key}"
+
+
+@lru_cache(maxsize=4096)
+def _read_info_file_cached(path: str, _mtime_ns: int, _size: int, _inode: int, error: bool): # pylint: disable=unused-argument
+    return shared.readfile(path, silent=True, error=error, as_type="dict")
+
+
+@lru_cache(maxsize=4096)
+def _read_description_file_cached(path: str, _mtime_ns: int, _size: int, _inode: int): # pylint: disable=unused-argument
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def clear_extra_network_caches():
+    modelstats.clear_stat_cache()
+    _read_info_file_cached.cache_clear()
+    _read_description_file_cached.cache_clear()
+    for page in shared.extra_networks:
+        file_cache = getattr(page, '_info_dir_files', None)
+        if file_cache is not None:
+            file_cache.clear()
 
 
 def init_api():
 
     def get_thumb(filename: str = ""):
+        from modules.api import helpers
         if os.path.join('ui', 'assets') not in allowed_dirs:
             allowed_dirs.append(os.path.join('ui', 'assets'))
         if filename is None or len(filename) == 0:
             return JSONResponse({ "error": "no filename" }, status_code=400)
-        if not any(Path(folder).absolute() in Path(filename).absolute().parents for folder in allowed_dirs):
-            raise HTTPException(status_code=403, detail=f"file {filename}: must be in one of allowed directories")
-        if not os.path.exists(filename) or not os.path.isfile(filename) or os.path.getsize(filename) == 0:
+        fn = helpers.validate_path(filename, allowed_dirs)
+        if not os.path.exists(fn) or not os.path.isfile(fn) or os.path.getsize(fn) == 0:
             return FileResponse('ui/assets/missing.png', headers={"Accept-Ranges": "bytes"})
-        if filename.startswith('html/') or filename.startswith('models/') or filename.startswith('data/') or filename.startswith('ui/'):
-            return FileResponse(filename, headers={"Accept-Ranges": "bytes"})
-        if not any(Path(folder).absolute() in Path(filename).absolute().parents for folder in allowed_dirs):
-            return JSONResponse({ "error": f"file {filename}: must be in one of allowed directories" }, status_code=403)
-        if os.path.splitext(filename)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp"):
-            return JSONResponse({"error": f"file {filename}: not an image file"}, status_code=403)
-        return FileResponse(filename, headers={"Accept-Ranges": "bytes"})
+        if fn.startswith('html/') or fn.startswith('models/') or fn.startswith('data/') or fn.startswith('ui/'):
+            return FileResponse(fn, headers={"Accept-Ranges": "bytes"})
+        if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+            return JSONResponse({"error": f"file {fn}: not an image file"}, status_code=403)
+        return FileResponse(fn, headers={"Accept-Ranges": "bytes"})
+
+    def get_preview(key: str = ""):
+        preview = embedded_previews.get(key, None)
+        if preview is not None:
+            header, _sep, payload = preview.partition(',')
+            try:
+                content = base64.b64decode(urllib.parse.unquote_to_bytes(payload) + b'==') # browsers accept unpadded base64, extra padding is ignored
+                return Response(content=content, media_type=header[5:].split(';')[0].strip().lower(), headers={"Cache-Control": "max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+            except Exception as e:
+                debug(f'EN preview: key={key} {e}')
+        return FileResponse('ui/assets/missing.png', headers={"Cache-Control": "no-cache"})
 
     def get_metadata(page: str = "", item: str = ""):
         page_dict = next(iter([x for x in shared.extra_networks if x.name.lower() == page.lower()]), None)
@@ -121,6 +167,7 @@ def init_api():
 
     shared.api.add_api_route("/sdapi/v1/network", get_network, methods=["GET"])
     shared.api.add_api_route("/sdapi/v1/network/thumb", get_thumb, methods=["GET"], auth=False)
+    shared.api.add_api_route("/sdapi/v1/network/preview", get_preview, methods=["GET"], auth=False)
     shared.api.add_api_route("/sdapi/v1/network/metadata", get_metadata, methods=["GET"])
     shared.api.add_api_route("/sdapi/v1/network/info", get_info, methods=["GET"])
     shared.api.add_api_route("/sdapi/v1/network/desc", get_desc, methods=["GET"])
@@ -143,7 +190,8 @@ class ExtraNetworksPage:
         self.info = {}
         self.html = ''
         self.items = []
-        self.missing_thumbs = []
+        self.missing_thumbs: set[str] = set()
+        self.missing_thumbs_lock = threading.Lock()
         self.refresh_time = 0
         self.page_time = 0
         self.list_time = 0
@@ -151,6 +199,7 @@ class ExtraNetworksPage:
         self.desc_time = 0
         self.preview_time = 0
         self.dirs = {}
+        self._info_dir_files: dict[str, set[str]] = {}
         self.view = shared.opts.extra_networks_view
         self.card = card_full if shared.opts.extra_networks_view == 'gallery' else card_list
 
@@ -169,6 +218,16 @@ class ExtraNetworksPage:
 
     def refresh(self):
         pass
+
+    def has_file(self, path: str):
+        path = files_cache.real_path(path)
+        if path is None:
+            return False
+        directory = os.path.dirname(path)
+        if directory not in self._info_dir_files:
+            cached_directory = files_cache.get_directory(directory)
+            self._info_dir_files[directory] = set(cached_directory.files) if cached_directory else set()
+        return path in self._info_dir_files[directory]
 
     def patch(self, text: str, tabname: str):
         return text.replace('~tabname', tabname).replace('txt2img', tabname)
@@ -210,6 +269,14 @@ class ExtraNetworksPage:
                 filename = ref
             else:
                 filename = 'ui/assets/missing.png'
+        if os.path.isabs(filename):
+            working_dir = os.path.abspath(os.getcwd())
+            absolute_filename = os.path.abspath(filename)
+            try:
+                if os.path.commonpath((working_dir, absolute_filename)) == working_dir:
+                    filename = os.path.relpath(absolute_filename, working_dir)
+            except ValueError:
+                pass
         quoted_filename = urllib.parse.quote(filename.replace('\\', '/'))
         preview = f"{shared.opts.subpath}/sdapi/v1/network/thumb?filename={quoted_filename}"
         return preview
@@ -241,10 +308,17 @@ class ExtraNetworksPage:
                 pass
         return piexif.dump({ "Exif": { piexif.ExifIFD.UserComment: piexif.helper.UserComment.dump(parameters, encoding="unicode") } })
 
+    def _queue_missing_thumb(self, filename: str):
+        with self.missing_thumbs_lock:
+            self.missing_thumbs.add(filename)
+
     def create_thumb(self):
         debug(f'EN create-thumb: {self.name}')
         created = 0
-        for f in self.missing_thumbs:
+        with self.missing_thumbs_lock:
+            files = self.missing_thumbs
+            self.missing_thumbs = set()
+        for f in files:
             if os.path.join('models', 'Reference') in f or not os.path.exists(f):
                 continue
             fn = os.path.splitext(f)[0].replace('.preview', '')
@@ -253,7 +327,11 @@ class ExtraNetworksPage:
                 continue
             img = None
             try:
+                size = os.path.getsize(f)
                 img = Image.open(f)
+                if img.width <= 1024 and img.height <= 1024 and size <= 65536:
+                    img.close()
+                    continue
                 img.load()
             except Exception as e:
                 img = None
@@ -262,7 +340,7 @@ class ExtraNetworksPage:
                 if img is None:
                     img = None
                     os.remove(f)
-                elif (img.width > 1024) or (img.height > 1024) or (os.path.getsize(f) > 65536):
+                else:
                     exif = self.get_exif(img)
                     img = img.convert('RGB')
                     img.thumbnail((512, 512), Image.Resampling.HAMMING)
@@ -274,12 +352,12 @@ class ExtraNetworksPage:
                 errors.display(e, 'thumbnail')
         if created > 0:
             log.info(f'Network thumbnails: type={self.name} created={created}')
-            self.missing_thumbs.clear()
 
     def create_items(self, tabname: str):
         if self.refresh_time is not None and self.refresh_time > refresh_time: # cached results
             return
         t0 = time.time()
+        self._info_dir_files.clear()
         try:
             self.items = list(self.list_items())
             self.refresh_time = time.time()
@@ -323,7 +401,7 @@ class ExtraNetworksPage:
                 subdirs[subdir] = 1
         debug(f'Networks: page="{self.name}" subfolders={list(subdirs)}')
         subdirs = OrderedDict(sorted(subdirs.items()))
-        if self.name == 'model' and shared.opts.extra_network_reference_enable:
+        if (self.name == 'model') and shared.opts.extra_network_reference_enable and not shared.opts.offline_mode:
             subdirs['Local'] = 1
             subdirs['Base'] = 1
             subdirs['Distilled'] = 1
@@ -415,6 +493,16 @@ class ExtraNetworksPage:
     def allowed_directories_for_previews(self):
         return []
 
+    def get_title(self, item):
+        remove_suffix = ['.safetensors', '.ckpt', 'diffusers']
+        basename = os.path.basename(item["name"])
+        for suffix in remove_suffix:
+            if basename.endswith(suffix):
+                basename = basename[: -len(suffix)]
+                break
+        title = basename.replace('_', ' ').strip()
+        return title
+
     def create_html(self, item, tabname: str):
         def random_bright_color():
             r = random.randint(100, 255)
@@ -435,7 +523,7 @@ class ExtraNetworksPage:
                 # "tabname": tabname,
                 "page": self.name,
                 "name": html.escape(item.get('name', ''), quote=True),
-                "title": os.path.basename(item["name"].replace('_', ' ')),
+                "title": self.get_title(item),
                 "filename": html.escape(item.get('filename', ''), quote=True),
                 "short": os.path.splitext(os.path.basename(item.get('filename', '')))[0],
                 "tags": tags,
@@ -483,7 +571,7 @@ class ExtraNetworksPage:
         for file in [f'{fn}{mid}{ext}' for ext in exts for mid in ['.thumb.', '.', '.preview.']]:
             if file in files:
                 if '.thumb.' not in file:
-                    self.missing_thumbs.append(file)
+                    self._queue_missing_thumb(file)
                 return file
         return 'ui/assets/missing.png'
 
@@ -504,7 +592,9 @@ class ExtraNetworksPage:
         possible_paths = list(set([os.path.dirname(item['filename']) for item in items] + [reference_path]))
         exts = ["jpg", "jpeg", "png", "webp", "tiff", "jp2", "jxl"]
         all_previews = list(files_cache.list_files(*possible_paths, ext_filter=exts, recursive=False))
-        all_previews_fn = [os.path.basename(x) for x in all_previews]
+        all_previews_fn = {} # basename -> index of its first occurrence in all_previews
+        for i, fn in enumerate(all_previews):
+            all_previews_fn.setdefault(os.path.basename(fn), i)
         for item in items:
             if item.get('preview', None) is not None and 'missing.png' not in item.get('preview', 'missing.png'):
                 continue
@@ -526,9 +616,9 @@ class ExtraNetworksPage:
             base = os.path.basename(base)
             for file in [f'{base}{mid}{ext}' for ext in exts for mid in ['.thumb.', '.', '.preview.']]:
                 if file in all_previews_fn:
-                    file_idx = all_previews_fn.index(os.path.basename(file))
+                    file_idx = all_previews_fn[os.path.basename(file)]
                     if '.thumb.' not in file:
-                        self.missing_thumbs.append(all_previews[file_idx])
+                        self._queue_missing_thumb(all_previews[file_idx])
                     item['preview'] = self.link_preview(all_previews[file_idx])
                     break
             if item.get('preview', None) is None or 'missing.png' in item.get('preview', ''):
@@ -553,12 +643,11 @@ class ExtraNetworksPage:
 
         if path is not None:
             fn = os.path.splitext(path)[0] + '.txt'
-            if os.path.exists(fn):
+            if self.has_file(fn):
                 try:
-                    with open(fn, encoding="utf-8", errors="replace") as f:
-                        txt = f.read()
-                        txt = re.sub('[<>]', '', txt)
-                        return txt
+                    status = os.stat(fn)
+                    txt = _read_description_file_cached(fn, status.st_mtime_ns, status.st_size, status.st_ino)
+                    return re.sub('[<>]', '', txt)
                 except OSError:
                     pass
             if info is None:
@@ -577,14 +666,24 @@ class ExtraNetworksPage:
         data = {}
         if shared.cmd_opts.no_metadata:
             return data
+        error = not shared.cmd_opts.test
         if path is not None:
             t0 = time.time()
-            fn = os.path.splitext(path)[0] + '.json'
-            if not data and os.path.exists(fn):
-                data = shared.readfile(fn, silent=True, as_type="dict")
-            fn = os.path.join(path, 'model_index.json')
-            if not data and os.path.exists(fn):
-                data = shared.readfile(fn, silent=True, as_type="dict")
+            candidates = [os.path.splitext(path)[0] + '.json']
+            if os.path.isdir(path):
+                candidates.extend((
+                    os.path.join(path, 'model_index.json'),
+                    os.path.join(path, 'modular_model_index.json'),
+                ))
+            for fn in candidates:
+                if data:
+                    break
+                if self.has_file(fn):
+                    try:
+                        status = os.stat(fn)
+                    except OSError:
+                        continue
+                    data = dict(_read_info_file_cached(fn, status.st_mtime_ns, status.st_size, status.st_ino, error))
             t1 = time.time()
             self.info_time += t1-t0
         return data
@@ -592,6 +691,7 @@ class ExtraNetworksPage:
 
 def initialize():
     shared.extra_networks.clear()
+    clone_pages.clear()
 
 
 def register_page(page: ExtraNetworksPage):
@@ -601,8 +701,6 @@ def register_page(page: ExtraNetworksPage):
         debug(f'EN register-page: {page} already registered')
         return
     shared.extra_networks.append(page)
-    # allowed_dirs.clear()
-    # for pg in shared.extra_networks:
     for folder in page.allowed_directories_for_previews():
         if folder not in allowed_dirs:
             allowed_dirs.append(os.path.abspath(folder))
@@ -630,13 +728,15 @@ def register_pages():
     if shared.opts.diffusers_enable_embed:
         from modules.ui_extra_networks_textual_inversion import ExtraNetworksPageTextualInversion
         register_page(ExtraNetworksPageTextualInversion())
+    allowed_dirs.append(os.path.abspath(shared.opts.diffusers_dir))
+    allowed_dirs.append(os.path.abspath(shared.opts.hfcache_dir))
 
 
 def get_pages(title: str | None = None):
     visible = shared.opts.extra_networks
     pages: list[ExtraNetworksPage] = []
     if 'All' in visible or visible == []: # default en sort order
-        visible = ['Model', 'Lora', 'UNet/DiT', 'Style', 'Wildcards', 'Embedding', 'VAE', 'History', 'Hypernetwork']
+        visible = ['Model', 'Lora', 'Finetune', 'Style', 'Wildcards', 'Embedding', 'VAE', 'History', 'Hypernetwork']
 
     titles = [page.title for page in shared.extra_networks]
     if title is None:
@@ -783,9 +883,9 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
 
     with ui.tabs:
         def ui_tab_change(page):
-            scan_visible = page in ['Model', 'Lora', 'VAE', 'UNet/DiT', 'Hypernetwork', 'Embedding']
+            scan_visible = page in ['Model', 'Lora', 'VAE', 'Finetune', 'Hypernetwork', 'Embedding']
             save_visible = page in ['Style']
-            model_visible = page in ['Model', 'UNet/DiT']
+            model_visible = page in ['Model', 'Finetune']
             return [gr.update(visible=scan_visible), gr.update(visible=save_visible), gr.update(visible=model_visible)]
 
         ui.button_refresh = ui_components.ToolButton(ui_symbols.refresh, elem_id=f"{tabname}_extra_refresh")
@@ -802,17 +902,35 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if ui.tabname == 'txt2img': # refresh only once
             global refresh_time # pylint: disable=global-statement
             refresh_time = time.time()
+            clone_pages.clear()
+            clear_extra_network_caches()
         if not skip_indexing:
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor(max_workers=shared.max_workers) as executor:
+            from modules.concurrency import get_executor
+            with get_executor(max_workers=shared.max_workers) as executor:
                 for page in get_pages():
                     executor.submit(page.create_items, ui.tabname)
+        clone_src, clone_dst = [], []
         for page in get_pages():
             page.create_page(ui.tabname, skip_indexing)
             with gr.Tab(page.title, id=page.title.lower().replace(" ", "_"), elem_classes="extra-networks-tab") as tab:
                 page_html = gr.HTML(page.patch(page.html, tabname), elem_id=f'{tabname}{page.name}_extra_page', elem_classes="extra-networks-page")
                 ui.pages.append(page_html)
                 tab.select(ui_tab_change, _js="getENActivePage", inputs=[ui.button_details], outputs=[ui.button_scan, ui.button_save, ui.button_model])
+            if ui.tabname == 'txt2img':
+                clone_pages[page.name] = page_html
+            elif (src := clone_pages.get(page.name)) is not None and len(page_html.value) > 0 and page_html.value == src.value.replace('~tabname', tabname).replace('txt2img', tabname):
+                clone_src.append(src)
+                clone_dst.append(page_html)
+        if len(clone_dst) > 0: # same html as txt2img except for the tab name: ship it once and let the browser copy it on load
+            tab_js = json.dumps(tabname)
+            js = f"(...pages) => pages.slice(0, {len(clone_dst)}).map((html) => html.replaceAll('~tabname', () => {tab_js}).replaceAll('txt2img', () => {tab_js}))"
+            try:
+                from gradio.context import Context
+                Context.root_block.load(fn=None, _js=js, inputs=clone_src, outputs=clone_dst, queue=False, show_progress='hidden')
+                for page_html in clone_dst:
+                    page_html.value = ''
+            except Exception as e:
+                log.debug(f'Networks: clone pages tab={tabname} {e}')
 
     def fn_save_img(image):
         if ui.last_item is None or ui.last_item.local_preview is None:
@@ -858,6 +976,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             fn = os.path.splitext(ui.last_item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
                 f.write(desc)
+            clear_extra_network_caches()
             log.debug(f'Network save desc: item="{ui.last_item.name}" filename="{fn}"')
         return desc
 
@@ -875,11 +994,13 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         log.debug(msg)
         for fn in candidates:
             os.remove(fn)
+        clear_extra_network_caches()
         return msg
 
     def fn_save_info(info):
         fn = os.path.splitext(ui.last_item.filename)[0] + '.json'
         writefile(info, fn, silent=True)
+        clear_extra_network_caches()
         log.debug(f'Network save info: item="{ui.last_item.name}" filename="{fn}"')
         return info
 
@@ -893,6 +1014,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if hasattr(ui.last_item, 'type') and ui.last_item.type == 'Style':
             info.update(**{ 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
             writefile(info, fn, silent=True)
+            clear_extra_network_caches()
             log.debug(f'Network save style: item="{ui.last_item.name}" filename="{fn}"')
         return info
 
@@ -903,6 +1025,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if os.path.exists(fn):
             log.debug(f'Network delete style: item="{ui.last_item.name}" filename="{fn}"')
             os.remove(fn)
+            clear_extra_network_caches()
             return {}
         return info
 
@@ -923,7 +1046,10 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
 
         if (item is not None) and hasattr(item, 'name') and hasattr(item, 'filename'):
             is_valid = True
-            stat_size, stat_mtime = modelstats.stat(item.filename)
+            stat_size = getattr(item, 'size', 0)
+            stat_mtime = getattr(item, 'mtime', None)
+            if not stat_size or stat_mtime is None:
+                stat_size, stat_mtime = modelstats.stat_cached(item.filename)
             if hasattr(item, 'size') and item.size > 0:
                 stat_size = item.size
             if hasattr(item, 'mtime') and item.mtime is not None:
@@ -1055,6 +1181,9 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         ]
 
     def ui_refresh_click(title):
+        ExtraNetworksPage.find_preview.cache_clear()
+        ExtraNetworksPage.find_preview_file.cache_clear()
+        clear_extra_network_caches()
         pages = []
         for page in get_pages():
             if page.title != title:

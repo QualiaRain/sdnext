@@ -9,7 +9,7 @@ from modules.shared import opts
 from modules.upscaler import Upscaler, UpscalerData
 from modules.image import convert
 from modules.model_quant import do_post_load_quant
-from modules.logger import log, console
+from modules.logger import log, get_console
 
 
 MODELS_MAP = {
@@ -222,25 +222,16 @@ class UpscalerSeedVR(Upscaler):
 
     def read_video(self, video_path: str):
         try:
-            import cv2
-            cap = cv2.VideoCapture(video_path)
-            if not cap.isOpened():
-                log.error(f'Upscaler: name="SeedVR2" video="{video_path}" failed to open')
-                return None, None, None
-            frames = []
-            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            self.fps = int(cap.get(cv2.CAP_PROP_FPS))
-            while True:
-                ret, frame = cap.read()
-                if not ret:
-                    break
-                frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                frames.append(frame)
-            cap.release()
+            from modules import video
+            from modules.video_models.video_reader import probe_media
+            frames = video.read_video(video_path)
             if len(frames) == 0:
                 log.error(f'Upscaler: name="SeedVR2" video="{video_path}" no frames read')
                 return None, None, None
+            probe = probe_media(video_path, 'video')
+            if probe is not None and probe.fps:
+                self.fps = probe.fps
+            height, width = frames[0].shape[:2] # display size, after any rotation
             tensor = torch.from_numpy(np.array(frames)).to(device=devices.device, dtype=devices.dtype) / 255.0
             self.frames = tensor.shape[0]
             return tensor, width, height
@@ -286,6 +277,8 @@ class UpscalerSeedVR(Upscaler):
                    vae_tile_encode: bool = True,
                    vae_tile_decode: bool = True,
                   ):
+        if isinstance(img, str) and batch_overlap >= batch_size:
+            raise ValueError(f'Upscaler: type="{self.name}" batch=(size={batch_size} overlap={batch_overlap}) overlap must be smaller than batch size')
         self.timer = timer.Timer()
         self.offload = offload
         self.load_model(selected_file)
@@ -327,7 +320,7 @@ class UpscalerSeedVR(Upscaler):
         log.info(f'Upscaler: type="{self.name}" model="{selected_file}" {mode} scale={self.scale} width={width} height={height} cfg={cfg_scale}:{cfg_rescale} seed={seed} steps={steps} offload={self.offload} {batch_info} {vae_info}')
 
         import rich.progress as rp
-        self.pbar = rp.Progress(rp.TextColumn('[cyan]SeedVR:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=console)
+        self.pbar = rp.Progress(rp.TextColumn('[cyan]SeedVR:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=get_console())
         self.task = self.pbar.add_task(total=self.frames, description='starting...')
         with devices.inference_context(), self.pbar:
             self.pbar.update(self.task, description='initialize rope')
@@ -340,9 +333,9 @@ class UpscalerSeedVR(Upscaler):
                 images=tensor,
                 cfg_scale=cfg_scale,
                 cfg_rescale=cfg_rescale,
-                steps=steps, # TODO SeedVR steps
-                batch_size=batch_size, # TODO SeedVR batch size
-                temporal_overlap=batch_overlap, # TODO SeedVR temporal overlap
+                steps=steps,
+                batch_size=batch_size,
+                temporal_overlap=batch_overlap,
                 seed=seed,
                 res_w=width,
                 device=devices.device,

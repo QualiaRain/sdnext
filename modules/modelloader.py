@@ -15,6 +15,7 @@ from modules import paths
 
 
 loggedin = None
+last_mirror = 'None'
 diffuser_repos = []
 debug = log.trace if os.environ.get('SD_DOWNLOAD_DEBUG', None) is not None else lambda *args, **kwargs: None
 pbar = None
@@ -23,19 +24,26 @@ pbar = None
 def hf_login(token=None):
     if shared.opts.offline_mode:
         return False
-    global loggedin # pylint: disable=global-statement
+    global loggedin, last_mirror # pylint: disable=global-statement
+    install('hf_xet', quiet=True)
     token = token or shared.opts.huggingface_token
     if token is None:
         token = os.environ.get('HF_TOKEN', None)
     token = token.replace("\n", "").replace("\r", "").strip() if token is not None else None
-    install('hf_xet', quiet=True)
+
+    mirror_opt = shared.opts.huggingface_mirror.strip()
+    if mirror_opt != last_mirror:
+        mirror_url = 'https://hf-mirror.com' if mirror_opt == 'HF-Mirror' else 'https://huggingface.co'
+        os.environ['HF_ENDPOINT'] = mirror_url
+        last_mirror = mirror_opt
+        log.info(f'HF mirror: name="{shared.opts.huggingface_mirror.strip()}" url={mirror_url}')
+
     if token is None or len(token) <= 4:
         log.debug('HF login: no token provided')
         return False
-    if loggedin != token:
-        if len(shared.opts.huggingface_mirror.strip()) > 0 and os.environ.get('HF_ENDPOINT', None) is None:
-            os.environ['HF_ENDPOINT'] = shared.opts.huggingface_mirror.strip()
 
+    status = True
+    if loggedin != token:
         os.environ.pop('HUGGING_FACE_HUB_TOKEN', None)
         os.unsetenv('HUGGING_FACE_HUB_TOKEN')
         os.environ['HF_TOKEN'] = token
@@ -51,6 +59,7 @@ def hf_login(token=None):
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 hf.login(token=token, add_to_git_credential=False)
         except Exception as e:
+            status = False
             text += str(e)
         text = (stdout.getvalue() or '') + (stderr.getvalue() or '')
         try:
@@ -69,10 +78,13 @@ def hf_login(token=None):
                 token_name = user.get('auth', {}).get('accessToken', {}).get('displayName', None)
         except Exception:
             pass
-        log.info(f'HF login: user={user_name} key="{token_name}" token="{obfuscated_token}" fn="{hf.constants.HF_TOKEN_PATH}" {line[0] if len(line) > 0 else text}')
-        loggedin = new_token
+        if status:
+            log.info(f'HF login: user={user_name} key="{token_name}" token="{obfuscated_token}" fn="{hf.constants.HF_TOKEN_PATH}" {line[0] if len(line) > 0 else text}')
+            loggedin = new_token
+        else:
+            log.error(f'HF login: user={user_name} key="{token_name}" token="{obfuscated_token}" fn="{hf.constants.HF_TOKEN_PATH}" {line[0] if len(line) > 0 else text}')
         return user_name is not None
-    return True
+    return status
 
 
 def download_diffusers_model(hub_id: str, cache_dir: str | None = None, download_config: dict[str, str | bool] | None = None, token = None, variant = None, revision = None, mirror = None, custom_pipeline = None):
@@ -135,6 +147,10 @@ def download_diffusers_model(hub_id: str, cache_dir: str | None = None, download
 
 def load_diffusers_models(clear=True):
     # t0 = time.time()
+    def has_component_layout(path):
+        components = ('transformer/config.json', 'text_encoder/config.json', 'vae/config.json', 'scheduler/scheduler_config.json')
+        return all(os.path.isfile(os.path.join(path, component)) for component in components)
+
     place = shared.opts.diffusers_dir
     if place is None or len(place) == 0 or not os.path.isdir(place):
         place = os.path.join(paths.models_path, 'Diffusers')
@@ -157,7 +173,7 @@ def load_diffusers_models(clear=True):
                     index_file = os.path.join(folder, 'modular_model_index.json') # modular pipelines carry their own index flavor
                 has_index = os.path.exists(index_file)
 
-                if has_index: # direct download of diffusers model
+                if has_index or has_component_layout(folder): # direct download of diffusers model
                     repo = { 'name': name, 'filename': name, 'friendly': friendly, 'folder': folder, 'path': folder, 'hash': None, 'mtime': os.path.getmtime(folder), 'model_info': os.path.join(folder, 'model_info.json'), 'model_index': index_file }
                     diffuser_repos.append(repo)
                     continue
@@ -174,7 +190,7 @@ def load_diffusers_models(clear=True):
                     if not os.path.exists(index):
                         index = os.path.join(commit, "modular_model_index.json") # modular pipelines carry their own index flavor
                     config = os.path.join(commit, "config.json")
-                    if (not os.path.exists(index)) and (not os.path.exists(info)) and (not os.path.exists(config)):
+                    if (not os.path.exists(index)) and (not os.path.exists(info)) and (not os.path.exists(config)) and not has_component_layout(commit):
                         debug(f'Diffusers skip model no info: {name}')
                         continue
                     if name in already_found:
@@ -194,6 +210,7 @@ def load_diffusers_models(clear=True):
 
 
 def find_diffuser(name: str, full=False):
+    name = name.strip()
     repo = [r for r in diffuser_repos if name == r['name'] or name == r['friendly'] or name == r['path']]
     if len(repo) > 0:
         return [repo[0]['name']]
@@ -205,17 +222,42 @@ def find_diffuser(name: str, full=False):
         suffix = '/'.join(parts[2:]) # subfolder
         if len(suffix) > 0:
             suffix = '/' + suffix
-    models = list(hf_api.list_models(model_name=name, filter="diffusers", full=True, limit=20, sort="downloads"))
-    if len(models) == 0:
-        models = list(hf_api.list_models(model_name=name, full=True, limit=20, sort="downloads")) # widen search
-    models = [m for m in models if m.id.startswith(name)] # filter exact
-    log.debug(f'Search model: repo="{name}" {len(models) > 0}')
+    models = []
+    try:
+        models = list(hf_api.list_models(search=name, filter="diffusers", full=True, limit=20, sort="downloads"))
+        if len(models) == 0:
+            models = list(hf_api.list_models(search=name, full=True, limit=20, sort="downloads")) # widen search
+        models = [m for m in models if m.id.startswith(name)] # filter exact
+        log.debug(f'Search model: repo="{name}" {len(models) > 0}')
+    except Exception as e:
+        log.error(f'Search model: model="{name}" {e}')
     if len(models) > 0:
         if not full:
-            return models[0].id + suffix
+            repo_id = models[0].id + suffix
+            check_mirror(repo_id)
+            return repo_id
         else:
-            return [m.id + suffix for m in models]
+            repo_ids = [m.id + suffix for m in models]
+            for repo_id in repo_ids:
+                check_mirror(repo_id)
+            return repo_ids
     return None
+
+
+def check_mirror(repo_id: str):
+    hf_login()
+    if 'HF_ENDPOINT' not in os.environ:
+        return
+    import requests
+    try:
+        r = requests.head(f"{os.environ['HF_ENDPOINT']}/api/models/{repo_id}", allow_redirects=False, timeout=5)
+        is_redirected = "huggingface.co" in r.headers.get("location", "")
+        if r.status_code == 200:
+            log.debug(f'HF mirror: repo="{repo_id}" status={r.status_code} redirected={is_redirected}')
+        else:
+            log.warning(f'HF mirror: repo="{repo_id}" status={r.status_code} redirected={is_redirected}')
+    except Exception as e:
+        log.error(f'HF mirror: repo="{repo_id}" {e}')
 
 
 def get_reference_opts(name: str, quiet=False):
@@ -285,7 +327,7 @@ def load_civitai(model: str, url: str):
     else:
         log.debug(f'Reference download start: model="{name}"')
         from modules.civitai.download_civitai import download_civit_model
-        download_civit_model(model_url=url, model_name=model, model_path='', model_type='safetensors', token=shared.opts.civitai_token)
+        download_civit_model(model_url=url, model_name=model, model_path='', model_type='Checkpoint', token=shared.opts.civitai_token)
         log.debug(f'Reference download complete: model="{name}"')
         sd_models.list_models()
         info = sd_models.get_closest_checkpoint_match(name)
@@ -490,5 +532,5 @@ def load_upscalers(quiet=False):
     shared.sd_upscalers = upscalers
     t1 = time.time()
     if not quiet:
-        log.info(f"Available Upscalers: items={len(shared.sd_upscalers)} downloaded={len([x for x in shared.sd_upscalers if x.data_path is not None and os.path.isfile(x.data_path)])} user={len([x for x in shared.sd_upscalers if x.custom])} time={t1-t0:.2f} types={upscaler_types}")
+        log.info(f"Available Upscalers: items={len(shared.sd_upscalers)} downloaded={len([x for x in shared.sd_upscalers if x.data_path is not None and os.path.isfile(x.data_path)])} user={len([x for x in shared.sd_upscalers if x.custom])} time={t1-t0:.2f}")
     return [x.name for x in shared.sd_upscalers]

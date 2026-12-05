@@ -2,8 +2,6 @@ import numpy as np
 import torch
 from PIL import Image
 from rich.progress import Progress, TextColumn, BarColumn, TaskProgressColumn, TimeRemainingColumn, TimeElapsedColumn
-from modules.postprocess.swinir_model_arch import SwinIR as net
-from modules.postprocess.swinir_model_arch_v2 import Swin2SR as net2
 from modules import devices, shared
 from modules.logger import log, console
 from modules.upscaler import Upscaler, compile_upscaler
@@ -24,6 +22,8 @@ class UpscalerSwinIR(Upscaler):
         if self.models.get(info.local_data_path, None) is not None:
             log.debug(f"Upscaler cached: type={self.name} model={info.local_data_path}")
             return self.models[info.local_data_path]
+        from modules.postprocess.swinir_model_arch import SwinIR as net # deferred: arch modules import timm
+        from modules.postprocess.swinir_model_arch_v2 import Swin2SR as net2
         pretrained_model = torch.load(info.local_data_path)
         model_v2 = net2(
             upscale=scale,
@@ -59,6 +59,7 @@ class UpscalerSwinIR(Upscaler):
                     else:
                         model.load_state_dict(pretrained_model, strict=True)
                     log.info(f'Upscaler loaded: type="{self.name}" model="{info.local_data_path}" param="{param}"')
+                    model.eval() # stochastic depth (drop_path_rate=0.1) is active in training mode and drops residual branches at random
                     model = compile_upscaler(model)
                     self.models[info.local_data_path] = model
                     return model
@@ -72,8 +73,9 @@ class UpscalerSwinIR(Upscaler):
             return img
         model = model.to(devices.device, dtype=devices.dtype)
         img = upscale(img, model)
-        if shared.opts.upscaler_unload and selected_model in self.models:
-            del self.models[selected_model]
+        info = self.find_model(selected_model) if shared.opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
+        if info is not None and info.local_data_path in self.models:
+            del self.models[info.local_data_path]
             log.debug(f"Upscaler unloaded: type={self.name} model={selected_model}")
             devices.torch_gc(force=True)
         return img

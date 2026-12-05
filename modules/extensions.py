@@ -44,21 +44,13 @@ def ts2utc(timestamp: int) -> datetime:
 def active() -> list[Extension]:
     if shared.opts.disable_all_extensions == "all":
         return []
-    elif shared.opts.disable_all_extensions == "user":
+    elif shared.opts.disable_all_extensions == "user" or shared.cmd_opts.safe:
         return [x for x in extensions if x.enabled and x.is_builtin]
     else:
         return [x for x in extensions if x.enabled]
 
 
 def temp_disable_extensions():
-    disable_safe = [
-        'sd-webui-controlnet',
-        'multidiffusion-upscaler-for-automatic1111',
-        'a1111-sd-webui-lycoris',
-        'sd-webui-agent-scheduler',
-        'clip-interrogator-ext',
-        'stable-diffusion-webui-images-browser',
-    ]
     disable_diffusers = [
         'sd-webui-controlnet',
         'multidiffusion-upscaler-for-automatic1111',
@@ -72,53 +64,38 @@ def temp_disable_extensions():
         'sd-extension-framepack',
         'sd-extension-nudenet',
         'sd-extension-promptgen',
-    ]
-    disable_themes = [
-        'sd-webui-lobe-theme',
-        'cozy-nest',
-        'sdnext-modernui',
+        'sd-extension-system-info'
     ]
     disabled = []
-    if shared.cmd_opts.theme is not None:
-        theme_name = shared.cmd_opts.theme
-    else:
-        theme_name = f'{shared.opts.theme_type.lower()}/{shared.opts.gradio_theme}'
-    if theme_name == 'lobe':
-        disable_themes.remove('sd-webui-lobe-theme')
-    elif theme_name == 'cozy-nest' or theme_name == 'cozy':
-        disable_themes.remove('cozy-nest')
-    elif '/' not in theme_name: # set default themes per type
-        if theme_name == 'standard' or theme_name == 'default':
+    theme_type = shared.cmd_opts.theme if shared.cmd_opts.theme is not None else shared.opts.theme_type
+    theme_name = f'{theme_type.lower()}/{shared.opts.gradio_theme}'
+    if '/' not in theme_name: # set default themes per type
+        if theme_name == 'standard':
             theme_name = 'standard/black-teal'
         if theme_name == 'modern':
             theme_name = 'modern/Default'
         if theme_name == 'gradio':
             theme_name = 'gradio/default'
         if theme_name == 'huggingface':
-            theme_name = 'huggingface/blaaa'
-
-    if theme_name.lower().startswith('standard') or theme_name.lower().startswith('default'):
+            theme_name = 'huggingface/default'
+    if not shared.cmd_opts.enso:
+        disabled.append('enso')
+    if theme_name.lower().startswith('standard'):
         shared.opts.data['theme_type'] = 'Standard'
         shared.opts.data['gradio_theme'] = theme_name[9:]
+        disabled.append('sdnext-modernui')
     elif theme_name.lower().startswith('modern'):
         shared.opts.data['theme_type'] = 'Modern'
         shared.opts.data['gradio_theme'] = theme_name[7:]
-        disable_themes.remove('sdnext-modernui')
     elif theme_name.lower().startswith('huggingface') or theme_name.lower().startswith('gradio') or theme_name.lower().startswith('none'):
         shared.opts.data['theme_type'] = 'None'
         shared.opts.data['gradio_theme'] = theme_name
+        disabled.append('sdnext-modernui')
     else:
         log.error(f'UI theme invalid: theme="{theme_name}" available={["standard/*", "modern/*", "none/*"]} fallback="standard/black-teal"')
-        shared.opts.data['theme_type'] = 'Standard'
-        shared.opts.data['gradio_theme'] = 'black-teal'
+        shared.opts.data['theme_type'] = 'Modern'
+        shared.opts.data['gradio_theme'] = 'Default'
 
-    for ext in disable_themes:
-        if ext.lower() not in shared.opts.disabled_extensions:
-            disabled.append(ext)
-    if shared.cmd_opts.safe:
-        for ext in disable_safe:
-            if ext.lower() not in shared.opts.disabled_extensions:
-                disabled.append(ext)
     for ext in disable_diffusers:
         if ext.lower() not in shared.opts.disabled_extensions:
             disabled.append(ext)
@@ -177,8 +154,11 @@ class Extension:
                 if self.description is None or self.description.startswith("Unnamed repository"):
                     self.description = "[No description]"
                 self.remote = next(repo.remote().urls, None)
-                head = repo.head.commit
-                self.commit_date = repo.head.commit.committed_date
+                head_sha = bytes.fromhex(git.SymbolicReference.dereference_recursive(repo, 'HEAD'))
+                head_obj = repo.odb.stream(head_sha) # uses the cat-file --batch process that reading the commit needs anyway; repo.head.commit starts another git process for the type
+                head_obj.read() # drain it so the process can serve the next request
+                head = git.Commit(repo, head_sha) if head_obj.type == b'commit' else repo.head.commit # a symbolic ref to refs/tags/<annotated tag> puts a tag object in HEAD, which repo.head.commit peels
+                self.commit_date = head.committed_date
                 try:
                     if repo.active_branch:
                         self.branch = repo.active_branch.name
@@ -271,4 +251,6 @@ def list_extensions():
         enabled = dirname.lower() not in disabled_extensions
         extension = Extension(name=dirname, path=path, enabled=enabled, is_builtin=is_builtin)
         extensions.append(extension)
-    log.debug(f'Extensions: disabled={[e.name for e in extensions if not e.enabled]}')
+    enabled = [e.name for e in extensions if e.enabled]
+    disabled = [e.name for e in extensions if not e.enabled]
+    log.debug(f'Extensions: enabled={enabled} disabled={disabled}')

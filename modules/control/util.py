@@ -1,9 +1,7 @@
 import os
-import sys
 import random
 import cv2
 import numpy as np
-import torch
 
 
 annotator_ckpts_path = os.path.join(os.path.dirname(__file__), 'ckpts')
@@ -97,9 +95,8 @@ def resize_image(input_image, resolution):
 
 
 def torch_gc():
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-        torch.cuda.ipc_collect()
+    from modules import devices # pylint: disable=import-outside-toplevel
+    devices.torch_gc(force=True, reason='control')
 
 
 def ade_palette():
@@ -158,11 +155,3 @@ def blend(images):
         y = cv2.add(y, img.astype(np.float32))
     y = y.clip(0, 255).astype(np.uint8)
     return y
-
-
-def decode_fourcc(cc):
-    if cc is None:
-        return None
-    cc_bytes = int(cc).to_bytes(4, byteorder=sys.byteorder) # convert code to a bytearray
-    cc_str = cc_bytes.decode() # decode byteaarray to a string
-    return cc_str

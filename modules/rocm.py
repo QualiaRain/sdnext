@@ -3,7 +3,6 @@ import sys
 import glob
 import ctypes
 import shutil
-import subprocess
 from types import ModuleType
 from typing import overload, TYPE_CHECKING
 from enum import Enum
@@ -12,6 +11,7 @@ if TYPE_CHECKING:
     import torch
 
 
+from installer import run
 from modules.logger import log
 
 
@@ -28,11 +28,6 @@ def dirname(path_: str, r: int = 1) -> str:
     for _ in range(0, r):
         path_ = os.path.dirname(path_)
     return path_
-
-
-def spawn(command: str | list[str], cwd: os.PathLike = '.') -> str:
-    process = subprocess.run(command, cwd=cwd, shell=True, check=False, capture_output=True, text=True)
-    return process.stdout
 
 
 def load_library_global(path_: str):
@@ -54,6 +49,7 @@ class ROCmEnvironment(Environment):
 # rocm-sdk package is installed
 class PythonPackageEnvironment(Environment):
     hip: ctypes.CDLL
+    path: str
 
     def __init__(self, rocm_sdk_module: ModuleType):
         spec = rocm_sdk_module._dist_info.ALL_PACKAGES['core'].get_py_package() # pylint: disable=protected-access
@@ -62,6 +58,7 @@ class PythonPackageEnvironment(Environment):
         candidates = glob.glob(pattern)
         if len(candidates) == 0:
             raise FileNotFoundError("Could not find amdhip64 in rocm-sdk package")
+        self.path = os.path.dirname(candidates[0])
         self.hip = ctypes.CDLL(candidates[0])
 
 
@@ -70,12 +67,17 @@ class MicroArchitecture(Enum):
     RDNA = "rdna"
     CDNA = "cdna"
 
+xnack_arches = frozenset({
+    0x906, 0x908, 0x909, 0x90a, 0x90c,
+    0x940, 0x941, 0x942, 0x950,
+})
 
 class Agent:
     name: str
     gfx_version: int
     arch: MicroArchitecture
     is_apu: bool
+    rocblas_supported: bool
     blaslt_supported: bool
 
     @staticmethod
@@ -108,28 +110,34 @@ class Agent:
         self.gfx_version = Agent.parse_gfx_version(self.name)
         if self.gfx_version > 0x1000:
             self.arch = MicroArchitecture.RDNA
-        elif self.gfx_version in (0x908, 0x90a, 0x942,):
+        elif self.gfx_version in (0x908, 0x90a, 0x940, 0x941, 0x942, 0x950):
             self.arch = MicroArchitecture.CDNA
         else:
             self.arch = MicroArchitecture.GCN
-        self.is_apu = (self.gfx_version & 0xFFF0 == 0x1150) or self.gfx_version in (0x801, 0x902, 0x90c, 0x1013, 0x1033, 0x1035, 0x1036, 0x1103,)
+        self.is_apu = (self.gfx_version & 0xFFF0 == 0x1150) or self.gfx_version in (0x801, 0x902, 0x90c, 0x1013, 0x1033, 0x1035, 0x1036, 0x1103)
         blaslt_filename = f"TensileLibrary_lazy_{self.name}.dat"
-        if blaslt_tensile_libpath is None:
-            self.blaslt_supported = False
-        else:
+
+        def has_tensile_library(path: str | None) -> bool:
+            if path is None:
+                return False
             search_paths = (
-                os.path.join(blaslt_tensile_libpath, blaslt_filename),
-                os.path.join(blaslt_tensile_libpath, blaslt_filename + ".zlib"),
-                os.path.join(blaslt_tensile_libpath, self.name, blaslt_filename),
-                os.path.join(blaslt_tensile_libpath, self.name, blaslt_filename + ".zlib"),
+                os.path.join(path, blaslt_filename),
+                os.path.join(path, blaslt_filename + ".zlib"),
+                os.path.join(path, self.name, blaslt_filename),
+                os.path.join(path, self.name, blaslt_filename + ".zlib"),
             )
-            self.blaslt_supported = any(os.path.exists(p) for p in search_paths)
+            return any(os.path.exists(p) for p in search_paths)
+
+        rocblas_path = os.environ.get("ROCBLAS_TENSILE_LIBPATH") or rocblas_tensile_libpath
+        hipblaslt_path = os.environ.get("HIPBLASLT_TENSILE_LIBPATH") or blaslt_tensile_libpath
+        self.rocblas_supported = has_tensile_library(rocblas_path) and (0x1010 <= self.gfx_version <= 0x1036 or self.gfx_version >= 0x1100)
+        self.blaslt_supported = self.gfx_version >= 0x1100 and has_tensile_library(hipblaslt_path)
 
     def __str__(self) -> str:
         return self.name
 
     def __repr__(self) -> str:
-        return f"Agent(name={self.name} gfx={hex(self.gfx_version)} arch={self.arch} apu={self.is_apu} blaslt={self.blaslt_supported})"
+        return f"Agent(name={self.name} gfx={hex(self.gfx_version)} arch={self.arch} apu={self.is_apu} rocblas={self.rocblas_supported} blaslt={self.blaslt_supported})"
 
     @property
     def therock(self) -> str | None:
@@ -141,13 +149,26 @@ class Agent:
     def get_gfx_version(self) -> str | None:
         if self.gfx_version is None:
             return None
-        if self.gfx_version >= 0x1100 and self.gfx_version < 0x1200:
+        elif self.gfx_version >= 0x1201 and self.gfx_version < 0x1250:
+            return "12.5.0"
+        elif self.gfx_version >= 0x1200 and self.gfx_version < 0x1201:
+            return "12.0.1"
+        elif self.gfx_version >= 0x1100 and self.gfx_version < 0x1200:
             return "11.0.0"
-        elif self.gfx_version != 0x1030 and self.gfx_version >= 0x1000 and self.gfx_version < 0x1100:
-            # gfx1010 users had to override gfx version to 10.3.0 in Linux
-            # it is unknown whether overriding is needed in ZLUDA
+        elif self.gfx_version == 0x1010:
+            return "10.1.0"
+        elif self.gfx_version != 0x1030 and self.gfx_version > 0x1000 and self.gfx_version < 0x1100:
+            # Some gfx10xx users may need to override the version to 10.3.0.
+            # It is unknown whether overriding is needed in ZLUDA.
             return "10.3.0"
         return None
+
+
+def configure_xnack(agents: list[Agent]):
+    unsupported = [agent.name for agent in agents if agent.gfx_version not in xnack_arches]
+    if unsupported:
+        os.environ.pop('HSA_XNACK', None)
+        log.info(f'ROCm: XNACK is Null for unsupported {unsupported}')
 
 
 def find() -> ROCmEnvironment | None:
@@ -173,7 +194,7 @@ def find() -> ROCmEnvironment | None:
                 self.major, self.minor = [int(v) for v in string.strip().split(".")]
 
             def __gt__(self, other):
-                return self.major * 10 + other.minor > other.major * 10 + other.minor
+                return (self.major, self.minor) > (other.major, other.minor)
 
             def __str__(self):
                 return f"{self.major}.{self.minor}"
@@ -211,11 +232,12 @@ def get_version() -> str | None:
                 # hipconfig requires Perl
                 return os.path.basename(environment.path) or os.path.basename(os.path.dirname(environment.path))
             else:
-                arr = spawn("hipconfig --version", cwd=os.path.join(environment.path, 'bin')).split(".")
+                result, _ = run(["hipconfig", "--version"], cwd=os.path.join(environment.path, 'bin'))
+                arr = result.stdout.split(".")
                 return f'{arr[0]}.{arr[1]}' if len(arr) >= 2 else None
         elif isinstance(environment, PythonPackageEnvironment):
             # If rocm-sdk package is installed, the hip library may be used by PyTorch.
-            ver = ctypes.c_int()
+            ver = ctypes.c_int(0)
             environment.hip.hipRuntimeGetVersion(ctypes.byref(ver))
             major = ver.value // 10000000
             minor = (ver.value // 100000) % 100
@@ -227,9 +249,10 @@ def get_version() -> str | None:
         log.error(f'ROCm: failed to get version: {e}')
         return None
 
+
 def get_flash_attention_command(agent: Agent) -> str:
     default = "git+https://github.com/ROCm/flash-attention"
-    if agent.gfx_version >= 0x1100 and agent.gfx_version < 0x1200 and os.environ.get("FLASH_ATTENTION_USE_TRITON_ROCM", "false").lower() != "true":
+    if agent.gfx_version >= 0x1100 and agent.gfx_version < 0x1250 and os.environ.get("FLASH_ATTENTION_USE_TRITON_ROCM", "false").lower() != "true":
         # use the navi_rotary_fix fork because the original doesn't support rotary_emb for transformers
         # original: "git+https://github.com/ROCm/flash-attention@howiejay/navi_support"
         default = "git+https://github.com/Disty0/flash-attention@navi_rotary_fix"
@@ -237,7 +260,7 @@ def get_flash_attention_command(agent: Agent) -> str:
 
 
 def refresh():
-    global rocm_sdk, environment, blaslt_tensile_libpath, is_installed, version # pylint: disable=global-statement
+    global rocm_sdk, environment, rocblas_tensile_libpath, blaslt_tensile_libpath, is_installed, version # pylint: disable=global-statement
     try:
         import rocm_sdk as rocm_sdk_module
         rocm_sdk = rocm_sdk_module
@@ -245,18 +268,27 @@ def refresh():
         try:
             target_family = rocm_sdk._dist_info.determine_target_family() # pylint: disable=protected-access
             spec = rocm_sdk._dist_info.ALL_PACKAGES['libraries'].get_py_package(target_family) # pylint: disable=protected-access
-            blaslt_tensile_libpath = os.path.join(os.path.dirname(spec.origin), "bin", "hipblaslt", "library")
+            library_path = os.path.join(os.path.dirname(spec.origin), "bin")
+            rocblas_tensile_libpath = os.path.join(library_path, "rocblas", "library")
+            blaslt_tensile_libpath = os.path.join(library_path, "hipblaslt", "library")
         except Exception:
+            rocblas_tensile_libpath = None
             blaslt_tensile_libpath = None
-        spawn(["rocm-sdk", "init"])
+        """
+        rocm_sdk_devel is gone, not pulled any longer in this state.
+        run(["rocm-sdk", "init"])
+        """
     except ImportError:
         rocm_sdk = None
         environment = find()
         if environment is not None:
-            blaslt_tensile_libpath = os.path.join(environment.path, "bin" if sys.platform == "win32" else "lib", "hipblaslt", "library")
+            library_path = os.path.join(environment.path, "bin" if sys.platform == "win32" else "lib")
+            rocblas_tensile_libpath = os.path.join(library_path, "rocblas", "library")
+            blaslt_tensile_libpath = os.path.join(library_path, "hipblaslt", "library")
 
     if environment is not None:
-        blaslt_tensile_libpath = os.environ.get("HIPBLASLT_TENSILE_LIBPATH", blaslt_tensile_libpath)
+        rocblas_tensile_libpath = os.environ.get("ROCBLAS_TENSILE_LIBPATH") or rocblas_tensile_libpath
+        blaslt_tensile_libpath = os.environ.get("HIPBLASLT_TENSILE_LIBPATH") or blaslt_tensile_libpath
         is_installed = True
         version = get_version()
 
@@ -270,12 +302,20 @@ if sys.platform == "win32":
             name = f.name
             f.write(CODE_AMDGPU_ARCH)
             f.flush()
-        out = spawn([sys.executable, name])
+        # newer drivers ship amdhip64 that depends on sdk dlls such as rocm_kpack.dll
+        env = os.environ.copy()
+        if isinstance(environment, PythonPackageEnvironment):
+            env["PATH"] = os.pathsep.join((environment.path, env.get("PATH", "")))
+        elif isinstance(environment, ROCmEnvironment):
+            env["PATH"] = os.pathsep.join((os.path.join(environment.path, "bin"), env.get("PATH", "")))
+        out = run([sys.executable, name], env=env)[0].stdout
         os.unlink(name)
         out = out.strip()
         if out == "":
             return []
-        return [Agent(x.split(' ')[-1].strip()) for x in out.split("\n")]
+        agents = [Agent(x.split(' ')[-1].strip()) for x in out.split("\n")]
+        configure_xnack(agents)
+        return agents
 
     def postinstall():
         import torch
@@ -342,13 +382,20 @@ if sys.platform == "win32":
     is_wsl: bool = False
 else: # sys.platform != "win32"
     def get_agents() -> list[Agent]:
-        try:
-            _agents = spawn("rocm_agent_enumerator").split("\n")
-            _agents = [x for x in _agents if x and x != 'gfx000']
-        except Exception: # old version of ROCm WSL doesn't have rocm_agent_enumerator
-            _agents = spawn("rocminfo").split("\n")
-            _agents = [x.strip().split(" ")[-1] for x in _agents if x.startswith('  Name:') and "CPU" not in x]
-        return [Agent(x) for x in _agents]
+        output: str | None = None
+        if shutil.which("rocm_agent_enumerator") is not None:
+            try:
+                output = run(["rocm_agent_enumerator"])[0].stdout
+            except FileNotFoundError:
+                pass
+        if output is None:
+            output = run(["rocminfo"])[0].stdout
+            _agents = [x.strip().split(" ")[-1] for x in output.split("\n") if x.startswith('  Name:') and "CPU" not in x]
+        else:
+            _agents = [x for x in output.split("\n") if x and x != 'gfx000']
+        agents = [Agent(x) for x in _agents]
+        configure_xnack(agents)
+        return agents
 
     def postinstall():
         if is_wsl:
@@ -372,13 +419,18 @@ else: # sys.platform != "win32"
             return False, e
         return True, None
 
-    is_wsl: bool = os.environ.get('WSL_DISTRO_NAME', 'unknown' if spawn('wslpath -w /') else None) is not None
+    is_wsl: bool = os.environ.get('WSL_DISTRO_NAME') is not None
+    if not is_wsl and shutil.which('wslpath') is not None:
+        is_wsl = bool(run(['wslpath', '-w', '/'])[0].stdout)
+
 
 environment: Environment | None = None
+rocblas_tensile_libpath: str | None = None
 blaslt_tensile_libpath: str | None = None
 is_installed: bool = False
 version: str | None = None
 refresh()
+
 
 # amdgpu-arch.exe written in Python
 CODE_AMDGPU_ARCH = """

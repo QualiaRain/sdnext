@@ -3,7 +3,7 @@ TODO: apply metadata, preview, load/save
 """
 
 import sys
-import datetime
+import datetime as dt
 from collections import deque
 import torch
 from modules import shared, devices
@@ -21,7 +21,7 @@ class Item:
     def __init__(self, latent, preview=None, info=None, ops=None, images=None):
         if ops is None:
             ops = []
-        self.ts = datetime.datetime.now().replace(microsecond=0)
+        self.ts = dt.datetime.now().replace(microsecond=0)
         self.name = self.ts.strftime('%Y-%m-%d %H:%M:%S')
         if torch.is_tensor(latent):
             self.latent = latent.detach().clone().to(devices.cpu)
@@ -29,14 +29,14 @@ class Item:
         self.preview = preview
         self.info = info
         self.ops = ops.copy()
-        if ['video'] in ops:
+        if 'video' in ops:
             self.images = None
         else:
             self.images = images
 
     def __str__(self):
         if self.latent is not None:
-            return f'Item(ts="{self.name}" ops={self.ops} latent={self.latent.shape} size={self.size})'
+            return f'Item(ts="{self.name}" ops={self.ops} latent={list(self.latent.shape)} size={self.size})'
         elif self.images is not None:
             return f'Item(ts="{self.name}" ops={self.ops} images={len(self.images) if isinstance(self.images, list) else self.images})'
         else:
@@ -115,11 +115,16 @@ class History:
     def add(self, latent, preview=None, info=None, ops=None, images=None):
         if ops is None:
             ops = []
+        ops = list(dict.fromkeys(ops))
         shared.state.latent_history += 1
         if shared.opts.latent_history == 0:
             return
         item = Item(latent, preview, info, ops, images)
         self.latents.appendleft(item)
+        if item.images is not None: # last_image only returns the newest item with images, so images of older items would only hold memory
+            for older in self.latents:
+                if older is not item:
+                    older.images = None
         if self.count >= shared.opts.latent_history:
             self.latents.pop()
         log.debug(f'History: len={self.count} add={item}')

@@ -7,6 +7,8 @@ import anyio
 import starlette
 import uvicorn
 import fastapi
+from starlette.datastructures import Headers
+from starlette.middleware.gzip import GZipMiddleware as StarletteGZipMiddleware
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from fastapi import FastAPI, Request, Response
@@ -55,6 +57,27 @@ class LoopInstrumentorMiddleware:
         await self.app(scope, receive, send)
 
 
+class GZipMiddleware(StarletteGZipMiddleware):
+    """Starlette GZipMiddleware that sends already compressed media as is: gzip saves at most 1% on them, blocks the event loop and drops content-length"""
+    passthrough_types = ('image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm')
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            await self.app(scope, receive, send)
+            return
+
+        async def app(scope, receive, send_gzip): # runs inside the stock middleware, which compresses what reaches send_gzip
+            target = send_gzip
+            async def send_response(message):
+                nonlocal target
+                if message['type'] == 'http.response.start' and Headers(raw=message.get('headers', [])).get('content-type', '').partition(';')[0].strip().lower() in self.passthrough_types:
+                    target = send
+                await target(message)
+            await self.app(scope, receive, send_response)
+
+        await StarletteGZipMiddleware(app, self.minimum_size, self.compresslevel)(scope, receive, send)
+
+
 def setup_logging(debug: bool = False):
     level = logging.DEBUG if debug else logging.WARNING
     logging.getLogger("httpcore").setLevel(level)
@@ -74,37 +97,39 @@ def setup_logging(debug: bool = False):
 def setup_middleware(app: FastAPI, cmd_opts):
     ssl._create_default_https_context = ssl._create_unverified_context # pylint: disable=protected-access
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.middleware.gzip import GZipMiddleware
     app.user_middleware = [x for x in app.user_middleware if x.cls.__name__ != 'CORSMiddleware']
     app.middleware_stack = None # reset current middleware to allow modifying user provided list
-    app.add_middleware(GZipMiddleware, minimum_size=2048)
-    if cmd_opts.profile:
-        app.add_middleware(LoopInstrumentorMiddleware)
-    if cmd_opts.cors_origins and cmd_opts.cors_regex:
-        app.add_middleware(CORSMiddleware, allow_origins=cmd_opts.cors_origins.split(','), allow_origin_regex=cmd_opts.cors_regex, allow_methods=['*'], allow_credentials=True, allow_headers=['*'])
-    elif cmd_opts.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=cmd_opts.cors_origins.split(','), allow_methods=['*'], allow_credentials=True, allow_headers=['*'])
+    app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=6) # zlib default: level 9 costs about 60% more CPU for 0.5% smaller pages
+    # if cmd_opts.profile:
+    #     app.add_middleware(LoopInstrumentorMiddleware)
+    origins = [x.strip() for x in (cmd_opts.cors_origins or '').split(',') if x.strip()] # starlette compares origins verbatim
+    if origins and cmd_opts.cors_regex:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=cmd_opts.cors_regex, allow_methods=['*'], allow_credentials=True, allow_headers=['*'])
+    elif origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['*'], allow_credentials=True, allow_headers=['*'])
     elif cmd_opts.cors_regex:
         app.add_middleware(CORSMiddleware, allow_origin_regex=cmd_opts.cors_regex, allow_methods=['*'], allow_credentials=True, allow_headers=['*'])
 
     @app.middleware("http")
     async def api_preprocess(req: Request, call_next):
         try:
+            endpoint = req.scope.get('path', 'err')
+            client = req.scope.get('client', ('0:0.0.0', 0))[0]
+            redirect = validate_subpath(endpoint, cmd_opts.subpath)
+            if not redirect:
+                validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
             ts = time.time()
             res: Response = await call_next(req)
             duration = str(round(time.time() - ts, 4))
             res.headers["X-Process-Time"] = duration
-            endpoint = req.scope.get('path', 'err')
-            client = req.scope.get('client', ('0:0.0.0', 0))[0]
             token = req.cookies.get("access-token") or req.cookies.get("access-token-unsecure")
 
-            redirect = validate_subpath(endpoint, cmd_opts.subpath)
             if redirect:
                 return redirect
 
-            validate_request(client, endpoint)
+            route = getattr(req.scope.get('route'), 'path', None)
             if cmd_opts.api_log:
-                if not validate_log(client, endpoint):
+                if not validate_log(client, endpoint, route):
                     return res
                 log.info('API user={user} code={code} {prot}/{ver} {method} {endpoint} {client} {duration}'.format( # pylint: disable=consider-using-f-string, logging-format-interpolation
                     user = app.tokens.get(token) if hasattr(app, 'tokens') else None,
@@ -139,12 +164,12 @@ def setup_middleware(app: FastAPI, cmd_opts):
 
         endpoint = req.scope.get("path", "err")
         client = req.scope.get("client", ("0:0.0.0", 0))[0]
-        if not validate_log(client, endpoint):
-            log.error(f"API error: {req.method}: {req.url} {err}")
+        if validate_log(client, endpoint, getattr(req.scope.get("route"), "path", None)):
+            log.error(f"API error: {req.method}: {endpoint} {err}") # query strings can carry credentials
 
         if not isinstance(e, HTTPException) and err['error'] != 'TypeError': # do not print backtrace on known httpexceptions
             errors.display(e, 'HTTP API', [anyio, fastapi, uvicorn, starlette])
-        elif err['code'] in [404, 401, 400, 403]:
+        elif err['code'] < 500 or err['code'] == 503: # a 4xx is a deliberate answer to the client
             pass
         else:
             log.debug(e, exc_info=True) # print stack trace

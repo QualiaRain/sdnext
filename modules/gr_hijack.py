@@ -1,7 +1,10 @@
 import time
+import threading
+import contextlib
 from PIL import Image
 import gradio
 import gradio.processing_utils
+import gradio.routes
 from modules import scripts_manager, patches, gr_tempdir
 from modules.logger import log
 
@@ -11,6 +14,8 @@ original_IOComponent_init = None
 original_Block_get_config = None
 original_BlockContext_init = None
 original_Blocks_get_config_file = None
+original_App_create_app = None
+defer_thread = None # thread that builds blocks which are only rendered into the final app, see defer_blocks_app
 
 
 def process_kanvas(self, x): # only used when kanvas overrides gradio.Image object
@@ -113,7 +118,31 @@ def BlockContext_init(self, *args, **kwargs):
     return res
 
 
+@contextlib.contextmanager
+def defer_blocks_app():
+    """skip the config and FastAPI app that gradio builds in Blocks.__exit__ for blocks that are only rendered into the final app"""
+    global defer_thread # pylint: disable=global-statement
+    previous = defer_thread
+    defer_thread = threading.get_ident()
+    try:
+        yield
+    finally:
+        defer_thread = previous
+
+
+def is_deferred():
+    return defer_thread is not None and defer_thread == threading.get_ident()
+
+
+def App_create_app(blocks, *args, **kwargs):
+    if is_deferred():
+        return None
+    return original_App_create_app(blocks, *args, **kwargs)
+
+
 def Blocks_get_config_file(self, *args, **kwargs):
+    if is_deferred():
+        return {}
     config = original_Blocks_get_config_file(self, *args, **kwargs)
     for comp_config in config["components"]:
         if "example_inputs" in comp_config:
@@ -170,6 +199,12 @@ def patch_gradio():
     except Exception:
         log.error(f'Gradio patch: version={gradio.__version__} preprocess_data not found')
         orig_blocks_preprocess_data = None
+    try:
+        orig_make_temp_copy_if_needed = gradio.components.IOComponent.make_temp_copy_if_needed
+    except Exception:
+        log.error(f'Gradio patch: version={gradio.__version__} make_temp_copy_if_needed not found')
+        orig_make_temp_copy_if_needed = None
+    orig_get_api_info = getattr(gradio.blocks, 'get_api_info', None) if gradio.__version__.startswith('3.43') else None # wrapper below relies on gradio 3.43 internals
 
     async def wrap_cancel_tasks(task_ids: set[str]):
         log.error(f'Gradio cancel: task={task_ids}')
@@ -208,13 +243,13 @@ def patch_gradio():
                 return {"is_generating": False, "data": [], "error": "empty response"}
             return response
         except GeneratorExit as e:
-            log.error(f"Gradio queue: events={len(events)} batch={batch} error: {e}")
+            log.error(f"Gradio queue: events={len(events)} batch={batch} reason=GeneratorExit {e}")
             return {"is_generating": False, "data": [None, None, None, None, "cancelled", ""], "error": None}
         except Exception as e:
-            log.error(f"Gradio queue: events={len(events)} batch={batch} error: {e}")
+            log.error(f"Gradio queue: events={len(events)} batch={batch} reason=Exception {e}")
             raise
         except BaseException as e:
-            log.error(f"Gradio queue: events={len(events)} batch={batch} error: {e}")
+            log.error(f"Gradio queue: events={len(events)} batch={batch} reason=BaseException {e}")
             raise
 
     def wrap_blocks_preprocess_data(self, fn_index: int, inputs: list, state: dict):
@@ -222,7 +257,37 @@ def patch_gradio():
             return orig_blocks_preprocess_data(self, fn_index, inputs, state)
         except Exception as e:
             log.error(f"Gradio preprocess: {e}")
+            if 'No such file or directory' in str(e):
+                return None
             raise
+
+    def wrap_make_temp_copy_if_needed(self, file_path) -> str:
+        try:
+            return orig_make_temp_copy_if_needed(self, file_path)
+        except Exception as e:
+            log.error(f"Gradio temp file: {e}")
+            if 'No such file or' in str(e):
+                return file_path
+            raise
+
+    def wrap_get_api_info(config: dict, serialize: bool = True):
+        # original looks up every event input and output by scanning all components, quadratic in ui size
+        # same result from calling it once per event with only the components that event uses
+        try:
+            components = {}
+            for component in config['components']:
+                components.setdefault(component['id'], component) # first match wins as in the original scan
+            api_info = {'named_endpoints': {}, 'unnamed_endpoints': {}}
+            for i, dependency in enumerate(config['dependencies']):
+                ids = dict.fromkeys([*dependency['inputs'], *dependency['outputs']])
+                info = orig_get_api_info({**config, 'components': [components[c] for c in ids if c in components], 'dependencies': [dependency]}, serialize)
+                api_info['named_endpoints'].update(info['named_endpoints'])
+                if '0' in info['unnamed_endpoints']: # original keys unnamed endpoints by event index
+                    api_info['unnamed_endpoints'][str(i)] = info['unnamed_endpoints']['0']
+            return api_info
+        except Exception as e:
+            log.warning(f'Gradio api info: error="{e}" fallback=original')
+            return orig_get_api_info(config, serialize)
 
     if orig_call_prediction is not None:
         gradio.queueing.Queue.call_prediction = wrap_call_prediction
@@ -232,6 +297,10 @@ def patch_gradio():
         gradio.utils.cancel_tasks = wrap_cancel_tasks
     if orig_blocks_preprocess_data is not None:
         gradio.blocks.Blocks.preprocess_data = wrap_blocks_preprocess_data
+    if orig_make_temp_copy_if_needed is not None:
+        gradio.components.IOComponent.make_temp_copy_if_needed = wrap_make_temp_copy_if_needed
+    if orig_get_api_info is not None:
+        gradio.blocks.get_api_info = wrap_get_api_info
 
 
 def patch_gradio_future():
@@ -265,7 +334,7 @@ def patch_gradio_future():
 
 
 def init():
-    global hijacked, original_IOComponent_init, original_Block_get_config, original_BlockContext_init, original_Blocks_get_config_file # pylint: disable=global-statement
+    global hijacked, original_IOComponent_init, original_Block_get_config, original_BlockContext_init, original_Blocks_get_config_file, original_App_create_app # pylint: disable=global-statement
     if hijacked:
         return
     if hasattr(gradio.components, 'Image'):
@@ -276,7 +345,9 @@ def init():
     original_Block_get_config = patches.patch(__name__, obj=gradio.blocks.Block, field="get_config", replacement=Block_get_config)
     original_BlockContext_init = patches.patch(__name__, obj=gradio.blocks.BlockContext, field="__init__", replacement=BlockContext_init)
     original_Blocks_get_config_file = patches.patch(__name__, obj=gradio.blocks.Blocks, field="get_config_file", replacement=Blocks_get_config_file)
+    original_App_create_app = patches.patch(__name__, obj=gradio.routes.App, field="create_app", replacement=staticmethod(App_create_app))
     patch_gradio()
+    gr_tempdir.patch_video_conversion()
     if not gradio.__version__.startswith('3.43'):
         patch_gradio_future()
     hijacked = True

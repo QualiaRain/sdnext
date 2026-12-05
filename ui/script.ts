@@ -9,8 +9,7 @@ export async function sleep(ms) {
 }
 
 export function gradioApp(): Document | Element | ShadowRoot {
-  const elems = document.getElementsByTagName('gradio-app');
-  const elem: Document | Element = elems.length === 0 ? document : elems[0];
+  const elem: Document | Element = document.getElementsByTagName('gradio-app').item(0) || document; // item(0) stops at the first match, while length walks the whole document after any DOM change
   if (elem !== document) elem.getElementById = (id) => document.getElementById(id);
   if (elem !== document && elem.shadowRoot) {
     return elem.shadowRoot;
@@ -134,11 +133,12 @@ function scheduleAfterUiUpdateCallbacks() {
 }
 
 let executedOnLoaded = false;
-const ignoreElements = ['logMonitorData', 'logWarnings', 'logErrors', 'tooltip-container', 'logger'];
+const ignoreElements = ['logMonitorData', 'logWarnings', 'logErrors', 'tooltip-container', 'logger', 'logMonitorJS'];
 const ignoreElementsSet = new Set(ignoreElements);
 const ignoreClasses = ['wrap'];
 
 let mutationTimer: ReturnType<typeof setTimeout> | undefined;
+let mutationTS: number | undefined;
 let validMutations = [];
 
 async function mutationCallback(mutations) {
@@ -152,9 +152,12 @@ async function mutationCallback(mutations) {
   }
   if (validMutations.length < 1) return;
 
-  if (mutationTimer) clearTimeout(mutationTimer);
+  if (mutationTimer) clearTimeout(mutationTimer); // bounce
   mutationTimer = setTimeout(async () => {
+    const ts = Date.now() - mutationTS;
+    if (!executedOnLoaded && (ts > 1000)) log('onUiLoaded delayed', { ts, prompts: anyPromptExists() });
     if (!executedOnLoaded && anyPromptExists()) { // execute once
+      log('onUiLoaded', ts);
       executedOnLoaded = true;
       executeCallbacks(uiLoadedCallbacks);
     }
@@ -174,6 +177,7 @@ async function mutationCallback(mutations) {
 
 document.addEventListener('DOMContentLoaded', () => {
   log('DOMContentLoaded');
+  mutationTS = Date.now();
   gradioObserver = new MutationObserver(mutationCallback);
   gradioObserver.observe(gradioApp(), { childList: true, subtree: true, attributes: false });
 });

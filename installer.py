@@ -1,5 +1,6 @@
 from functools import lru_cache
 import os
+import re
 import sys
 import json
 import time
@@ -25,18 +26,30 @@ class Torch(dict):
         for k, v in kwargs.items():
             self[k] = v
 
+
+# target commit hashes for specific packages
+diffusers_target = '509b7658e8d99a811050f26ce4ed0a40b65ccfee' # diffusers commit hash == 0.43.0.dev == 11-28-2026
+transformers_target = 'c748111b3bb4d97df452f0fe60e63c480beb6fe6' # transformers commit hash == 5.23.0.dev == 11-18-2026
+sdnq_target = '8853de08850676b75018806ddfb2c3401c9207c6' # sdnq commit hash == 0.3.0.dev == 11-28-2026
+
+git_commit = "unknown"
+diffusers_commit = "unknown"
+transformers_commit = "unknown"
+sdnq_commit = "unknown"
 version = {
     'app': 'sd.next',
     'updated': 'unknown',
-    'commit': 'unknown',
     'branch': 'unknown',
+    'commit': 'unknown',
     'url': 'unknown',
+    'ui': 'unknown',
     'kanvas': 'unknown',
+    'sdnq': 'unknown'
 }
 log = logging.getLogger('sdnext.installer')
 debug = log.debug if os.environ.get('SD_INSTALL_DEBUG', None) is not None else lambda *args, **kwargs: None
 setuptools, distutils = None, None # defined via ensure_base_requirements
-current_branch = None
+
 pip_log = '--log pip.log' if os.environ.get('SD_PIP_DEBUG', None) is not None else ''
 log_file = os.path.join(os.path.dirname(__file__), 'sdnext.log')
 hostname = socket.gethostname()
@@ -45,6 +58,7 @@ first_call = True
 quick_allowed = True
 errors = []
 opts = {}
+hf_offline_environment = {key: os.environ.get(key) for key in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE')}
 args = Dot({
     'debug': False,
     'reset': False,
@@ -57,6 +71,7 @@ args = Dot({
     'use_ipex': False,
     'use_cuda': False,
     'use_rocm': False,
+    'use_openvino': False,
     'experimental': False,
     'test': False,
     'tls_selfsign': False,
@@ -65,11 +80,8 @@ args = Dot({
     'ignore': False,
     'uv': False,
 })
-git_commit = "unknown"
-sdnq_commit = "unknown"
-diffusers_commit = "unknown"
-transformers_commit = "unknown"
 restart_required = False
+submodules_updated = set() # folders pulled without errors by install_submodules during upgrade
 extensions_commit = { # force specific commit for extensions
     'sd-webui-controlnet': 'ecd33eb',
     'adetailer': 'a89c01d'
@@ -95,8 +107,9 @@ except Exception:
 
 @lru_cache
 def get_logfile():
+    from modules.logger import get_console_theme_file
     log_size = os.path.getsize(log_file) if os.path.exists(log_file) else 0
-    log.info(f'Logger: file="{os.path.abspath(log_file)}" level={logging.getLevelName(logging.DEBUG if args.debug else logging.INFO)} host="{hostname}" size={log_size} mode={"append" if not log_rolled else "create"}')
+    log.info(f'Logger: file="{os.path.abspath(log_file)}" theme="{get_console_theme_file()}" level={logging.getLevelName(logging.DEBUG if args.debug else logging.INFO)} host="{hostname}" size={log_size} mode={"append" if not log_rolled else "create"}')
     return log_file
 
 
@@ -118,6 +131,27 @@ def print_dict(d):
     if d is None:
         return ''
     return ' '.join([f'{k}={v}' for k, v in d.items()])
+
+
+secret_args = ['auth', 'api_auth'] # cli options whose values never reach the log or the api
+
+
+def mask_args(argv: list, parsed) -> list:
+    values = [v for v in (getattr(parsed, name, None) for name in secret_args) if v]
+    masked = []
+    for arg in argv:
+        flag, _sep, value = arg.partition('=')
+        if arg in values:
+            masked.append('***')
+        elif value in values:
+            masked.append(f'{flag}=***')
+        else:
+            masked.append(arg)
+    return masked
+
+
+def mask_dict(d: dict) -> dict:
+    return {k: '***' if (k in secret_args and v) else v for k, v in d.items()}
 
 
 def env_flag(name: str, default: bool = False) -> bool:
@@ -177,6 +211,8 @@ def installed(package, friendly: str | None = None, quiet = False): # pylint: di
             pkgs = [p for p in package.split() if not p.startswith('-') and not p.startswith('=') and not p.startswith('git+')]
             pkgs = [p.split('/')[-1] for p in pkgs] # get only package name if installing from url
         for pkg in pkgs:
+            if pkg is None or pkg == '':
+                continue
             if '!=' in pkg:
                 p = pkg.split('!=')
                 return True # check for not equal always return true
@@ -184,6 +220,8 @@ def installed(package, friendly: str | None = None, quiet = False): # pylint: di
                 p = pkg.split('>=')
             else:
                 p = pkg.split('==')
+            if p[0] is None or p[0] == '':
+                continue
             spec = package_spec(p[0])
             ok = ok and spec is not None
             if ok:
@@ -204,7 +242,7 @@ def installed(package, friendly: str | None = None, quiet = False): # pylint: di
         ts('installed', t_start)
         return ok
     except Exception as e:
-        log.error(f'Install: package="{pkgs}" {e}')
+        log.error(f'Install: package="{package}" {e}')
         ts('installed', t_start)
         return False
 
@@ -217,7 +255,10 @@ def uninstall(package, quiet = False):
         if installed(p, p, quiet=True):
             if not quiet:
                 log.warning(f'Package: {p} uninstall')
-            _result, _txt = pip(f"uninstall {p} --yes --quiet", ignore=True, quiet=True, uv=False)
+            if args.uv:
+                _result, _txt = pip(f"uninstall {p} --quiet", ignore=True, quiet=True)
+            else:
+                _result, _txt = pip(f"uninstall {p} --yes --quiet", ignore=True, quiet=True)
             txt += _txt
     ts('uninstall', t_start)
     return txt
@@ -236,8 +277,8 @@ def uv_info():
         uv_version = subprocess.check_output([uv_global, "--version"], text=True).strip()
         uv_cache_dir = subprocess.check_output([uv_global, "cache", "dir"], text=True).strip()
     uv_cache_disabled = os.environ.get("UV_NO_CACHE") == "1"
-    site = next(p for p in sys.path if p.endswith("site-packages"))
-    if uv_cache_dir and not uv_cache_disabled:
+    site = next((p for p in sys.path if p.endswith(("site-packages", "dist-packages"))), None)
+    if uv_cache_dir and not uv_cache_disabled and site:
         for root, _dirs, files in os.walk(site):
             for f in files:
                 full = os.path.join(root, f)
@@ -251,24 +292,48 @@ def uv_info():
                 if os.path.exists(cache_path):
                     if os.stat(cache_path).st_ino == st.st_ino:
                         uv_cache_active = True
+                if uv_cache_active: # one deduped file is enough
+                    break
+            if uv_cache_active:
+                break
     log.debug(f'Package manager: app=uv version="{uv_version}" folder="{uv_cache_dir}" dedup={uv_cache_active}')
 
 
-def run(cmd: str, *nargs: str, **kwargs):
+def run(cmd: str | list[str], *nargs: str, **kwargs):
     options = {
         "check": False,
         "env": os.environ,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
     }
     options |= kwargs  # Override defaults with passed kwargs
-    argstr = " ".join(nargs)
-    result = subprocess.run(f'"{cmd}" {argstr}', **options, shell=True, capture_output=True, text=True)
-    result.stdout = result.stdout.strip()
-    result.stderr = result.stderr.strip()
-    txt = result.stdout
-    if result.stderr:
-        # Put newline between outputs only if stdout isn't empty
-        txt += "\n" + result.stderr if txt else result.stderr
-    return result, txt
+    which = shutil.which(cmd if isinstance(cmd, str) else cmd[0])
+    if which is None:
+        log.warning(f'Run: command="{cmd}" not found in PATH')
+    debug(f'Run: command="{cmd}" abs="{which}" nargs={nargs} kwargs={kwargs}')
+    try:
+        if isinstance(cmd, list):
+            result = subprocess.run(cmd + list(nargs), **options, shell=False, text=True)
+        else:
+            argstr = " ".join(nargs)
+            result = subprocess.run(f'"{cmd}" {argstr}', **options, shell=True, text=True)
+    except FileNotFoundError:
+        cwd = options.get("cwd")
+        if cwd is not None and not os.path.isdir(cwd):
+            message = f'Run: folder="{cwd}" not found'
+        else:
+            executable = cmd[0] if isinstance(cmd, list) and cmd else cmd
+            message = f'Run: executable="{executable}" not found'
+        log.error(message)
+        raise FileNotFoundError(message) from None
+    except Exception as e:
+        log.error(f'Run: command="{cmd}" abs="{which}" exception: {str(e)}')
+        raise
+    stdout = (result.stdout or '').strip()
+    stderr = (result.stderr or '').strip()
+    if stderr:
+        stdout += "\n" + stderr if stdout else stderr # Put newline between outputs only if stdout isn't empty
+    return result, stdout
 
 
 def cleanup_broken_packages():
@@ -289,6 +354,52 @@ def cleanup_broken_packages():
                     shutil.rmtree(dist_info, ignore_errors=True)
     except Exception:
         pass
+
+
+def install_progress() -> bool:
+    """Live progress needs the log console on a terminal; SD_INSTALL_DEBUG keeps full capture instead"""
+    if os.environ.get('SD_INSTALL_DEBUG', None) is not None:
+        return False
+    try:
+        from modules.logger import console
+        return console is not None and console.is_terminal
+    except Exception:
+        return False
+
+
+def pip_raw_progress() -> bool:
+    """pip 24.1 added --progress-bar raw"""
+    try:
+        major, minor = (package_version('pip') or '0.0').split('.')[:2]
+        return (int(major), int(minor)) >= (24, 1)
+    except Exception:
+        return False
+
+
+def pip_progress(cmdline: str, label: str) -> tuple[subprocess.CompletedProcess, str]:
+    """Run pip with raw progress on a pipe and draw it as a download bar on the log console"""
+    from rich.progress import Progress, TextColumn, BarColumn, DownloadColumn, TransferSpeedColumn, TimeRemainingColumn
+    from modules.logger import console
+    lines = []
+    with subprocess.Popen(cmdline, shell=True, env=os.environ, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', bufsize=1) as proc:
+        with Progress(TextColumn('[cyan]{task.description}'), BarColumn(bar_width=None), DownloadColumn(), TransferSpeedColumn(), TimeRemainingColumn(), console=console, transient=True) as progress:
+            task = progress.add_task(description=f'Install: {label[:48]}', total=None)
+            for line in (proc.stdout or []):
+                line = line.strip()
+                if line.startswith('Progress '): # raw mode prints "Progress <done> of <total>" per chunk
+                    parts = line.split()
+                    if len(parts) == 4 and parts[1].isdigit() and parts[3].isdigit():
+                        progress.update(task, completed=int(parts[1]), total=int(parts[3]))
+                    continue
+                lines.append(line)
+                phase = line.split(' (')[0]
+                if phase.startswith('Downloading '): # wheel name without python and platform tags
+                    phase = 'Downloading ' + '-'.join(os.path.basename(phase[12:]).split('-')[:2])
+                if phase.startswith(('Collecting ', 'Downloading ', 'Building wheel for ', 'Cloning ', 'Installing collected packages')):
+                    progress.update(task, description=phase[:48])
+        returncode = proc.wait()
+    result = subprocess.CompletedProcess(cmdline, returncode, stdout='\n'.join(lines), stderr='')
+    return result, result.stdout
 
 
 def pip(arg: str, ignore: bool = False, quiet: bool = True, *, uv = True, constraints = True) -> tuple[subprocess.CompletedProcess | None, str]:
@@ -316,17 +427,19 @@ def pip(arg: str, ignore: bool = False, quiet: bool = True, *, uv = True, constr
     if not quiet:
         log.debug(f'Running: {pipCmd}="{" ".join(all_args)}"')
 
+    progress = install_progress()
     if uv:
-        result, output = run("uv", "pip", *all_args)
+        result, output = run("uv", "pip", *all_args, f'--python "{sys.executable}"', stderr=None if progress else subprocess.PIPE) # uv draws its own progress when stderr is the terminal
+    elif progress and arg.startswith('install') and pip_raw_progress():
+        result, output = pip_progress(f'"{sys.executable}" -m pip {" ".join(all_args)} --progress-bar raw', package)
     else:
         result, output = run(sys.executable, "-m", pipCmd, *all_args)
 
-    if len(result.stderr) > 0:
-        if uv and result.returncode != 0:
-            log.warning(f'Install: cmd="{pipCmd}" args="{" ".join(all_args)}" cannot use uv, fallback to pip')
-            debug(f'Install: uv pip error: {result.stderr}')
-            cleanup_broken_packages()
-            return pip(originalArg, ignore, quiet, uv=False)
+    if uv and result.returncode != 0:
+        log.warning(f'Install: cmd="{pipCmd}" args="{" ".join(all_args)}" cannot use uv, fallback to pip')
+        debug(f'Install: uv pip error: {output}')
+        cleanup_broken_packages()
+        return pip(originalArg, ignore, quiet, uv=False)
     if os.environ.get('SD_INSTALL_DEBUG', None) is not None:
         log.debug(f'PIP cmd="{pipCmd}": {output}')
     if result.returncode != 0 and not ignore:
@@ -349,7 +462,7 @@ def install(package, friendly: str | None = None, ignore: bool = False, reinstal
         deps = '' if not no_deps else '--no-deps '
         isolation = '' if not no_build_isolation else '--no-build-isolation '
         cmd = f"install{' --upgrade' if not args.uv else ''}{' --force-reinstall' if force else ''} {deps}{isolation}{package}"
-        res = pip(cmd, ignore=ignore, uv=package != "uv" and not package.startswith('git+'))
+        res = pip(cmd, ignore=ignore, uv=package != "uv")
     ts('install', t_start)
     return res
 
@@ -370,25 +483,42 @@ def git(arg: str, folder: str | None= None, ignore: bool = False, optional: bool
             folder = 'root'
         if "couldn't find remote ref" in txt: # not a git repo
             log.error(f'Git: folder="{folder}" could not identify repository')
+            errors.append(f'git: {folder}')
         elif "no submodule mapping found" in txt:
             log.warning(f'Git: folder="{folder}" submodules changed')
+            errors.append(f'git: {folder}')
         elif 'or stash them' in txt:
             log.warning(f'Git: folder="{folder}" local changes detected')
+            if folder != '.':
+                errors.append(f'git: {folder}')
         else:
             log.error(f'Git: folder="{folder}" arg="{arg}" output={txt}')
-        errors.append(f'git: {folder}')
+            errors.append(f'git: {folder}')
     ts('git', t_start)
     return txt
 
 
+def git_branch_commit(folder: str = ".") -> tuple[str, str]:
+    result, _ = run(["git", "status", "--porcelain=v2", "--branch", "--untracked-files=no"], check=True, cwd=folder)
+    branch_name = None
+    commit_hash = None
+    for line in result.stdout.splitlines():
+        if line.startswith("# branch.head "):
+            branch_name = line.removeprefix("# branch.head ")
+        elif line.startswith("# branch.oid "):
+            commit_hash = line.removeprefix("# branch.oid ")
+    if branch_name is None or commit_hash is None or commit_hash == "(initial)":
+        raise RuntimeError(f'Git: unable to read branch and commit: folder="{folder}"')
+    return ("HEAD" if branch_name in {"detached", "(detached)"} else branch_name), commit_hash
+
+
 # reattach as needed as head can get detached
 def branch(folder=None):
-    # if args.experimental:
-    #    return None
     t_start = time.time()
     if not os.path.exists(os.path.join(folder or os.curdir, '.git')):
         return None
     branches = []
+    detached = False
     try:
         b = git('branch --show-current', folder, optional=True)
         if b == '':
@@ -397,27 +527,45 @@ def branch(folder=None):
         if len(branches) > 0 and len(marked) > 0:
             b = marked[0]
             if ('detached' in b or 'HEAD' in b) and len(branches) > 1:
+                detached = True
                 b = branches[1].strip()
-                log.debug(f'Git detached head detected: folder="{folder}" reattach={b}')
+                log.debug(f'Submodule: folder="{folder}" reattach={b} git detached head detected')
     except Exception:
         b = git('git rev-parse --abbrev-ref HEAD', folder, optional=True)
-    if 'main' in b:
-        b = 'main'
-    elif 'master' in b:
-        b = 'master'
+
+    if args.experimental or args.skip_git or args.skip_all:
+        return b
+
+    if b == 'main':
+        tgt = 'main'
+    elif b == 'master':
+        tgt = 'master'
     else:
-        b = b.split('\n')[0].replace('*', '').strip()
-    log.debug(f'Git submodule: {folder} / {b}')
-    git(f'checkout {b}', folder, ignore=True, optional=True)
+        tgt = b.split('\n')[0].replace('*', '').strip()
+    if (tgt != b) or detached:
+        log.debug(f'Submodule: folder="{folder}" branch="{b}" target="{tgt}"')
+        git(f'checkout {tgt}', folder, ignore=True, optional=True)
+        git('fetch', folder, ignore=True)
+        git(f'merge --ff-only origin/{tgt}', folder, ignore=True)
+    else:
+        log.debug(f'Submodule: folder="{folder}" branch="{b}"')
     ts('branch', t_start)
-    return b
+    return tgt
 
 
 # restart process
 def restart(argv: list | None = None):
     argv = argv if isinstance(argv, list) else sys.argv
     log.critical('Restarting process...')
-    os.execv(sys.executable, ['python'] + argv)
+    executable = 'python' if sys.platform == 'win32' else sys.executable # posix python locates its venv from argv[0]; windows execv does not quote a path with spaces
+    # Do not inherit flags set by our startup policy when the next process rereads config.
+    # Preserve offline flags supplied by the user before launch.
+    for key, value in hf_offline_environment.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    os.execv(sys.executable, [executable] + argv)
 
 
 # update git repository
@@ -472,6 +620,7 @@ def clone(url, folder, commithash=None):
     ts('clone', t_start)
 
 
+@lru_cache
 def get_platform():
     try:
         if platform.system() == 'Windows':
@@ -482,13 +631,10 @@ def get_platform():
             'arch': platform.machine(),
             'cpu': f'"{platform.processor()}"',
             'system': f'"{platform.system()}"',
-            'release': release,
-            'python': platform.python_version(),
+            'release': f'"{release}"',
             'locale': locale.getlocale(),
-            'setuptools': package_version('setuptools'),
             'docker': os.environ.get('SD_DOCKER', None) is not None,
-            'pip': package_version('pip'),
-            'uv': package_version('uv'),
+            'wsl': os.environ.get('WSL_DISTRO_NAME', False),
             # 'host': platform.node(),
             # 'version': platform.version(),
         }
@@ -496,29 +642,95 @@ def get_platform():
         return { 'error': e }
 
 
-# check python version
-def check_python(supported_minors=None, experimental_minors=None, reason=None):
-    if experimental_minors is None:
-        experimental_minors = []
-    if supported_minors is None:
-        supported_minors = []
-    if supported_minors is None or len(supported_minors) == 0:
-        supported_minors = [10, 11, 12, 13]
-        experimental_minors = [14]
+@lru_cache
+def get_tools():
+    try:
+        return {
+            'python': check_python(),
+            'git': check_git(),
+            'setuptools': package_version('setuptools'),
+            'pip': package_version('pip'),
+            'uv': check_uv(),
+        }
+    except Exception as e:
+        return { 'error': e }
+
+
+# check uv
+@lru_cache
+def check_uv():
     t_start = time.time()
     if args.quick:
-        return
-    log.info(f'Python: version={platform.python_version()} platform={platform.system()} bin="{sys.executable}" venv="{sys.prefix}"')
+        return None
+    uv_version = package_version('uv')
+    if uv_version is None:
+        uv_cmd = shutil.which('uv')
+        if uv_cmd is not None:
+            result, _ = run([uv_cmd, '--version'], check=True)
+            match = re.match(r'^\s*uv\s+(\d+(?:\.\d+)+(?:[A-Za-z0-9.+-]*))', result.stdout, re.IGNORECASE)
+            if match is not None:
+                uv_version = match.group(1)
+    ts('uv', t_start)
+    return uv_version
+
+
+# check git version
+@lru_cache
+def check_git():
+    t_start = time.time()
+    if args.quick:
+        return None
+    if args.skip_git:
+        return None
+
+    git_cmd = os.environ.get('GIT', "git")
+    git_version = None
+    if shutil.which(git_cmd) is None:
+        log.error('Git: not found')
+        if not args.ignore:
+            sys.exit(1)
+    else:
+        git_version = git('--version', folder=None, ignore=False)
+        git_version = git_version.split()[-1].strip()
+        match = re.match(r'^(\d+)\.(\d+)', git_version)
+        if match is None:
+            log.error(f'Git: unable to parse version="{git_version}" minimum required=2.25')
+            if not args.ignore:
+                sys.exit(1)
+        elif tuple(map(int, match.groups())) < (2, 25):
+            log.error(f'Git: version={git_version} minimum required=2.25')
+            if not args.ignore:
+                sys.exit(1)
+        # log.debug(f'Git: version={git_version}')
+    ts('git', t_start)
+    return git_version
+
+
+# check python version
+@lru_cache
+def check_python(supported_minors=None, experimental_minors=None, reason=None):
+    if experimental_minors is None:
+        experimental_minors = ()
+    if supported_minors is None:
+        supported_minors = ()
+    if supported_minors is None or len(supported_minors) == 0:
+        supported_minors = (10, 11, 12, 13)
+        experimental_minors = (14,)
+    t_start = time.time()
+    ver = platform.python_version()
+    log.info(f'Environment: python={ver} platform={platform.system()} bin="{sys.executable}" venv="{sys.prefix}"')
+    if args.quick:
+        return ver
     if sys.prefix == getattr(sys, "base_prefix", sys.prefix) and 'venv' not in sys.prefix.lower():
         log.warning('Python: virtual environment not detected')
     if int(sys.version_info.minor) == 9:
-        log.error(f"Python: version={platform.python_version()} is end-of-life")
+        log.error(f"Python: version={ver} is end-of-life")
     if int(sys.version_info.minor) == 10:
-        log.warning(f"Python: version={platform.python_version()} is not actively supported")
+        log.warning(f"Python: version={ver} is not actively supported")
     if int(sys.version_info.minor) >= 12:
         os.environ.setdefault('SETUPTOOLS_USE_DISTUTILS', 'local') # hack for python 3.11 setuptools
     if int(sys.version_info.minor) >= 13:
-        # log.warning(f"Python: version={platform.python_version()} not all features are available")
+        # log.warning(f"Python: version={ver} not all features are available")
         pass
 
     if (int(sys.version_info.major) == 3 and int(sys.version_info.minor) in supported_minors):
@@ -537,48 +749,35 @@ def check_python(supported_minors=None, experimental_minors=None, reason=None):
             log.warning(f"Python: {reason}")
         sys.exit(1)
 
-    if not args.skip_git:
-        git_cmd = os.environ.get('GIT', "git")
-        if shutil.which(git_cmd) is None:
-            log.error('Git not found')
-            if not args.ignore:
-                sys.exit(1)
-    else:
-        git_version = git('--version', folder=None, ignore=False)
-        log.debug(f'Git: version={git_version.replace("git version", "").strip()}')
     if ' ' in sys.executable:
         log.warning(f'Python: path="{sys.executable}" contains spaces which may cause issues')
     ts('python', t_start)
+    return ver
 
 
 # register sdnq package from github submodule
-def register_sdnq(skip=False, devices=None, shared=None):
-    if not skip:
-        t_start = time.time()
-        fn = os.path.join('extensions-builtin', 'sdnq', 'src', 'sdnq', '__init__.py')
-        name = "sdnq"
-        spec = importlib.util.spec_from_file_location(name, fn)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module) # this is where actual import happens
-        import sdnq # pylint: disable=unused-import # test import
-        ts('sdnq', t_start)
-    if devices is not None:
-        import sdnq
-        sdnq.sdnext.devices = devices
-        sdnq.quantizer.devices = devices
-        sdnq.dequantizer.devices = devices
-        sdnq.quant_utils.devices = devices
-        sdnq.kernel_wrappers.devices = devices
-    if shared is not None:
-        import sdnq
-        sdnq.sdnext.shared = shared
-        sdnq.quantizer.shared = shared
-        sdnq.dequantizer.shared = shared
-        sdnq.quant_utils.shared = shared
-        sdnq.kernel_wrappers.shared = shared
-        sdnq.common.shared = shared
-        sdnq.loader.shared = shared
+def register_sdnq():
+    t_start = time.time()
+    global sdnq_commit # pylint: disable=global-statement
+    sdnq_ver = version.get('sdnq', 'unknown')
+    sdnq_commit = sdnq_ver.split('@')[1] if '@' in sdnq_ver else 'unknown'
+    core_branch = version.get('branch', 'unknown')
+    locked = core_branch in ['master', 'main']
+    if locked and (sdnq_commit not in sdnq_target):
+        git('checkout ' + sdnq_target, folder='extensions-builtin/sdnq', ignore=True, optional=True)
+        sdnq_commit = run('git', 'rev-parse HEAD', check=True, cwd='extensions-builtin/sdnq')[0].stdout.strip()[:8]
+    os.environ.setdefault('SDNQ_LOGGER_NAME', 'sd')
+    if not args.use_openvino:
+        os.environ.setdefault('SDNQ_USE_OPENVINO_MM', '0')
+    fn = os.path.join('extensions-builtin', 'sdnq', 'src', 'sdnq', '__init__.py')
+    name = "sdnq"
+    spec = importlib.util.spec_from_file_location(name, fn)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module) # this is where actual import happens
+    import sdnq # pylint: disable=unused-import # test import
+    log.debug(f'Initializing: sdnq version={sdnq.__version__} commit={sdnq_commit} locked={locked}')
+    ts('sdnq', t_start)
 
 
 # check diffusers version
@@ -586,50 +785,46 @@ def check_diffusers():
     t_start = time.time()
     if args.skip_all:
         return
-    target_commit = "d5baa4fb548294f47dbca49890abd4b291204c60" # diffusers commit hash == 0.40.0.dev0 == 08-15-2026
     # if args.use_rocm or args.use_zluda:
     #     sha = '043ab2520f6a19fce78e6e060a68dbc947edb9f9' # lock diffusers versions for now
     pkg = package_spec('diffusers')
     parts = pkg.version.split('.') if pkg is not None else []
     minor = int(parts[1]) if len(parts) > 1 else -1
-    current = package_commit(pkg) if minor > -1 else ''
-    if (minor == -1) or ((current != target_commit) and (not args.experimental)):
+    global diffusers_commit # pylint: disable=global-statement
+    diffusers_commit = package_commit(pkg) if minor > -1 else ''
+    if (minor == -1) or ((diffusers_commit != diffusers_target) and (not args.experimental)):
         if minor == -1:
-            log.info(f'Install: package="diffusers" commit={target_commit}')
+            log.info(f'Install: package="diffusers" commit={diffusers_target}')
         else:
-            log.info(f'Update: package="diffusers" current={pkg.version} commit={current} target={target_commit}')
-            pip('uninstall --yes diffusers', ignore=True, quiet=True, uv=False)
+            log.info(f'Update: package="diffusers" current={pkg.version} commit={diffusers_commit} target={diffusers_target}')
+            uninstall('diffusers', quiet=True)
         if args.skip_git:
             log.warning('Git: marked as not available but required for diffusers installation')
-        pip(f'install git+https://github.com/huggingface/diffusers@{target_commit}', ignore=False, quiet=True, uv=False)
-        global diffusers_commit # pylint: disable=global-statement
-        diffusers_commit = target_commit
+        pip(f'install git+https://github.com/huggingface/diffusers@{diffusers_target}', ignore=False, quiet=True)
+        diffusers_commit = diffusers_target
     ts('diffusers', t_start)
 
 
 # check transformers version
 def check_transformers():
+    global transformers_commit # pylint: disable=global-statement
     t_start = time.time()
     if args.skip_all or args.skip_git or args.experimental:
         return
     pkg_transformers = package_spec('transformers')
     pkg_tokenizers = package_spec('tokenizers')
-    # target_commit = '753d61104116eefc8ffc977327b441ee0c8d599f' # transformers commit hash == 4.57.6
-    # target_commit = "cf8572d34e39818e42dbf220701fbd3eb5b5a82a" # transformers commit hash == 5.14.0.dev0 == 08-04-2026
-    target_commit = "b70d02fc724d04c916832ca4ead03ff05e8fb1ee" # transformers commit hash == 5.13.0.dev0 == 07-03-2026
-    target_tokenizers = '0.22.2'
+    target_tokenizers = '0.23.3'
     # Git commit-pinned version
-    current = package_commit(pkg_transformers)
-    if args.reinstall or (pkg_transformers is None) or (pkg_transformers.version.startswith('4')) or (current != target_commit):
+    transformers_commit = package_commit(pkg_transformers)
+    if args.reinstall or (pkg_transformers is None) or (pkg_transformers.version.startswith('4')) or (transformers_commit != transformers_target):
         if pkg_transformers is None:
-            log.info(f'Install: package="transformers" commit={target_commit}')
+            log.info(f'Install: package="transformers" commit={transformers_target}')
         else:
-            log.info(f'Update: package="transformers" current={pkg_transformers.version} commit={current} target={target_commit}')
-        pip('uninstall --yes transformers', ignore=True, quiet=True)
+            log.info(f'Update: package="transformers" current={pkg_transformers.version} commit={transformers_commit} target={transformers_target}')
+        uninstall('transformers', quiet=True)
         pip(f'install tokenizers=={target_tokenizers}', ignore=False, quiet=True)
-        pip(f'install git+https://github.com/huggingface/transformers@{target_commit}', ignore=False, quiet=True)
-        global transformers_commit # pylint: disable=global-statement
-        transformers_commit = target_commit
+        pip(f'install git+https://github.com/huggingface/transformers@{transformers_target}', ignore=False, quiet=True)
+        transformers_commit = transformers_target
     if args.reinstall or (pkg_tokenizers is None) or (pkg_tokenizers.version != target_tokenizers):
         pip(f'install tokenizers=={target_tokenizers}', ignore=False, quiet=True)
     ts('transformers', t_start)
@@ -646,11 +841,36 @@ def check_onnx():
         install(os.environ.get('ONNXRUNTIME_COMMAND', 'onnxruntime'), ignore=True)
     else:
         onnx_version = package_version('onnxruntime') or ''
-        if onnx_version.startswith('1.1'):
+        from packaging.version import InvalidVersion, Version
+        try:
+            update_onnxruntime = Version(onnx_version) < Version('1.30.0')
+        except InvalidVersion:
+            update_onnxruntime = False
+        if update_onnxruntime:
             log.warning(f'ONNX: onnxruntime={onnx_version} upgrade required')
             uninstall('onnxruntime', quiet=True)
             install(os.environ.get('ONNXRUNTIME_COMMAND', 'onnxruntime'), ignore=True)
     ts('onnx', t_start)
+
+
+# check numpy version
+def check_numpy():
+    t_start = time.time()
+    if args.skip_all or args.skip_requirements:
+        return
+    torch_ver = package_version('torch') or ''
+    ver_match = re.match(r'^(\d+)\.(\d+)', torch_ver)
+    if ver_match:
+        torch_major, torch_minor = map(int, ver_match.groups())
+    else:
+        torch_major, torch_minor = 0, 0
+    if (torch_major, torch_minor) < (2, 11):
+        install('numpy==2.1.2', 'numpy', ignore=True)
+        install('scipy==1.14.1', 'scipy', ignore=True)
+    else:
+        install('numpy==2.4.6', 'numpy', ignore=True)
+        install('scipy', 'scipy', ignore=True) # cannot version-lock scipy as different versions are available for different python versions
+    ts('numpy', t_start)
 
 
 def install_cuda():
@@ -660,25 +880,21 @@ def install_cuda():
     if args.use_nightly:
         cmd = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu132 --extra-index-url https://download.pytorch.org/whl/nightly/cu130')
     else:
-        cmd = os.environ.get('TORCH_COMMAND', 'torch==2.13.0+cu132 torchvision==0.28.0+cu132 --index-url https://download.pytorch.org/whl/cu132')
+        cmd = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+cu132 torchvision==0.29.2+cu132 --index-url https://download.pytorch.org/whl/cu132')
     return cmd
 
 
-def install_rocm_zluda():
+def install_rocm():
     torch_command = ''
     t_start = time.time()
     if args.skip_all or args.skip_requirements:
         return torch_command
     from modules import rocm
-
     amd_gpus = []
     try:
         amd_gpus = rocm.get_agents()
     except Exception as e:
         log.warning(f'ROCm agent enumerator failed: {e}')
-
-    #os.environ.setdefault('TENSORFLOW_PACKAGE', 'tensorflow')
-
     device = None
     if len(amd_gpus) == 0:
         log.warning('ROCm: no agent was found')
@@ -699,20 +915,27 @@ def install_rocm_zluda():
             if device_id < len(amd_gpus):
                 device = amd_gpus[device_id]
 
-    if sys.platform == "win32" and (not args.use_zluda) and (device is not None) and (device.therock is not None) and not installed("rocm"):
-        check_python(supported_minors=[11, 12, 13], reason='ROCm-Windows: python==3.11/3.12/3.13 required')
-        install("rocm[devel]==7.14.0 --index-url https://repo.amd.com/rocm/whl-multi-arch/")
+    """
+    TheRock install instructions recommend this be done prior to installing torch.
+    The torch_command below also follows TheRock install instructions.
+    """
+    if sys.platform == "win32" and (not args.use_zluda) and (device is not None) and (device.therock is not None) and not installed("rocm") and args.use_nightly:
+        check_python(supported_minors=(11, 12, 13), reason='ROCm-Windows: python==3.11/3.12/3.13 required')
+        install(f"rocm[libraries,device-{device.therock}] --index-url https://nightly.repo.amd.com/rocm/whl-next/")
+        rocm.refresh()
+    elif sys.platform == "win32" and (not args.use_zluda) and (device is not None) and (device.therock is not None) and not installed("rocm"):
+        check_python(supported_minors=(11, 12, 13), reason='ROCm-Windows: python==3.11/3.12/3.13 required')
+        install(f"rocm[libraries,device-{device.therock}]==10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/")
         rocm.refresh()
 
     msg = f'ROCm: version={rocm.version}'
     if device is not None:
-        msg += f', using agent {device}'
+        msg += f' agent={device} active'
     log.info(msg)
 
     if sys.platform == "win32":
         if args.use_zluda:
             torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.7.1+cu118 torchvision==0.22.1+cu118 --index-url https://download.pytorch.org/whl/cu118')
-
             if args.device_id is not None:
                 if os.environ.get('HIP_VISIBLE_DEVICES', None) is not None:
                     log.warning('Setting HIP_VISIBLE_DEVICES and --device-id at the same time may be mistake.')
@@ -732,39 +955,37 @@ def install_rocm_zluda():
                 zluda_installer.load()
             except Exception as e:
                 log.error(f'Load ZLUDA: {e}')
-        else: # TODO rocm: switch to pytorch source when it becomes available
+        else:
             if device is None:
                 log.error('ROCm: no agent found - make sure that graphics driver is installed and up to date')
-            if device is not None and device.therock is not None:
-                check_python(supported_minors=[11, 12, 13], reason='ROCm-Windows: python==3.11/3.12/3.13 required')
-                # Use device-specific index for torch/torchvision, with root index as fallback for torchaudio and other packages
-                torch_command = os.environ.get('TORCH_COMMAND', f'"torch[device-{device.therock}]==2.12.0+rocm7.14.0" "torchvision[device-{device.therock}]==0.27.0+rocm7.14.0" "torchaudio==2.11.0+rocm7.14.0"  --index-url https://repo.amd.com/rocm/whl-multi-arch/')
-            elif isinstance(rocm.environment, rocm.PythonPackageEnvironment):
-                check_python(supported_minors=[11, 12, 13], reason='ROCm-Windows: python==3.11/3.12/3.13 required')
-                torch_command = os.environ.get('TORCH_COMMAND', 'torch torchvision torchaudio --index-url https://rocm.nightlies.amd.com/whl-multi-arch')
+            elif device.therock is not None and args.use_nightly:
+                torch_command = os.environ.get('TORCH_COMMAND', f"torch[device-{device.therock}] torchvision[device-{device.therock}] --index-url https://nightly.repo.amd.com/rocm/whl-next/")
+            elif device.therock is not None:
+                check_python(supported_minors=(11, 12, 13), reason='ROCm-Windows: python==3.11/3.12/3.13 required')
+                torch_command = os.environ.get('TORCH_COMMAND', f"torch[device-{device.therock}]==2.15.0+rocm10.2.0 torchvision[device-{device.therock}]==0.29.2+rocm10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/")
             else:
-                check_python(supported_minors=[12], reason='ROCm-Windows: preview python==3.12 required')
+                check_python(supported_minors=(12,), reason='ROCm-Windows: python==3.12 required')
                 # torch 2.8.0a0 is the last version with rocm 6.4 support
                 torch_command = os.environ.get('TORCH_COMMAND', '--no-cache-dir https://repo.radeon.com/rocm/windows/rocm-rel-6.4.4/torch-2.8.0a0%2Bgitfc14c65-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-6.4.4/torchvision-0.24.0a0%2Bc85f008-cp312-cp312-win_amd64.whl')
 
     else: # linux
-        #check_python(supported_minors=[10, 11, 12, 13, 14], reason='ROCm backend requires a Python version between 3.10 and 3.13')
         rocm_major, rocm_minor = (int(x) for x in rocm.version.split('.')) if rocm.version is not None else (0, 0)
         if args.use_nightly:
-            if rocm.version is None or (rocm_major > 7 or (rocm_major == 7 and rocm_minor >= 14)): # assume the latest if version check fails
-                torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/rocm7.14')
-            else: # oldest rocm version on nightly is 7.2
-                torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/rocm7.2')
+            torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/rocm10.1')
         else:
-            if rocm.version is None or rocm_major > 7: # assume the latest if version check fails
-                torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.13.0+rocm7.2 torchvision==0.28.0+rocm7.2 --index-url https://download.pytorch.org/whl/rocm7.2')
+            if (rocm.version is None) or (rocm_major > 10): # assume the latest if version check fails
+                torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm10.0 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.0')
             else:
                 match rocm_major:
+                    case 10: # amd skipped from 7 to 10
+                        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm10.0 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.0')
                     case 7:
-                        if rocm_minor >= 2: # latest supported rocm 7.x version is 7.2
-                            torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.13.0+rocm7.2 torchvision==0.28.0+rocm7.2 --index-url https://download.pytorch.org/whl/rocm7.2')
+                        if rocm_minor > 2: # amd skipped from 7.2 to 7.14
+                            torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm7.14 torchvision==0.29.2+rocm7.14 --index-url https://download.pytorch.org/whl/rocm7.14')
                         else:
                             match rocm_minor:
+                                case 2:
+                                    torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.14.1+rocm7.2 torchvision==0.29.1+rocm7.2 --index-url https://download.pytorch.org/whl/rocm7.2')
                                 case 1:
                                     torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.13.0+rocm7.1 torchvision==0.28.0+rocm7.1 --index-url https://download.pytorch.org/whl/rocm7.1')
                                 case _:
@@ -786,8 +1007,7 @@ def install_rocm_zluda():
                     case _:
                         # lock to 2.4.1 instead of 2.5.1 for performance reasons there are no support for torch 2.6 for rocm 6.0
                         torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.4.1+rocm6.0 torchvision==0.19.1+rocm6.0 --index-url https://download.pytorch.org/whl/rocm6.0')
-                        log.warning(f"ROCm: unsupported version={rocm.version}")
-                        log.warning("ROCm: minimum supported version=6.0")
+                        log.warning(f"ROCm: unsupported version={rocm.version} minimum supported version=6.0")
 
     if device is None or os.environ.get("HSA_OVERRIDE_GFX_VERSION", None) is not None:
         log.info(f'ROCm: HSA_OVERRIDE_GFX_VERSION auto config skipped: device={device} version={os.environ.get("HSA_OVERRIDE_GFX_VERSION", None)}')
@@ -808,7 +1028,7 @@ def install_ipex():
     if args.use_nightly:
         torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --extra-index-url https://download.pytorch.org/whl/nightly/xpu')
     else:
-        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.13.0+xpu torchvision==0.28.0+xpu --extra-index-url https://download.pytorch.org/whl/xpu')
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.14.1+xpu torchvision==0.29.1+xpu --extra-index-url https://download.pytorch.org/whl/xpu')
 
     ts('ipex', t_start)
     return torch_command
@@ -824,7 +1044,7 @@ def install_openvino():
         torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.11.0+cpu torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu')
 
     if not (args.skip_all or args.skip_requirements):
-        install(os.environ.get('OPENVINO_COMMAND', 'openvino==2026.2.1'), 'openvino')
+        install(os.environ.get('OPENVINO_COMMAND', 'openvino==2026.4.1'), 'openvino')
     ts('openvino', t_start)
     return torch_command
 
@@ -848,8 +1068,6 @@ def install_torch_addons():
         install('DeepCache')
     if opts.get('cuda_compile_backend', '') == 'olive-ai':
         install('olive-ai')
-    if opts.get('samples_format', 'jpg') == 'jxl' or opts.get('grid_format', 'jpg') == 'jxl':
-        install('pillow-jxl-plugin==1.3.7', 'pillow-jxl-plugin')
     if not args.experimental:
         uninstall('wandb', quiet=True)
         uninstall('pynvml', quiet=True)
@@ -911,6 +1129,7 @@ def check_torch():
     if args.skip_torch:
         log.info('Torch: skip tests')
         return
+    pr = None
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
@@ -939,18 +1158,20 @@ def check_torch():
             from modules import rocm
             is_rocm_available = allow_rocm and (args.use_rocm or args.use_zluda or rocm.is_installed) # late eval to avoid unnecessary import
 
-        if is_cuda_available and args.use_cuda: # prioritize cuda
+        # first prioritize use-flags
+        if is_cuda_available and args.use_cuda:
             torch_command = install_cuda()
-        elif is_rocm_available and (args.use_rocm or args.use_zluda): # prioritize rocm
-            torch_command = install_rocm_zluda()
-        elif allow_ipex and args.use_ipex: # prioritize ipex
+        elif is_rocm_available and (args.use_rocm or args.use_zluda):
+            torch_command = install_rocm()
+        elif allow_ipex and args.use_ipex:
             torch_command = install_ipex()
-        elif allow_openvino and args.use_openvino: # prioritize openvino
+        elif allow_openvino and args.use_openvino:
             torch_command = install_openvino()
+        # then try auto-detect
         elif is_cuda_available:
             torch_command = install_cuda()
         elif is_rocm_available:
-            torch_command = install_rocm_zluda()
+            torch_command = install_rocm()
         elif is_ipex_available:
             torch_command = install_ipex()
         else:
@@ -972,8 +1193,8 @@ def check_torch():
     try:
         try:
             # import torch pulls torch.distributed immediately which is slow and unnecessary
-            import torch.distributed.tensor._ops as dtensor_ops
-            dtensor_ops.single_dim_strategy._resolve_foreach_elementwise_overload = lambda *a, **kw: None # pylint: disable=protected-access
+            from torch.distributed.tensor._ops import single_dim_strategy
+            single_dim_strategy._resolve_foreach_elementwise_overload = lambda *a, **kw: None # pylint: disable=protected-access
         except Exception:
             pass
         import torch
@@ -1003,6 +1224,15 @@ def check_torch():
                     torch_info.set(type='cpu')
             except Exception as e:
                 log.error(f'Torch: type=cpu {e}')
+        elif '+rocm' in torch.__version__:
+            if not torch.cuda.is_available():
+                log.warning(f'Torch: version="{torch.__version__}" ROCm version installed but GPU acceleration is not available')
+        elif '+cu' in torch.__version__:
+            if not torch.cuda.is_available():
+                log.warning(f'Torch: version="{torch.__version__}" CUDA version installed but GPU acceleration is not available')
+        elif '+xpu' in torch.__version__:
+            if not torch.xpu.is_available():
+                log.warning(f'Torch: version="{torch.__version__}" XPU version installed but GPU acceleration is not available')
 
         if hasattr(torch, "xpu") and torch.xpu.is_available() and allow_ipex:
             try:
@@ -1033,11 +1263,13 @@ def check_torch():
                     torch_info.set(type='rocm', hip=torch.version.hip)
                 else:
                     log.warning('Torch backend: cannot detect type')
-                for device in [torch.cuda.device(i) for i in range(torch.cuda.device_count())]:
+                for device in range(torch.cuda.device_count()):
                     props = torch.cuda.get_device_properties(device)
+                    available, _total = torch.cuda.mem_get_info(device)
                     gpu = {
                         'gpu': torch.cuda.get_device_name(device),
                         'vram': round(props.total_memory / 1024 / 1024),
+                        'available': round(available / 1024 / 1024),
                         'arch': get_cuda_arch(torch.cuda.get_device_capability(device)),
                         'cores': props.multi_processor_count,
                     }
@@ -1045,6 +1277,7 @@ def check_torch():
                     log.info(f'Torch detected: {gpu}')
             except Exception as e:
                 log.error(f'Torch: type=cuda/rocm {e}')
+
         if hasattr(torch, "accelerator") and torch.accelerator.is_available():
             try:
                 _index = torch.accelerator.current_device_index()
@@ -1064,11 +1297,12 @@ def check_torch():
             sys.exit(1)
 
     if is_rocm_available:
+        from modules import rocm
         rocm.postinstall()
     if not args.skip_all:
         install_torch_addons()
     check_cudnn()
-    if args.profile:
+    if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Torch')
     ts('torch', t_start)
@@ -1100,7 +1334,7 @@ def check_modified_files():
 def run_extension_installer(folder):
     path_installer = os.path.realpath(os.path.join(folder, "install.py"))
     if not os.path.isfile(path_installer):
-        return
+        return False
     try:
         is_builtin = 'extensions-builtin' in folder
         log.debug(f'Extension installer: builtin={is_builtin} file="{path_installer}"')
@@ -1113,8 +1347,8 @@ def run_extension_installer(folder):
             env['PYTHONPATH'] = os.path.abspath(".")
             if os.environ.get('PYTHONPATH', None) is not None:
                 separator = ';' if sys.platform == 'win32' else ':'
-                env['PYTHONPATH'] += separator + os.environ.get('PYTHONPATH', None)
-            result, txt = run(sys.executable, path_installer, env=env, cwd=folder)
+                env['PYTHONPATH'] += separator + os.environ.get('PYTHONPATH', '')
+            result, txt = run([sys.executable, path_installer], env=env, cwd=folder)
             debug(f'Extension installer: file="{path_installer}" {result.stdout}')
             if result.returncode != 0:
                 errors.append(f'ext: {os.path.basename(folder)}')
@@ -1122,6 +1356,12 @@ def run_extension_installer(folder):
                 log.debug(txt)
     except Exception as e:
         log.error(f'Extension installer exception: {e}')
+    return True
+
+
+# list installed packages as name==version, parsing each metadata file once
+def list_packages():
+    return [f"{meta['Name']}=={meta['Version']}" for meta in (d.metadata for d in importlib.metadata.distributions())]
 
 
 # get list of all enabled extensions
@@ -1132,7 +1372,7 @@ def list_extensions_folder(folder, quiet=False):
     disabled_extensions = opts.get('disabled_extensions', [])
     enabled_extensions = [x for x in os.listdir(folder) if os.path.isdir(os.path.join(folder, x)) and x not in disabled_extensions and not x.startswith('.')]
     if not quiet:
-        log.info(f'Extensions: path="{folder}" enabled={enabled_extensions}')
+        log.info(f'Extensions: path="{folder}" available={enabled_extensions}')
     return enabled_extensions
 
 
@@ -1152,10 +1392,11 @@ def install_extensions(force=False):
         'sd-extension-promptgen',
         'sd-extension-system-info',
     ]
+    pr = None
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
-    pkgs = [f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions()]
+    pkgs = list_packages()
     log.debug(f'Installed packages: {len(pkgs)}')
     from modules.paths import extensions_builtin_dir, extensions_dir
     extensions_duplicates = []
@@ -1182,31 +1423,33 @@ def install_extensions(force=False):
                 extensions_duplicates.append(ext)
                 continue
             extensions_enabled.append(ext)
-            if args.upgrade or force:
+            if force or (args.upgrade and os.path.realpath(os.path.join(folder, ext)) not in submodules_updated): # built-in extensions are submodules that install_submodules has just pulled
                 try:
                     res.append(update(os.path.join(folder, ext)))
                 except Exception:
                     res.append(f'Extension update error: {os.path.join(folder, ext)}')
                     log.error(f'Extension update error: {os.path.join(folder, ext)}')
+            installer_ran = False
             if not args.skip_extensions:
                 commit = extensions_commit.get(os.path.basename(ext), None)
                 if commit is not None:
                     log.debug(f'Extension force: name="{ext}" commit={commit}')
                     res.append(git(f'checkout {commit}', os.path.join(folder, ext)))
-                run_extension_installer(os.path.join(folder, ext))
-            try:
-                updated = [f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions()]
-                diff = [x for x in updated if x not in pkgs]
-                pkgs = updated
-                if len(diff) > 0:
-                    log.info(f'Extension installed packages: {ext} {diff}')
-            except Exception as e:
-                log.error(f'Extension installed unknown package: {e}')
+                installer_ran = run_extension_installer(os.path.join(folder, ext)) is not False # False only when there is no install.py
+            if installer_ran: # only an extension installer can change installed packages
+                try:
+                    updated = list_packages()
+                    diff = [x for x in updated if x not in pkgs]
+                    pkgs = updated
+                    if len(diff) > 0:
+                        log.info(f'Extension installed packages: {ext} {diff}')
+                except Exception as e:
+                    log.error(f'Extension installed unknown package: {e}')
             ts(ext, t_start)
     log.info(f'Extensions enabled: {extensions_enabled}')
     if len(extensions_duplicates) > 0:
         log.warning(f'Extensions duplicates: {extensions_duplicates}')
-    if args.profile:
+    if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Extensions')
     # ts('extensions', t_start)
@@ -1216,6 +1459,7 @@ def install_extensions(force=False):
 # initialize and optionally update submodules
 def install_submodules(force=True):
     t_start = time.time()
+    pr = None
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
@@ -1226,10 +1470,11 @@ def install_submodules(force=True):
         txt = git('submodule')
         git_reset()
         log.info('Continuing setup')
-    git('submodule --quiet update --init --recursive')
     git('submodule --quiet sync --recursive')
+    git('submodule --quiet update --init --recursive')
     submodules = txt.splitlines()
     res = []
+    reattach = []
     for submodule in submodules:
         try:
             parts = submodule.split()
@@ -1237,13 +1482,33 @@ def install_submodules(force=True):
                 continue
             name = parts[1].strip()
             if args.upgrade:
+                failed = len(errors)
                 res.append(update(name))
+                if len(errors) == failed: # a failed pull is still retried by install_extensions and update_wiki
+                    submodules_updated.add(os.path.realpath(name))
             else:
-                branch(name)
+                reattach.append((submodule, name))
         except Exception:
             log.error(f'Submodule update error: {submodule}')
+
+    def reattach_submodule(item):
+        submodule, name = item
+        try:
+            branch(name)
+        except Exception:
+            log.error(f'Submodule update error: {submodule}')
+
+    if len(reattach) > 0: # each submodule is a separate repository, so checkout, fetch and merge can run side by side
+        from modules.concurrency import get_executor
+        timer = getattr(ts, '__self__', None) # the Timer behind ts, None when modules.timer is not available
+        saved = {k: timer.get(k) for k in ('git', 'branch')} if timer is not None else {}
+        t_pool = time.time()
+        with get_executor(max_workers=min(len(reattach), 8), thread_name_prefix='sdnext-git') as pool:
+            list(pool.map(reattach_submodule, reattach))
+        for k, v in saved.items(): # thread durations overlap: count the wall time once, as the sequential loop did
+            timer.set(k, v + time.time() - t_pool)
     setup_logging()
-    if args.profile:
+    if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Submodule')
     ts('submodules', t_start)
@@ -1289,13 +1554,6 @@ def install_pydantic():
     reload('pydantic', '2.13.4')
 
 
-def install_scipy():
-    if args.new or (sys.version_info >= (3, 14)):
-        install('scipy==1.17.1', ignore=True, quiet=True)
-    else:
-        install('scipy==1.14.1', ignore=True, quiet=True)
-
-
 def install_opencv():
     install('opencv-python==4.13.0.92', ignore=True, quiet=True)
     install('opencv-python-headless==4.13.0.92', ignore=True, quiet=True)
@@ -1324,22 +1582,20 @@ def install_insightface():
 def install_optional():
     t_start = time.time()
     log.info('Installing optional requirements...')
-    install('pillow-heif')
-    install('addict')
-    install('yapf')
-    install('--no-build-isolation git+https://github.com/Disty0/BasicSR@23c1fb6f5c559ef5ce7ad657f2fa56e41b121754', 'basicsr', ignore=True, quiet=True)
-    install('av', ignore=True, quiet=True)
     install('beautifulsoup4', ignore=True, quiet=True)
     install('clean-fid', ignore=True, quiet=True)
     install('clip_interrogator==0.6.0', ignore=True, quiet=True)
     install('Cython', ignore=True, quiet=True)
     install('gguf', ignore=True, quiet=True)
     install('hf_transfer', ignore=True, quiet=True)
-    install('hf_xet', ignore=True, quiet=True)
     install('nvidia-ml-py', ignore=True, quiet=True)
-    install('pillow-jxl-plugin==1.3.7', ignore=True, quiet=True)
+    install('pillow-heif')
+    install('pillow-jxl-plugin==1.3.8', ignore=True, quiet=True)
     install('ultralytics==8.4.67', ignore=True, quiet=True)
     install('open-clip-torch', no_deps=True, quiet=True)
+    install('runai_model_streamer', ignore=True, quiet=True)
+    install('facexlib', ignore=True, quiet=True)
+    install('omegaconf', ignore=True, quiet=True)
     install('git+https://github.com/tencent-ailab/IP-Adapter.git', 'ip_adapter', ignore=True, quiet=True)
     # install('git+https://github.com/openai/CLIP.git', 'clip', quiet=True, no_build_isolation=True)
     ts('optional', t_start)
@@ -1349,6 +1605,7 @@ def install_requirements():
     t_start = time.time()
     if args.skip_requirements and not args.requirements:
         return
+    pr = None
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
@@ -1360,7 +1617,6 @@ def install_requirements():
         log.info('Install requirements: this may take a while...')
         pip('install -r requirements.txt')
     if args.optional:
-        quick_allowed = False
         install_optional()
     log.info('Install: verifying requirements')
     if args.new:
@@ -1371,12 +1627,13 @@ def install_requirements():
             if not installed(line, quiet=True) or args.reinstall:
                 if args.reinstall:
                     log.trace(f'Install: package="{line}" reinstall')
-                _res = install(line, reinstall=args.reinstall)
+                # reinstall only the listed package - dependencies were handled by the bulk pass above and
+                # force-reinstalling them would replace the backend torch build with a cpu one from pypi
+                _res = install(line, reinstall=args.reinstall, no_deps=args.reinstall)
     install_compel()
     install_pydantic()
     install_opencv()
-    install_scipy()
-    if args.profile:
+    if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Requirements')
     ts('requirements', t_start)
@@ -1385,6 +1642,8 @@ def install_requirements():
 # set environment variables controlling the behavior of various libraries
 def set_environment():
     log.debug('Setting environment tuning')
+    from modules.logger import console
+    log.debug(f'Console: terminal={console.is_terminal} width={console.width} height={console.height} color={console.color_system} legacy={console.legacy_windows}')
     os.environ.setdefault('ACCELERATE', 'True')
     os.environ.setdefault('ATTN_PRECISION', 'fp16')
     os.environ.setdefault('ClDeviceGlobalMemSizeAvailablePercent', '100')
@@ -1401,7 +1660,6 @@ def set_environment():
     os.environ.setdefault('KINETO_LOG_LEVEL', '3')
     os.environ.setdefault('NEOReadDebugKeys', '1')
     os.environ.setdefault('NUMEXPR_MAX_THREADS', '16')
-    os.environ.setdefault('PYTHONHTTPSVERIFY', '0')
     os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
     os.environ.setdefault('PYTORCH_ENABLE_XPU_FALLBACK', '1')
     os.environ.setdefault('RUNAI_STREAMER_CHUNK_BYTESIZE', '2097152')
@@ -1414,7 +1672,7 @@ def set_environment():
     os.environ.setdefault('TOKENIZERS_PARALLELISM', '0')
     os.environ.setdefault('TORCH_CUDNN_V8_API_ENABLED', '1')
     os.environ.setdefault('TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD', '1')
-    os.environ.setdefault('TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL', '1')
+    os.environ.setdefault('TRITON_DEFAULT_FP_FUSION', '1')
     os.environ.setdefault('MIOPEN_FIND_MODE', '2')
     os.environ.setdefault('UR_L0_ENABLE_RELAXED_ALLOCATION_LIMITS', '1')
     os.environ.setdefault('USE_TORCH', '1')
@@ -1430,11 +1688,12 @@ def set_environment():
     os.environ.setdefault('HF_HUB_VERBOSITY', 'warning')
     os.environ.setdefault('HF_HUB_DOWNLOAD_TIMEOUT', '60')
     os.environ.setdefault('HF_HUB_ETAG_TIMEOUT', '10')
-    allocator = f'garbage_collection_threshold:{opts.get("torch_gc_threshold", 80)/100:0.2f},max_split_size_mb:512'
+    if opts.get("torch_expandable_segments", False):
+        allocator = 'expandable_segments:True' # with the gc threshold and max split size added, large VAE decodes fail with out-of-memory and then a caching allocator assert
+    else:
+        allocator = f'garbage_collection_threshold:{opts.get("torch_gc_threshold", 80)/100:0.2f},max_split_size_mb:512'
     if opts.get("torch_malloc", "native") == 'cudaMallocAsync':
         allocator += ',backend:cudaMallocAsync'
-    if opts.get("torch_expandable_segments", False):
-        allocator += ',expandable_segments:True'
     os.environ.setdefault('PYTORCH_ALLOC_CONF', allocator)
     os.environ.setdefault('PYTORCH_CUDA_ALLOC_CONF', allocator)
     os.environ.setdefault('PYTORCH_HIP_ALLOC_CONF', allocator)
@@ -1479,15 +1738,15 @@ def get_version(force=False):
             pass
 
         try:
-            ver = run('git', 'log --pretty=format:"%h %ad" -1 --date=short', check=True)[0].stdout or '  '
+            ver = run('git', 'log --pretty=format:"%h %ad" -1 --date=short', check=True)[0].stdout.strip() or '  '
             commit, updated = ver.split(' ')
             version['commit'], version['updated'] = commit, updated
         except Exception as e:
             log.warning(f'Version: where=commit {e}')
 
         try:
-            origin = run('git', 'remote get-url origin', check=True)[0].stdout
-            branch_name = run('git', 'rev-parse --abbrev-ref HEAD', check=True)[0].stdout
+            origin = run('git', 'remote get-url origin', check=True)[0].stdout.strip()
+            branch_name = run('git', 'rev-parse --abbrev-ref HEAD', check=True)[0].stdout.strip()
             # normalize ssh remotes (git@host:owner/repo) and ssh-protocol remotes
             # (ssh://git@host/owner/repo) to the canonical https form so downstream
             # url parsers don't have to special-case each remote shape
@@ -1499,15 +1758,15 @@ def get_version(force=False):
             origin = origin.removesuffix('.git')
             version['url'] = origin + '/tree/' + branch_name
             version['branch'] = branch_name
-            if version['branch'] == 'HEAD':
+            if version['branch'] == 'HEAD' and not force: # a forced refresh re-reads the same checkout, warned about at startup
                 log.warning('Version: detached state detected')
         except Exception as e:
             log.warning(f'Version: where=branch {e}')
 
         try:
             if os.path.exists('extensions-builtin/sdnext-modernui'):
-                branch_ui = run('git', 'rev-parse --abbrev-ref HEAD', check=True, cwd='extensions-builtin/sdnext-modernui')[0].stdout
-                version['ui'] = 'dev' if 'dev' in branch_ui else 'main'
+                branch_ui, commit_ui = git_branch_commit('extensions-builtin/sdnext-modernui')
+                version['ui'] = ('dev' if 'dev' in branch_ui else 'main') + '@' + commit_ui[:8]
             else:
                 version['ui'] = 'unavailable'
         except Exception as e:
@@ -1518,13 +1777,23 @@ def get_version(force=False):
             if os.environ.get('SD_KANVAS_DISABLE', None) is not None:
                 version['kanvas'] = 'disabled'
             elif os.path.exists('extensions-builtin/sdnext-kanvas'):
-                branch_kanvas = run('git', 'rev-parse --abbrev-ref HEAD', check=True, cwd='extensions-builtin/sdnext-kanvas')[0].stdout
-                version['kanvas'] = 'dev' if 'dev' in branch_kanvas else 'main'
+                branch_kanvas, commit_kanvas = git_branch_commit('extensions-builtin/sdnext-kanvas')
+                version['kanvas'] = ('dev' if 'dev' in branch_kanvas else 'main') + '@' + commit_kanvas[:8]
             else:
                 version['kanvas'] = 'unavailable'
         except Exception as e:
             log.warning(f'Version: where=kanvas {e}')
             version['kanvas'] = 'unknown'
+
+        try:
+            if os.path.exists('extensions-builtin/sdnq'):
+                branch_sdnq, commit_sdnq = git_branch_commit('extensions-builtin/sdnq')
+                version['sdnq'] = ('dev' if 'dev' in branch_sdnq else 'main') + '@' + commit_sdnq[:8]
+            else:
+                version['sdnq'] = 'unavailable'
+        except Exception as e:
+            log.warning(f'Version: where=sdnq {e}')
+            version['sdnq'] = 'unknown'
 
     ts('version', t_start)
     return version
@@ -1534,13 +1803,14 @@ def check_ui(ver):
     def same(ver):
         core = ver['branch'] if ver is not None and 'branch' in ver else 'unknown'
         ui = ver['ui'] if ver is not None and 'ui' in ver else 'unknown'
+        ui = ui.split('@')[0] if '@' in ui else ui
         return (core == ui) or (core == 'master' and ui == 'main') or (core == 'dev' and ui == 'dev') or (core == 'HEAD')
 
     if 'vladmandic/sdnext' not in ver.get('url', ''):
         return
     t_start = time.time()
     if not same(ver):
-        log.debug(f'Branch mismatch: {ver}')
+        log.debug(f'Branch mismatch: module=ModernUI {ver}')
         try:
             if 'dev' in ver['branch']:
                 target = 'dev'
@@ -1561,13 +1831,14 @@ def check_kanvas(ver):
     def same(ver):
         core = ver['branch'] if ver is not None and 'branch' in ver else 'unknown'
         kanvas = ver['kanvas'] if ver is not None and 'kanvas' in ver else 'unknown'
+        kanvas = kanvas.split('@')[0] if '@' in kanvas else kanvas
         return (core == kanvas) or (core == 'master' and kanvas == 'main') or (core == 'dev' and kanvas == 'dev') or (core == 'HEAD')
 
     if 'vladmandic/sdnext' not in ver.get('url', ''):
         return
     t_start = time.time()
     if not same(ver):
-        log.debug(f'Branch mismatch: {ver}')
+        log.debug(f'Branch mismatch: module=Kanvas {ver}')
         try:
             if 'dev' in ver['branch']:
                 target = 'dev'
@@ -1640,7 +1911,7 @@ def check_version(reset=True): # pylint: disable=unused-argument
     check_kanvas(ver)
     commit = git('rev-parse HEAD')
     global git_commit # pylint: disable=global-statement
-    git_commit = commit[:7]
+    git_commit = commit[:8]
     if args.quick:
         return
     try:
@@ -1655,12 +1926,21 @@ def check_version(reset=True): # pylint: disable=unused-argument
             api_base = f'https://api.github.com/repos/{url_parts}'
         else:
             api_base = 'https://api.github.com/repos/vladmandic/sdnext'
+        import threading
+        from concurrent.futures import Future
+        req_commits = Future()
+        def get_commits(): # sent while the branch list loads since it only needs the branch name; a daemon thread so that it never delays exit or ctrl+c
+            try:
+                req_commits.set_result(requests.get(f'{api_base}/branches/{branch_name}', timeout=5))
+            except Exception as e:
+                req_commits.set_exception(e)
+        threading.Thread(target=get_commits, name='sdnext-version', daemon=True).start()
         branches = requests.get(f'{api_base}/branches', timeout=5).json()
         if not isinstance(branches, list):
             log.error(f'Repository: branches API returned {branches!r} from {api_base}')
             return
         branch_names = [b['name'] for b in branches if 'name' in b]
-        log.trace(f'Repository branches: active={branch_name} available={branch_names}')
+        debug(f'Branch: active={branch_name} available={branch_names}')
     except Exception as e:
         log.error(f'Repository: failed to get branches: {e}')
         return
@@ -1669,7 +1949,7 @@ def check_version(reset=True): # pylint: disable=unused-argument
         ts('latest', t_start)
         return
     try:
-        commits = requests.get(f'{api_base}/branches/{branch_name}', timeout=5).json()
+        commits = req_commits.result().json()
         latest = commits['commit']['sha']
         if len(latest) != 40:
             log.error(f'Repository error: commit={latest} invalid')
@@ -1702,7 +1982,7 @@ def check_version(reset=True): # pylint: disable=unused-argument
         else:
             dt = commits["commit"]["commit"]["author"]["date"]
             commit = commits["commit"]["sha"][:8]
-            log.info(f'Version: app=sd.next latest={dt} hash={commit} branch={branch_name}')
+            log.info(f'Version: app="sd.next" latest={dt} branch={branch_name} hash={commit}')
     except Exception as e:
         log.error(f'Repository failed to check version: {e} {commits}')
     ts('latest', t_start)
@@ -1712,8 +1992,10 @@ def update_wiki():
     t_start = time.time()
     if args.upgrade:
         log.info('Updating Wiki')
+        folder = os.path.join(os.path.dirname(__file__), "wiki")
         try:
-            update(os.path.join(os.path.dirname(__file__), "wiki"))
+            if os.path.realpath(folder) not in submodules_updated: # already pulled by install_submodules
+                update(folder)
         except Exception:
             log.error('Wiki update error')
     ts('wiki', t_start)
@@ -1721,8 +2003,10 @@ def update_wiki():
 
 @lru_cache
 def get_state():
+    # on master/main register_sdnq checks out sdnq_target after the state is saved, so record that target instead of the commit sdnq happens to be at
+    sdnq_locked = version.get('branch', 'unknown') in ['master', 'main'] and os.path.exists(os.path.join('extensions-builtin', 'sdnq', '.git'))
     state = {
-        'version': version,
+        'version': {**version, 'sdnq': f'main@{sdnq_target[:8]}'} if sdnq_locked else version,
         'torch': os.environ.get('TORCH_COMMAND', 'unknown'),
         'python': sys.version,
         'platform': sys.platform,
@@ -1739,7 +2023,7 @@ def get_state():
     except Exception:
         pass
     try:
-        from concurrent.futures.thread import ThreadPoolExecutor
+        from modules.concurrency import get_executor
         from modules.paths import extensions_builtin_dir, extensions_dir
         extension_folders = [extensions_builtin_dir] if args.safe else [extensions_builtin_dir, extensions_dir]
         ext_dirs = []
@@ -1752,14 +2036,14 @@ def get_state():
         def _get_commit(item):
             ext, ext_dir = item
             try:
-                return ext, run('git', 'rev-parse HEAD', cwd=ext_dir)[0].stdout
+                return ext, run('git', 'rev-parse HEAD', cwd=ext_dir)[0].stdout.strip()
             except Exception:
                 return ext, ''
 
-        with ThreadPoolExecutor(max_workers=min(len(ext_dirs), 8), thread_name_prefix='sdnext-git') as pool:
+        with get_executor(max_workers=min(len(ext_dirs), 8), thread_name_prefix='sdnext-git') as pool:
             for ext, commit in pool.map(_get_commit, ext_dirs):
                 if commit:
-                    state['extensions'][ext] = commit
+                    state['extensions'][ext] = sdnq_target if (sdnq_locked and ext == 'sdnq') else commit
     except Exception:
         pass
     return state
@@ -1780,6 +2064,13 @@ def check_state():
 
 def update_state():
     try:
+        if not args.upgrade and not args.skip_git: # the full path moved submodules and extensions after get_state() was cached at startup
+            previous = version.copy()
+            get_version(force=True)
+            if version['commit'] == previous['commit']:
+                get_state.cache_clear() # save what this run left behind, so the next start can take the quick path
+            else:
+                version.update(previous) # main repo moved under the running code: keep the startup state so the next start repeats the full path
         state = get_state()
         if not os.path.exists('data'):
             os.makedirs('data')
@@ -1792,7 +2083,8 @@ def update_state():
 
 # check if we can run setup in quick mode
 def check_timestamp():
-    if not quick_allowed or not os.path.isfile(log_file):
+    from modules.logger import log_file as active_log_file # --log or SD_LOG can move the log away from the default sdnext.log
+    if not quick_allowed or not (os.path.isfile(log_file) or os.path.isfile(active_log_file)):
         return False
     if args.quick:
         return True
@@ -1833,6 +2125,7 @@ def parse_args(parser):
 
 def extensions_preload(parser):
     t_start = time.time()
+    pr = None
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
@@ -1851,7 +2144,7 @@ def extensions_preload(parser):
         log.debug(f'Extension preload: {preload_time}')
     except Exception:
         log.error('Error running extension preloading')
-    if args.profile:
+    if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Preload')
     ts('preload', t_start)
@@ -1877,10 +2170,22 @@ def git_reset(folder='.'):
     ts('reset', t_start)
 
 
+def set_offline_mode():
+    """Set Hugging Face's process-wide policy before any model libraries are imported.
+
+    These libraries cache offline settings at import time, so changing the option
+    requires a process restart. Online mode preserves user-supplied offline flags.
+    """
+    if opts.get('offline_mode', False):
+        for key in hf_offline_environment:
+            os.environ[key] = '1'
+        log.info('Offline mode: Hugging Face network access disabled until restart')
+
+
 def read_options():
     t_start = time.time()
     global opts # pylint: disable=global-statement
-    if os.path.isfile(args.config):
+    if args.config and os.path.isfile(args.config):
         with open(args.config, encoding="utf8") as file:
             try:
                 opts = json.load(file)
@@ -1888,7 +2193,7 @@ def read_options():
                     opts = json.loads(opts)
             except Exception as e:
                 log.error(f'Error reading options file: {file} {e}')
-    if os.path.isfile(args.secrets):
+    if args.secrets and os.path.isfile(args.secrets):
         with open(args.secrets, encoding="utf8") as file:
             try:
                 secrets = json.load(file)
@@ -1902,17 +2207,16 @@ def read_options():
 
 def ensure_base_requirements():
     t_start = time.time()
-    setuptools_version = '69.5.1'
+    setuptools_version = '77.0.3'
     if (args.uv or '--uv' in sys.argv) and (shutil.which('uv') is not None): # early enable uv
         args.uv = True # pylint: disable=attribute-defined-outside-init
-        uv_info()
 
     def update_setuptools():
         local_log = logging.getLogger('sdnext.installer')
         global setuptools, distutils # pylint: disable=global-statement
         # python may ship with incompatible setuptools
         if args.uv:
-            subprocess.run(f'uv pip install setuptools=={setuptools_version} wheel', shell=True, check=False, env=os.environ, capture_output=True)
+            subprocess.run(f'uv pip install setuptools=={setuptools_version} wheel --python "{sys.executable}"', shell=True, check=False, env=os.environ, capture_output=True)
         else:
             subprocess.run(f'"{sys.executable}" -m pip install setuptools=={setuptools_version} wheel', shell=True, check=False, env=os.environ, capture_output=True)
         # need to delete all references to modules to be able to reload them otherwise python will use cached version
@@ -1954,6 +2258,7 @@ def ensure_base_requirements():
     install('rich==15.0.0', 'rich', quiet=True)
     install('psutil', 'psutil', quiet=True)
     install('requests==2.32.3', 'requests', quiet=True)
+    install('Pillow==13.0.0', 'Pillow', quiet=True)
     ts('base', t_start)
 
 

@@ -27,11 +27,11 @@ warn_once = False
 
 class CheckpointInfo:
     def __init__(self, filename: str, name: str | None = None, sha: str | None = None, subfolder: str | None = None, model_type: str = 'checkpoint', folder: str | None = None):
-        self.name = name
-        self.hash = sha
-        self.filename = filename if filename is not None else 'none'
-        self.type = ''
-        self.subfolder = subfolder
+        self.filename: str = filename if filename is not None else 'none'
+        self.name: str = name if name is not None else ''
+        self.hash: str | None = sha
+        self.type: str = ''
+        self.subfolder: str | None = subfolder
         relname = self.filename
         app_path = os.path.abspath(paths.script_path)
 
@@ -122,7 +122,7 @@ def setup_model():
     # sd_hijack_accelerate.hijack_torch_conv()
 
 
-def checkpoint_titles(use_short=False):
+def checkpoint_titles(use_short=False) -> list[str]:
     def convert(name):
         return int(name) if name.isdigit() else name.lower()
 
@@ -212,6 +212,7 @@ def remove_hash(s):
 
 def get_closest_checkpoint_match(s: str) -> CheckpointInfo | None:
     # direct hf url
+    s = s.strip()
     if s.startswith('https://huggingface.co/'):
         model_name = s.replace('https://huggingface.co/', '')
         checkpoint_info = CheckpointInfo(model_name) # create a virtual model info
@@ -287,7 +288,7 @@ def get_closest_checkpoint_match(s: str) -> CheckpointInfo | None:
     # civitai search
     if shared.opts.sd_checkpoint_autodownload and s.startswith("https://civitai.com/api/download/models"):
         from modules.civitai.download_civitai import download_civit_model
-        fn = download_civit_model(model_url=s, model_name='', model_path='', model_type='Model', token=shared.opts.civitai_token)
+        fn = download_civit_model(model_url=s, model_name='', model_path='', model_type='Checkpoint', token=shared.opts.civitai_token)
         if fn is not None:
             checkpoint_info = CheckpointInfo(fn)
             log.debug(f'Search model: name="{s}" matched="{checkpoint_info.path}" type=civitai')
@@ -316,6 +317,7 @@ def select_checkpoint(op='model', sd_model_checkpoint=None):
     model_checkpoint = sd_model_checkpoint or (shared.opts.data.get('sd_model_refiner', None) if op == 'refiner' else shared.opts.data.get('sd_model_checkpoint', None))
     if model_checkpoint is None or model_checkpoint == 'None' or len(model_checkpoint) < 3:
         return None
+    model_checkpoint = model_checkpoint.strip()
     checkpoint_info = get_closest_checkpoint_match(model_checkpoint)
     if checkpoint_info is not None:
         log.info(f'Load {op}: select="{checkpoint_info.title if checkpoint_info is not None else None}"')
@@ -330,7 +332,7 @@ def select_checkpoint(op='model', sd_model_checkpoint=None):
             log.info("  or use --ckpt <path-to-checkpoint> to force using specific model")
         return None
     if model_checkpoint is not None:
-        if model_checkpoint != 'model.safetensors' and model_checkpoint != 'stabilityai/stable-diffusion-xl-base-1.0':
+        if (model_checkpoint != 'model.safetensors') and (model_checkpoint != 'stabilityai/stable-diffusion-xl-base-1.0'):
             log.error(f'Load {op}: search="{model_checkpoint}" not found')
         else:
             log.info("Selecting first available checkpoint")

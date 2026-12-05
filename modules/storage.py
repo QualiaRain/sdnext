@@ -53,7 +53,7 @@ def get_all_locations(types: list[str] | None = []) -> list[Location]:
         locations.append(Location('SD Models', opts.ckpt_dir, 'Models'))
         locations.append(Location('Diffusers Models', opts.diffusers_dir, 'Models'))
         locations.append(Location('Huggingface Modules', opts.hfcache_dir, 'Models'))
-        locations.append(Location('VAE', [opts.vae_dir, os.path.join(paths.models_path, "TAESD")], 'Models'))
+        locations.append(Location('VAE', [opts.vae_dir, os.path.join(paths.models_path, "Preview")], 'Models'))
         locations.append(Location('UNet', opts.unet_dir, 'Models'))
         locations.append(Location('TextEncoder', opts.te_dir, 'Models'))
         locations.append(Location('LoRA', opts.lora_dir, 'Models'))
@@ -163,8 +163,9 @@ def check_storage(folders: str | list[str] | None = None, types: list[str] | Non
         return location
 
     t0 = time.time()
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    from concurrent.futures import as_completed
+    from modules.concurrency import get_executor
+    with get_executor(max_workers=max_workers) as executor:
         future_items = {executor.submit(update_stats, location): location for location in locations}
         for future in as_completed(future_items):
             location = future.result()

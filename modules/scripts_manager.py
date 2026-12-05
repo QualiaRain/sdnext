@@ -26,15 +26,16 @@ debug = log.trace if os.environ.get('SD_SCRIPT_DEBUG', None) is not None else la
 
 
 class PostprocessImageArgs:
-    def __init__(self, image):
+    def __init__(self, image = None, video = None):
         self.image = image
+        self.video = video
 
     def __str__(self):
-        return f'PostprocessImageArgs(image={self.image})'
+        return f'PostprocessImageArgs(image={self.image} video={self.video})'
 
 
 class PostprocessBatchListArgs:
-    def __init__(self, images):
+    def __init__(self, images = []):
         self.images = images
 
 
@@ -136,7 +137,6 @@ class Script:
           - batch_number - index of current batch, from 0 to number of batches-1
           - prompts - list of prompts for current batch; you can change contents of this list but changing the number of entries will likely break things
           - seeds - list of seeds for current batch
-          - subseeds - list of subseeds for current batch
         """
         pass # pylint: disable=unnecessary-pass
 
@@ -147,7 +147,6 @@ class Script:
           - batch_number - index of current batch, from 0 to number of batches-1
           - prompts - list of prompts for current batch; you can change contents of this list but changing the number of entries will likely break things
           - seeds - list of seeds for current batch
-          - subseeds - list of subseeds for current batch
         """
         pass # pylint: disable=unnecessary-pass
 
@@ -176,7 +175,6 @@ class Script:
           - p.prompts
           - p.negative_prompts
           - p.seeds
-          - p.subseeds
         **kwargs will have same items as process_batch, and also:
           - batch_number - index of current batch, from 0 to number of batches-1
         """
@@ -743,15 +741,19 @@ class ScriptRunner:
 
     def postprocess(self, p: StableDiffusionProcessing, processed):
         s = ScriptSummary('postprocess')
+        _processed = processed
         for script in self.alwayson_scripts:
             try:
                 args = resolve_script_args(script, p.script_args, p.per_script_args)
                 if args is not None:
-                    script.postprocess(p, processed, *args)
+                    result = script.postprocess(p, _processed, *args)
+                    if result is not None: # allow postprocessing script to optionally modify results
+                        _processed = result
             except Exception as e:
                 errors.display(e, f'Running script postprocess: {script.filename}')
             s.record(script.title())
         s.report()
+        return _processed
 
     def postprocess_batch(self, p: StableDiffusionProcessing, images, **kwargs):
         s = ScriptSummary('postprocess-batch')

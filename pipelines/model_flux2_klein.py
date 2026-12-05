@@ -32,6 +32,9 @@ def load_flux2_klein(checkpoint_info, diffusers_load_config=None):
         cache_dir=shared.opts.diffusers_dir,
         **load_args,
     )
+    pipe.patch_size = 2 # latents pack into 2x2 patches and the pipeline floors sizes to vae_scale_factor * 2
+    pipe.max_condition_images = 4 # Klein typically uses 4 condition images
+    pipe.condition_image_rule = {'rule': {'kind': 'cap', 'area': 1024 * 1024}, 'limits': {'min_side': 64, 'max_aspect': 8.0}} # Flux2ImageProcessor check_image_input and _resize_to_target_area
     diffusers.pipelines.auto_pipeline.AUTO_TEXT2IMAGE_PIPELINES_MAPPING["flux2klein"] = cls
     diffusers.pipelines.auto_pipeline.AUTO_IMAGE2IMAGE_PIPELINES_MAPPING["flux2klein"] = cls
     diffusers.pipelines.auto_pipeline.AUTO_INPAINT_PIPELINES_MAPPING["flux2klein"] = cls

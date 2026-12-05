@@ -13,9 +13,23 @@ from modules.logger import log
 
 folder_symbol = ui_symbols.folder
 debug = log.trace if os.environ.get('SD_PASTE_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: PASTE')
 
 warn_once_set = WeakSet()
+
+
+def filter_ui_choices(choices: list[str], preferences: list[str] | None = None, selected: str | None = None) -> tuple[list[str], bool]:
+    """Return display choices while preserving the current selection."""
+    available = list(dict.fromkeys(choices))
+    preferred = set(preferences or [])
+    filtered = [choice for choice in available if choice in preferred]
+    if not filtered:
+        return available, False
+    if selected in available and selected not in filtered:
+        filtered.append(selected)
+    if 'None' in filtered:
+        filtered.remove('None')
+        filtered.insert(0, 'None')
+    return filtered, len(filtered) < len(available)
 
 
 def gr_show(visible=True):
@@ -160,7 +174,6 @@ def save_files(js_data, files, html_info, index):
             self.clip_skip = getattr(self, 'clip_skip', None) or getattr(self, 'CLiP-skip', None) or 1
             self.denoising_strength = getattr(self, 'denoising_strength', None) or getattr(self, 'Denoising', None) or 0
             self.index_of_first_image = getattr(self, 'index_of_first_image', 0)
-            self.subseed = getattr(self, 'subseed', None) or getattr(self, 'Variation seed', None)
             self.styles = getattr(self, 'styles', None) or getattr(self, 'Styles', None) or []
             self.styles = [s.strip() for s in self.styles.split(',')] if isinstance(self.styles, str) else self.styles
 
@@ -170,7 +183,6 @@ def save_files(js_data, files, html_info, index):
             self.all_negative_prompt = getattr(self, 'all_negative_prompts', [self.negative_prompt])
             self.all_prompts = getattr(self, 'all_prompts', [self.prompt])
             self.all_seeds = getattr(self, 'all_seeds', [self.seed])
-            self.all_subseeds = getattr(self, 'all_subseeds', [self.subseed])
 
             self.n_iter = 1
             self.batch_size = 1
@@ -203,11 +215,11 @@ def save_files(js_data, files, html_info, index):
         if 'name' in filedata and (paths.temp_dir not in filedata['name']) and os.path.isfile(filedata['name']):
             fullfn = filedata['name']
             fullfns.append(fullfn)
-            destination = paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save)
+            base = paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save)
             namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
             dirname = namegen.apply(shared.opts.directories_filename_pattern or "[prompt_words]").lstrip(' ').rstrip('\\ /')
-            destination = os.path.join(destination, dirname)
-            destination = namegen.sanitize(destination)
+            destination = os.path.join(base, dirname)
+            destination = namegen.sanitize(destination, base=base)
             os.makedirs(destination, exist_ok = True)
             tgt_filename = os.path.join(destination, os.path.basename(fullfn))
             relfn = os.path.relpath(tgt_filename, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))
@@ -275,6 +287,8 @@ def open_folder(result_gallery, gallery_index = 0):
         folder = os.path.dirname(result_gallery[gallery_index]['name'])
     except Exception:
         folder = shared.opts.outdir_samples
+    if len(folder) == 0:
+        return
     if not os.path.exists(folder):
         log.warning(f'Folder open: folder="{folder}" does not exist')
         return
@@ -323,7 +337,7 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
             dummy_component = gr.Label(visible=False)
             with gr.Row(elem_id=f"image_buttons_{tabname}", elem_classes="image-buttons"):
                 if not shared.cmd_opts.listen:
-                    open_folder_button = gr.Button('Show', visible=not shared.cmd_opts.hide_ui_dir_config, elem_id=f'open_folder_{tabname}')
+                    open_folder_button = gr.Button('Open folder', visible=not shared.cmd_opts.hide_ui_dir_config, elem_id=f'open_folder_{tabname}')
                     open_folder_button.click(open_folder, _js="(gallery, dummy) => [gallery, selected_gallery_index()]", inputs=[result_gallery, dummy_component], outputs=[])
                 else:
                     clip_files = gr.Button('Copy', elem_id=f'open_folder_{tabname}')
@@ -420,9 +434,9 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
 
 def create_refresh_button(refresh_component, refresh_method, refreshed_args = None, elem_id = None, visible: bool = True):
     def refresh():
-        refresh_method()
+        result = refresh_method()
         if refreshed_args is None:
-            args = {"choices": refresh_method()} # pylint: disable=unnecessary-lambda-assignment
+            args = {"choices": result}
         elif callable(refreshed_args):
             args = refreshed_args()
         else:
@@ -444,57 +458,43 @@ def create_override_inputs(tab): # pylint: disable=unused-argument
     return override_settings
 
 
-def reuse_seed(seed_component: gr.Number, reuse_button: gr.Button, subseed:bool=False):
+def reuse_seed(seed_component: gr.Number, reuse_button: gr.Button):
     def reuse_click(selected_gallery_index):
         selected_gallery_index = int(selected_gallery_index)
         if processing.processed is None:
             seed = -1
         elif len(processing.processed.images) > len(processing.processed.all_seeds): # if we have more images than seeds it is likely the grid image
             selected_gallery_index -= (len(processing.processed.images) - len(processing.processed.all_seeds))
-            seed = processing.processed.all_seeds[selected_gallery_index] if not subseed else processing.processed.all_subseeds[selected_gallery_index]
+            seed = processing.processed.all_seeds[selected_gallery_index]
         elif selected_gallery_index <= len(processing.processed.all_seeds):
-            seed = processing.processed.all_seeds[selected_gallery_index] if not subseed else processing.processed.all_subseeds[selected_gallery_index]
+            seed = processing.processed.all_seeds[selected_gallery_index]
         elif len(processing.processed.all_seeds) > 0:
-            seed = processing.processed.all_seeds[0] if not subseed else processing.processed.all_subseeds[0]
+            seed = processing.processed.all_seeds[0]
         else:
             seed = -1
-        log.debug(f'Reuse seed: index={selected_gallery_index} seed={seed} subseed={subseed}')
+        log.debug(f'Reuse seed: index={selected_gallery_index} seed={seed}')
         return seed
 
     reuse_button.click(fn=reuse_click, _js="selected_gallery_index", inputs=[seed_component], outputs=[seed_component], show_progress='hidden')
 
 
-def connect_reuse_seed(seed: gr.Number, reuse_seed_btn: gr.Button, generation_info: gr.Textbox, is_subseed, subseed_strength=None):
-    """ Connects a 'reuse (sub)seed' button's click event so that it copies last used
-        (sub)seed value from generation info the to the seed field. If copying subseed and subseed strength
-        was 0, i.e. no variation seed was used, it copies the normal seed value instead."""
+def connect_reuse_seed(seed: gr.Number, reuse_seed_btn: gr.Button, generation_info: gr.Textbox):
+    """Connects a reuse button to the seed from generation info."""
     def copy_seed(gen_info_string: str, index: int):
         restore_seed = -1
-        restore_strength = -1
         try:
             gen_info = json.loads(gen_info_string)
             log.debug(f'Reuse: info={gen_info}')
             index -= gen_info.get('index_of_first_image', 0)
             index = int(index)
-            if is_subseed:
-                all_subseeds = gen_info.get('all_subseeds', [-1])
-                restore_seed = all_subseeds[index if 0 <= index < len(all_subseeds) else 0]
-                restore_strength = gen_info.get('subseed_strength', 0)
-            else:
-                all_seeds = gen_info.get('all_seeds', [-1])
-                restore_seed = all_seeds[index if 0 <= index < len(all_seeds) else 0]
+            all_seeds = gen_info.get('all_seeds', [-1])
+            restore_seed = all_seeds[index if 0 <= index < len(all_seeds) else 0]
         except json.decoder.JSONDecodeError:
             if gen_info_string != '':
                 log.error(f"Error parsing JSON generation info: {gen_info_string}")
-        if is_subseed is not None:
-            return [restore_seed, gr_show(False), restore_strength]
-        else:
-            return [restore_seed, gr_show(False)]
+        return [restore_seed, gr_show(False)]
     dummy_component = gr.Number(visible=False, value=0)
-    if subseed_strength is None:
-        reuse_seed_btn.click(fn=copy_seed, _js="(x, y) => [x, selected_gallery_index()]", show_progress='hidden', inputs=[generation_info, dummy_component], outputs=[seed, dummy_component])
-    else:
-        reuse_seed_btn.click(fn=copy_seed, _js="(x, y) => [x, selected_gallery_index()]", show_progress='hidden', inputs=[generation_info, dummy_component], outputs=[seed, dummy_component, subseed_strength])
+    reuse_seed_btn.click(fn=copy_seed, _js="(x, y) => [x, selected_gallery_index()]", show_progress='hidden', inputs=[generation_info, dummy_component], outputs=[seed, dummy_component])
 
 
 def tokens_outer(*inner: str):

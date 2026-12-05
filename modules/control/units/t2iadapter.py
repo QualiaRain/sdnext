@@ -10,7 +10,6 @@ from modules.control.units import detect
 
 what = 'T2I-Adapter'
 debug = log.trace if os.environ.get('SD_CONTROL_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: CONTROL')
 predefined_sd15 = {
     'Segment': ('TencentARC/t2iadapter_seg_sd14v1', {}),
     'Zoe Depth': ('TencentARC/t2iadapter_zoedepth_sd15v1', {}),
@@ -40,6 +39,7 @@ predefined_sdxl = {
 }
 
 models = {}
+models_type = None # sd_model_type the cached list was built for
 all_models = {}
 all_models.update(predefined_sd15)
 all_models.update(predefined_sdxl)
@@ -49,10 +49,11 @@ load_lock = threading.Lock()
 
 def list_models(refresh=False):
     import modules.shared
-    global models # pylint: disable=global-statement
-    if not refresh and len(models) > 0:
+    global models, models_type # pylint: disable=global-statement
+    if not refresh and len(models) > 0 and models_type == modules.shared.sd_model_type:
         return models
     models = {}
+    models_type = modules.shared.sd_model_type
     if modules.shared.sd_model_type == 'none':
         models = ['None']
     elif modules.shared.sd_model_type == 'sdxl':
@@ -107,10 +108,6 @@ class Adapter():
                 from modules.shared import opts
                 if opts.offline_mode:
                     self.load_config["local_files_only"] = True
-                    os.environ['HF_HUB_OFFLINE'] = '1'
-                else:
-                    os.environ.pop('HF_HUB_OFFLINE', None)
-                    os.unsetenv('HF_HUB_OFFLINE')
                 if model_path is None:
                     log.error(f'Control {what} model load failed: id="{model_id}" error=unknown model id')
                     return ''

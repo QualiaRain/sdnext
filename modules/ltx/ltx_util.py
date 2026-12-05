@@ -59,11 +59,13 @@ def load_upsample(upsample_pipe, upsample_repo_id):
         t0 = time.time()
         from diffusers.pipelines.ltx.pipeline_ltx_latent_upsample import LTXLatentUpsamplePipeline
         log.info(f'Load video: cls={LTXLatentUpsamplePipeline.__name__} repo="{upsample_repo_id}"')
+        offline_args = {'local_files_only': True} if shared.opts.offline_mode else {}
         upsample_pipe = LTXLatentUpsamplePipeline.from_pretrained(
             upsample_repo_id,
             vae=shared.sd_model.vae,
             cache_dir=shared.opts.hfcache_dir,
             torch_dtype=devices.dtype,
+            **offline_args,
         )
         # only the upsampler, since the pipe borrows the model's vae and moving the whole pipe
         # would drag that along into the meta tensors the caller's offload exclude avoids
@@ -85,11 +87,13 @@ def load_upsample_2x(upsample_pipe, upsample_repo_id, variant: str = '2.x'):
         from diffusers.pipelines.ltx2.latent_upsampler import LTX2LatentUpsamplerModel
         from modules import sd_checkpoint
         log.info(f'Load video: cls={LTX2LatentUpsamplePipeline.__name__} repo="{upsample_repo_id}"')
+        offline_args = {'local_files_only': True} if shared.opts.offline_mode else {}
         latent_upsampler = LTX2LatentUpsamplerModel.from_pretrained(
             upsample_repo_id,
             subfolder='latent_upsampler',
             cache_dir=shared.opts.hfcache_dir,
             torch_dtype=devices.dtype,
+            **offline_args,
         ).to(devices.device)
         upsample_pipe = LTX2LatentUpsamplePipeline(
             vae=shared.sd_model.vae,
@@ -221,9 +225,9 @@ def get_conditions(width, height, condition_strength, condition_images, conditio
             conditions.append(make_condition(condition_cls, family, batch_images, condition_strength, is_video=True))
             log.debug(f'Video condition: family={family} files={len(batch_images)} size={batch_images[0].size} strength={condition_strength}')
     if condition_video is not None:
-        from modules.video_models.video_utils import get_video_frames
+        from modules.video_models.video_reader import read_frames
         try:
-            condition_frames = get_video_frames(condition_video, num_frames=condition_video_frames, skip_frames=condition_video_skip)
+            condition_frames = read_frames(condition_video, num_frames=condition_video_frames, skip_frames=condition_video_skip, as_pil=True)
             condition_frames = [f.convert('RGB').resize((width, height), resample=Image.Resampling.LANCZOS) for f in condition_frames]
             if len(condition_frames) > 0:
                 conditions.append(make_condition(condition_cls, family, condition_frames, condition_strength, is_video=True))
@@ -245,7 +249,7 @@ def get_conditions(width, height, condition_strength, condition_images, conditio
 def get_prompts(p):
     prompt = shared.prompt_styles.apply_styles_to_prompt(p.prompt, p.styles)
     negative = shared.prompt_styles.apply_negative_styles_to_prompt(p.negative_prompt, p.styles)
-    prompts, networks = extra_networks.parse_prompts([prompt])
+    prompts, networks = extra_networks.parse_prompts([prompt], p.network_data)
     prompt = prompts[0] if len(prompts) > 0 else prompt
     return prompt, negative, networks
 

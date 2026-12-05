@@ -14,7 +14,6 @@ from modules.memstats import memory_stats
 
 
 debug = log.trace if os.environ.get('SD_MASK_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: MASK')
 
 
 def get_crop_region(mask, pad=0):
@@ -117,16 +116,6 @@ def fill(image, mask):
     return image_mod.convert("RGB")
 
 
-"""
-[docs](https://huggingface.co/docs/transformers/v4.36.1/en/model_doc/sam#overview)
-TODO: additional masking algorithms
-- PerSAM
-- REMBG
-- https://huggingface.co/docs/transformers/tasks/semantic_segmentation
-- transformers.pipeline.MaskGenerationPipeline: https://huggingface.co/models?pipeline_tag=mask-generation
-- transformers.pipeline.ImageSegmentationPipeline: https://huggingface.co/models?pipeline_tag=image-segmentation
-"""
-
 MODELS = {
     'None': None,
     'Facebook SAM ViT Base': 'facebook/sam-vit-base',
@@ -194,8 +183,8 @@ def init_model(selected_model: str):
         busy = True
         t0 = time.time()
         log.debug(f'Mask segment loading: model="{selected_model}" path={model_path}')
-        model = SamModel.from_pretrained(model_path, cache_dir=cache_dir).to(device=devices.device)
-        processor = SamImageProcessor.from_pretrained(model_path, cache_dir=cache_dir)
+        model = SamModel.from_pretrained(model_path, cache_dir=cache_dir, local_files_only=shared.opts.offline_mode).to(device=devices.device)
+        processor = SamImageProcessor.from_pretrained(model_path, cache_dir=cache_dir, local_files_only=shared.opts.offline_mode)
         generator = MaskGenerationPipeline(
             model=model,
             image_processor=processor,
@@ -273,7 +262,7 @@ def run_rembg(input_image: Image.Image, input_mask: np.ndarray):
     if "U2NET_HOME" not in os.environ:
         os.environ["U2NET_HOME"] = os.path.join(paths.models_path, "Rembg")
     if opts.model == 'ben2':
-        from modules import ben2
+        from modules.rembg import ben2
         args = {
             'image': input_image,
             'refine': True,

@@ -47,6 +47,10 @@ def get_model_type(pipe):
         model_type = 'zetachroma'
     elif 'Chroma' in name:
         model_type = 'chroma'
+    elif "Flux3" in name:
+        model_type = 'f3'
+    elif "BluePixel" in name:
+        model_type = 'bluepixel'
     elif "Flux2" in name:
         model_type = 'f2'
     elif "UltraFlux" in name:
@@ -91,7 +95,9 @@ def get_model_type(pipe):
         model_type = 'pixartsigma'
     elif "PixArtAlpha" in name:
         model_type = 'pixartalpha'
-    elif 'FIBO' in name:
+    elif 'BriaFibo2' in name:
+        model_type = 'fibo2'
+    elif 'Fibo' in name or 'FIBO' in name:
         model_type = 'fibo'
     elif "Bria" in name:
         model_type = 'bria'
@@ -101,8 +107,14 @@ def get_model_type(pipe):
         model_type = 'meissonic'
     elif 'LensPipeline' in name:
         model_type = 'lens'
+    elif 'QwenImage21' in name:
+        model_type = 'qwen21'
     elif 'Qwen' in name:
         model_type = 'qwen'
+    elif 'MOSSImage' in name or 'MossImage' in name or name == 'MossRefPipeline':
+        model_type = 'mossimage'
+    elif 'MingImage' in name:
+        model_type = 'mingimage'
     elif 'ErnieImage' in name or 'ERNIE-Image' in name:
         model_type = 'ernieimage'
     elif 'NucleusMoEImage' in name or 'Nucleus-Image' in name:
@@ -111,7 +123,7 @@ def get_model_type(pipe):
         model_type = 'nextstep'
     elif 'XOmni' in name or 'X-Omni' in name:
         model_type = 'x-omni'
-    elif 'PRXPixel' in name or 'PRXPixelPipeline' in name:
+    elif 'PRXPixel' in name:
         model_type = 'prxpixel'
     elif 'Photoroom' in name:
         model_type = 'prx'
@@ -119,6 +131,8 @@ def get_model_type(pipe):
         model_type = 'longcat'
     elif 'GlmImage' in name:
         model_type = 'glmimage'
+    elif 'LLaDAImage' in name:
+        model_type = 'lladaimage'
     elif 'Step1XEdit' in name:
         model_type = 'step1x_edit'
     elif 'JoyImageEdit' in name:
@@ -127,7 +141,7 @@ def get_model_type(pipe):
         model_type = 'ovis'
     elif 'Wan' in name:
         model_type = 'wanai'
-    elif 'BooguImage' in name or 'Boogu' in name:
+    elif 'Boogu' in name:
         model_type = 'boogu'
     elif 'ChronoEdit' in name:
         model_type = 'chrono'
@@ -139,8 +153,10 @@ def get_model_type(pipe):
         model_type = 'sdxs'
     elif 'SeFi' in name:
         model_type = 'sefi'
-    elif 'Mage-Flow' in name:
+    elif 'MageFlow' in name:
         model_type = 'mageflow'
+    elif 'ObjectClear' in name:
+        model_type = 'sdxl'
     # video models
     elif "Kandinsky5" in name and '2V' in name:
         model_type = 'kandinsky5video'
@@ -156,6 +172,10 @@ def get_model_type(pipe):
         model_type = 'mochivideo'
     elif "Allegro" in name:
         model_type = 'allegrovideo'
+    elif 'PImageOSS' in name or 'PH3Image' in name:
+        model_type = 'ph3image'
+    elif 'MiniMaxH3Image' in name:
+        model_type = 'minimaxh3image'
     elif 'MiniMaxH3' in name:
         model_type = 'minimaxh3'
     # cloud models
@@ -186,16 +206,18 @@ class ModelData:
                 log.warning(f'Model locked: fn={fn}')
             return self.sd_model
         elif (self.sd_model is None) and (shared.opts.sd_model_checkpoint != 'None') and (not self.lock.locked()):
-            with self.lock:
-                try:
-                    from modules.sd_models import reload_model_weights
-                    self.sd_model = reload_model_weights(op='model') # note: reload_model_weights directly updates model_data.sd_model and returns it at the end
-                    self.sd_model_name = shared.opts.sd_model_checkpoint
-                    self.initial = False
-                except Exception as e:
-                    log.error("Failed to load stable diffusion model")
-                    errors.display(e, "loading stable diffusion model")
-                    self.sd_model = None
+            from modules.sd_models import load_lock
+            with load_lock, self.lock: # load_lock first: waits for a load or unload running in another thread instead of overlapping it
+                if self.sd_model is None: # that load may have loaded the model
+                    try:
+                        from modules.sd_models import reload_model_weights
+                        self.sd_model = reload_model_weights(op='model') # note: reload_model_weights directly updates model_data.sd_model and returns it at the end
+                        self.sd_model_name = shared.opts.sd_model_checkpoint
+                        self.initial = False
+                    except Exception as e:
+                        log.error("Failed to load stable diffusion model")
+                        errors.display(e, "loading stable diffusion model")
+                        self.sd_model = None
         return self.sd_model
 
     def set_sd_model(self, v):
@@ -204,21 +226,47 @@ class ModelData:
 
     def get_sd_refiner(self):
         if (self.sd_refiner is None) and (shared.opts.sd_model_refiner != 'None') and (not self.lock.locked()):
-            with self.lock:
-                try:
-                    from modules.sd_models import reload_model_weights
-                    self.sd_refiner = reload_model_weights(op='refiner')
-                    self.sd_refiner_name = shared.opts.sd_model_refiner
-                    self.initial = False
-                except Exception as e:
-                    log.error("Failed to load stable diffusion model")
-                    errors.display(e, "loading stable diffusion model")
-                    self.sd_refiner = None
+            from modules.sd_models import load_lock
+            with load_lock, self.lock: # load_lock first: waits for a load or unload running in another thread instead of overlapping it
+                if self.sd_refiner is None: # that load may have loaded the refiner
+                    try:
+                        from modules.sd_models import reload_model_weights
+                        self.sd_refiner = reload_model_weights(op='refiner')
+                        self.sd_refiner_name = shared.opts.sd_model_refiner
+                        self.initial = False
+                    except Exception as e:
+                        log.error("Failed to load stable diffusion model")
+                        errors.display(e, "loading stable diffusion model")
+                        self.sd_refiner = None
         return self.sd_refiner
 
     def set_sd_refiner(self, v):
         if not self.locked:
             self.sd_refiner = v
+
+    def get_model_capabilities(self):
+        from modules.sd_models import DiffusersTaskType, get_class_task, get_task_class, pipe_serves_task
+        if self.sd_model is None:
+            return { 't2i': False, 'i2i': False, 'inpaint': False, 'instruct': False, 'modular': False }
+        cap_map = { 'TEXT_2_IMAGE': 't2i', 'IMAGE_2_IMAGE': 'i2i', 'INPAINTING': 'inpaint', 'INSTRUCT': 'instruct', 'MODULAR': 'modular' }
+        capabilities = { 't2i': False, 'i2i': False, 'inpaint': False, 'edit': False, 'video': False }
+        for task in DiffusersTaskType:
+            try:
+                task_class = get_task_class(self.sd_model, task)
+                if get_class_task(task_class) == task or pipe_serves_task(self.sd_model, task):
+                    if task.name in cap_map:
+                        capabilities[cap_map[task.name]] = True
+                    else:
+                        capabilities[task.name.lower()] = True
+            except Exception:
+                continue
+            if hasattr(self.sd_model, 'max_condition_images'):
+                capabilities['edit'] = True
+                capabilities['i2i'] = False
+                capabilities['inpaint'] = False
+            if hasattr(self.sd_model, 'is_video') and self.sd_model.is_video:
+                capabilities['video'] = True
+        return capabilities
 
 
 model_data = ModelData()
@@ -247,12 +295,8 @@ class Shared(ModuleType):
         model_data.set_sd_model(value)
 
     @property
-    def sd_refiner(self):
-        return model_data.get_sd_refiner()
-
-    @sd_refiner.setter
-    def sd_refiner(self, value):
-        model_data.set_sd_refiner(value)
+    def sd_model_name(self):
+        return model_data.sd_model_name
 
     @property
     def sd_model_type(self):
@@ -266,8 +310,26 @@ class Shared(ModuleType):
         return model_type
 
     @property
-    def sd_model_name(self):
-        return model_data.sd_model_name
+    def sd_model_capabilities(self):
+        try:
+            if model_data.sd_model is None:
+                return []
+            capabilities = model_data.get_model_capabilities()
+        except Exception:
+            capabilities = []
+        return capabilities
+
+    @property
+    def sd_refiner(self):
+        return model_data.get_sd_refiner()
+
+    @sd_refiner.setter
+    def sd_refiner(self, value):
+        model_data.set_sd_refiner(value)
+
+    @property
+    def sd_refiner_name(self):
+        return model_data.sd_refiner_name
 
     @property
     def sd_refiner_type(self):
@@ -279,10 +341,6 @@ class Shared(ModuleType):
         except Exception:
             model_type = 'unknown'
         return model_type
-
-    @property
-    def sd_refiner_name(self):
-        return model_data.sd_refiner_name
 
     @property
     def console(self):

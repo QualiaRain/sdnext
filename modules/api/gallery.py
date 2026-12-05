@@ -1,21 +1,22 @@
 import io
 import os
-from pathlib import Path
 import time
+import asyncio
 import base64
 from secrets import compare_digest
 from urllib.parse import quote, unquote
+from anyio import CapacityLimiter, to_thread
 from fastapi.responses import JSONResponse
-from fastapi.exceptions import HTTPException
 from starlette.websockets import WebSocket, WebSocketState
 from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
 from PIL import Image
 from modules import shared, images, files_cache, modelstats
 from modules.logger import log
 from modules.paths import resolve_output_path
+from modules.video_models.video_codecs import is_video_file
 
 
-debug = log.debug if os.environ.get('SD_BROWSER_DEBUG', None) is not None else lambda *args, **kwargs: None
+debug = log.trace if os.environ.get('SD_BROWSER_DEBUG', None) is not None else lambda *args, **kwargs: None
 OPTS_FOLDERS = [
     "outdir_samples",
     "outdir_txt2img_samples",
@@ -72,6 +73,16 @@ class ConnectionManager:
     async def broadcast(self, data: str | dict | bytes):
         for ws in self.active:
             await self.send(ws, data)
+
+def listing_lines(folder: str, files):
+    """Yield one 'folder##F##file' line per file as split by ui/gallery.ts; folder quoting and path root are computed once per listing."""
+    prefix = quote(folder) + '##F##'
+    prefix = prefix[:1] + ":" + prefix[4:] if prefix[1:4] == "%3A" else prefix
+    root = os.path.join(os.path.abspath(folder), '')
+    n = len(root)
+    for f in files:
+        file = f[n:] if f.startswith(root) else os.path.relpath(f, folder) # files_cache paths are normalized and below abspath(folder), where the slice equals relpath
+        yield prefix + quote(file)
 
 ### api definitions
 
@@ -158,7 +169,7 @@ def register_api(api): # register api
                 username, password = payload.split(':', 1)
             except Exception:
                 return False
-            if username in api.credentials and compare_digest(password, api.credentials[username]):
+            if username in api.credentials and compare_digest(password.encode('utf-8'), api.credentials[username].encode('utf-8')):
                 return True
             if hasattr(api.app, 'tokens') and (api.app.tokens is not None) and (password in api.app.tokens):
                 return True
@@ -178,10 +189,13 @@ def register_api(api): # register api
         # Build list of resolved output paths with labels
         folders = []
         if base_samples:
-            folders.append(make_folder(base_samples, os.path.basename(base_samples.rstrip('/\\'))))
-        if base_grids and base_grids != base_samples:
-            folders.append(make_folder(base_grids, os.path.basename(base_grids.rstrip('/\\'))))
+            base_samples = base_samples.rstrip('/\\')
+            folders.append(make_folder(resolve_output_path(base_samples), "Folders"))
+        if base_grids:
+            base_grids = base_grids.rstrip('/\\')
+            folders.append(make_folder(resolve_output_path(base_grids), "Folders"))
         # Use the specific folder setting values as labels (e.g., "outputs/text" -> "outputs/text")
+        folders.append(make_folder(reference_dir, "Reference"))
         folders.append(make_folder(resolve_output_path(base_samples, shared.opts.outdir_txt2img_samples), shared.opts.outdir_txt2img_samples))
         folders.append(make_folder(resolve_output_path(base_samples, shared.opts.outdir_img2img_samples), shared.opts.outdir_img2img_samples))
         folders.append(make_folder(resolve_output_path(base_samples, shared.opts.outdir_control_samples), shared.opts.outdir_control_samples))
@@ -192,56 +206,66 @@ def register_api(api): # register api
         folders.append(make_folder(resolve_output_path(base_grids, shared.opts.outdir_txt2img_grids), shared.opts.outdir_txt2img_grids))
         folders.append(make_folder(resolve_output_path(base_grids, shared.opts.outdir_img2img_grids), shared.opts.outdir_img2img_grids))
         folders.append(make_folder(resolve_output_path(base_grids, shared.opts.outdir_control_grids), shared.opts.outdir_control_grids))
+
         # Custom browser folders and reference dir
+        custom_folder_paths = set()
         for f in shared.opts.browser_folders.split(','):
             f = f.strip()
             if f:
                 folders.append(make_folder(f))
+                custom_folder_paths.add(f)
         folders.append(make_folder(reference_dir, 'Reference'))
         # Filter empty and duplicates (by path)
-        seen_paths = set()
+        seen_paths = {}
         unique_folders = []
         for f in folders:
             path = f["path"].strip()
-            if path and path not in seen_paths and os.path.isdir(path):
-                seen_paths.add(path)
-                unique_folders.append(f)
-                if shared.demo is not None and path not in shared.demo.allowed_paths:
-                    debug(f'Browser folders allow: {path}')
-                    shared.demo.allowed_paths.append(path)
+            if not path or not os.path.isdir(path):
+                continue
+            if path in seen_paths:
+                if path in custom_folder_paths:
+                    unique_folders[seen_paths[path]] = f
+                continue
+            seen_paths[path] = len(unique_folders)
+            unique_folders.append(f)
+            if (shared.demo is not None) and (path not in shared.demo.allowed_paths):
+                debug(f'Browser folders allow: {path}')
+                shared.demo.allowed_paths.append(path)
+        if os.environ.get('SD_PATH_DEBUG', None):
+            log.trace(f'Path allowed: why=gallery allowed={shared.demo.allowed_paths}')
         debug(f'Browser folders: {unique_folders}')
         return unique_folders
 
-    # @app.get("/sdapi/v1/browser/thumb", response_model=dict)
-    async def get_thumb(file: str, exif: bool = False):
+    def make_thumb(file: str, exif: bool = False):
         try:
-            decoded = unquote(file).replace('%3A', ':')
-            allowed_dirs = shared.demo.allowed_paths
-            if not any(Path(folder).absolute() in Path(file).absolute().parents for folder in allowed_dirs):
-                raise HTTPException(status_code=403, detail=f"file {file}: must be in one of allowed directories")
-            if decoded.lower().endswith('.mp4'):
-                return JSONResponse(content=get_video_thumbnail(decoded))
+            from modules.api import helpers
+            fn = helpers.validate_path(file, shared.demo.allowed_paths)
+            if is_video_file(fn):
+                return JSONResponse(content=get_video_thumbnail(fn))
             else:
-                return JSONResponse(content=get_image_thumbnail(decoded, exif))
+                return JSONResponse(content=get_image_thumbnail(fn, exif))
         except Exception as e:
-            log.error(f'Gallery: {file} {e}')
+            log.error(f'Gallery: file="{file}" {e}')
             content = { 'error': str(e) }
             return JSONResponse(content=content)
+
+    thumb_limiter: CapacityLimiter | None = None
+
+    # @app.get("/sdapi/v1/browser/thumb", response_model=dict)
+    async def get_thumb(file: str, exif: bool = False):
+        nonlocal thumb_limiter
+        if thumb_limiter is None: # created inside the event loop: older anyio cannot create one outside it
+            thumb_limiter = CapacityLimiter(min(4, max(1, (os.cpu_count() or 1) // 2))) # decode off the event loop on at most half the cores: bounds memory with large images and leaves cpu for generation
+        return await to_thread.run_sync(make_thumb, file, exif, limiter=thumb_limiter)
 
     # @app.get("/sdapi/v1/browser/files", response_model=list)
     async def ht_files(folder: str):
         try:
             t0 = time.time()
-            allowed_dirs = shared.demo.allowed_paths
-            if not any(Path(folder).absolute() in Path(folder).absolute().parents for folder in allowed_dirs):
-                raise HTTPException(status_code=403, detail=f"folder {folder}: must be in one of allowed directories")
+            from modules.api import helpers
+            folder = helpers.validate_path(folder, allowed_folder=True)
             files = files_cache.directory_files(folder, recursive=True)
-            lines = []
-            for f in files:
-                file = os.path.relpath(f, folder)
-                msg = quote(folder) + '##F##' + quote(file)
-                msg = msg[:1] + ":" + msg[4:] if msg[1:4] == "%3A" else msg
-                lines.append(msg)
+            lines = list(listing_lines(folder, files))
             t1 = time.time()
             log.debug(f'Gallery: type=ht folder="{folder}" files={len(lines)} time={t1-t0:.3f}')
             return lines
@@ -265,18 +289,18 @@ def register_api(api): # register api
             folder = unquote(folder).replace('%3A', ':')
             t0 = time.time()
             numFiles = 0
-            files = files_cache.list_files(folder, recursive=True)
-            # files = list(files_cache.directory_files(folder, recursive=True))
+            files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile
             # files.sort(key=os.path.getmtime)
-            for f in files:
+            for msg in listing_lines(folder, files):
                 numFiles += 1
-                file = os.path.relpath(f, folder)
-                msg = quote(folder) + '##F##' + quote(file)
-                msg = msg[:1] + ":" + msg[4:] if msg[1:4] == "%3A" else msg
                 await manager.send(ws, msg)
+                if numFiles % 100 == 0:
+                    await asyncio.sleep(0) # let other requests run during long listings
             await manager.send(ws, '#END#')
             t1 = time.time()
             log.debug(f'Gallery: type=ws folder="{folder}" files={numFiles} time={t1-t0:.3f}')
         except Exception as e:
             debug(f'WS error: {e}')
         manager.disconnect(ws)
+
+    get_folders() # initialize all folders

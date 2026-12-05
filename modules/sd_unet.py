@@ -1,5 +1,5 @@
 import os
-from modules import shared, devices, files_cache, sd_models, model_quant
+from modules import shared, devices, files_cache, sd_models, model_quant, hashes
 from modules.logger import log
 
 
@@ -33,6 +33,7 @@ def load_unet_sdxl_nunchaku(repo_id):
         nunchaku_repo,
         torch_dtype=devices.dtype,
         cache_dir=shared.opts.hfcache_dir,
+        local_files_only=shared.opts.offline_mode,
     )
     unet.quantization_method = 'SVDQuant'
     return unet
@@ -101,6 +102,11 @@ def load_unet(model, repo_id: str | None = None):
             from modules import errors
             errors.display(e, 'UNet load:')
         return
+    if shared.opts.sd_unet in unet_dict: # a transformer load that rejects the override resets the selection to Default
+        try:
+            hashes.sha256(unet_dict[shared.opts.sd_unet], f'unet/{shared.opts.sd_unet}')
+        except Exception as e:
+            log.warning(f'Load module: type=UNet hash failed: name="{shared.opts.sd_unet}" {e}')
     devices.torch_gc()
 
 

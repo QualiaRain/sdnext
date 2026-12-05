@@ -34,13 +34,18 @@ def prompt_compatible(pipe = None):
     return True
 
 
-def prepare_model(pipe = None):
+def select_model(pipe = None): # the pipeline that holds the text encoders, without side effects
     pipe = pipe or shared.sd_model
     if not hasattr(pipe, "text_encoder") and hasattr(shared.sd_model, "pipe"):
         pipe = pipe.pipe
     if not hasattr(pipe, "text_encoder"):
         return None
-    elif hasattr(pipe, "maybe_free_model_hooks"):
+    return pipe
+
+
+def prepare_model(pipe = None):
+    pipe = select_model(pipe)
+    if pipe is not None and hasattr(pipe, "maybe_free_model_hooks"):
         pipe.maybe_free_model_hooks()
         devices.torch_gc()
     return pipe
@@ -81,15 +86,21 @@ class PromptEmbedder:
         self.positive_schedule = None
         self.negative_schedule = None
         self.scheduled_prompt = False
+        self.embeddings_used = None # names listed in the infotext, kept with the cached embeds
         if hasattr(p, 'dummy'):
             return
         earlyout = self.checkcache(p)
         if earlyout:
+            self.pipe = select_model(shared.sd_model) # __call__ needs it to pad a batch whose prompts encode to different lengths
+            if self.embeddings_used is not None and getattr(self.pipe, 'embedding_db', None) is not None:
+                self.pipe.embedding_db.embeddings_used = list(self.embeddings_used) # a cache hit encodes nothing, so restore the names of the cached encode
             return
         self.pipe = prepare_model(shared.sd_model)
         if self.pipe is None:
             log.error("Prompt encode: cannot find text encoder in model")
             return
+        if getattr(self.pipe, 'embedding_db', None) is not None:
+            self.pipe.embedding_db.embeddings_used.clear() # collected from every prompt encoded below, positive and negative
         seen_prompts = {}
         # per prompt in batch
         for batchidx, (prompt, negative_prompt) in enumerate(zip(self.prompts, self.negative_prompts, strict=False)):
@@ -109,6 +120,8 @@ class PromptEmbedder:
             else:
                 self.encode(self.pipe, prompt, negative_prompt, batchidx)
             seen_prompts[cache_key] = batchidx
+        if getattr(self.pipe, 'embedding_db', None) is not None:
+            self.embeddings_used = list(self.pipe.embedding_db.embeddings_used)
         self.checkcache(p)
         debug(f"Prompt encode: time={(time.time() - t0):.3f}")
 
@@ -130,11 +143,9 @@ class PromptEmbedder:
         # unpack EN data in case of TE LoRA
         en_data = p.network_data
         en_data = [idx.items for item in en_data.values() for idx in item]
-        apply_te = getattr(p, 'lora_apply_te', None)
-        if apply_te is None:
-            apply_te = shared.opts.lora_apply_te
         effective_batch = 1 if self.allsame else self.batchsize
-        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, self.steps, en_data, apply_te])
+        steps = self.steps if any(isinstance(x, str) and '[' in x for x in [*self.prompts, *self.negative_prompts]) else None # only '[' can schedule, so other prompts encode the same at any step count, such as the hires pass
+        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, steps, en_data, self.prompt_mean_norm, self.diffusers_zeros_prompt_pad, self.te_pooled_embeds])
         item = cache.get(key)
         if not item:
             if not any(flatten(emb) for emb in [self.prompt_embeds,
@@ -151,6 +162,7 @@ class PromptEmbedder:
                               'negative_pooleds': self.negative_pooleds,
                               'prompt_attention_masks': self.prompt_attention_masks,
                               'negative_prompt_attention_masks': self.negative_prompt_attention_masks,
+                              'embeddings_used': self.embeddings_used,
                               }
                 debug(f"Prompt cache: add={key}")
                 while len(cache) > int(shared.opts.sd_textencoder_cache_size):
@@ -362,8 +374,6 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
     def __init__(self, pipe, tokenizer):
         self.pipe = pipe
         self.tokenizer = tokenizer
-        if hasattr(self.pipe, 'embedding_db'):
-            self.pipe.embedding_db.embeddings_used.clear()
 
     # code from
     # https://github.com/huggingface/diffusers/blob/705c592ea98ba4e288d837b9cba2767623c78603/src/diffusers/loaders.py
@@ -377,18 +387,19 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
     def _maybe_convert_prompt(self, prompt: str, tokenizer: PreTrainedTokenizer):
         tokens = tokenizer.tokenize(prompt)
         unique_tokens = set(tokens)
+        added_tokens = tokenizer.added_tokens_encoder if unique_tokens else {} # read once: the property rebuilds the whole map on every access
         for token in unique_tokens:
-            if token in tokenizer.added_tokens_encoder:
-                if hasattr(self.pipe, 'embedding_db'):
+            if token in added_tokens:
+                if getattr(self.pipe, 'embedding_db', None) is not None:
                     self.pipe.embedding_db.embeddings_used.append(token)
                 replacement = token
                 i = 1
-                while f"{token}_{i}" in tokenizer.added_tokens_encoder:
+                while f"{token}_{i}" in added_tokens:
                     replacement += f" {token}_{i}"
                     i += 1
                 prompt = prompt.replace(token, replacement)
-        if hasattr(self.pipe, 'embedding_db'):
-            self.pipe.embedding_db.embeddings_used = list(set(self.pipe.embedding_db.embeddings_used))
+        if getattr(self.pipe, 'embedding_db', None) is not None:
+            self.pipe.embedding_db.embeddings_used = list(dict.fromkeys(self.pipe.embedding_db.embeddings_used)) # dedupe in first-use order: set order changes between processes
             if len(self.pipe.embedding_db.embeddings_used) > 0:
                 log.debug(f'Networks: type=embedding used={self.pipe.embedding_db.embeddings_used}')
         debug(f'Prompt: convert="{prompt}"')
@@ -450,15 +461,16 @@ def get_tokens(pipe, msg, prompt):
                     ids[i] = tokenizer.bos_token_id
                 elif ids[i] == 15203:
                     ids[i] = tokenizer.eos_token_id
-        tokens = []
-        for i in ids:
-            try:
-                key = list(token_dict.keys())[list(token_dict.values()).index(i)]
-                tokens.append(key)
-            except Exception:
-                tokens.append(f'UNK_{i}')
         token_count = len(ids) - int(has_bos_token) - int(has_eos_token)
-        debug(f'Prompt tokenizer: type={msg} tokens={token_count} tokens={tokens} ids={ids}')
+        if debug_enabled: # token names are only used by the trace and each lookup scans the whole vocabulary
+            tokens = []
+            for i in ids:
+                try:
+                    key = list(token_dict.keys())[list(token_dict.values()).index(i)]
+                    tokens.append(key)
+                except Exception:
+                    tokens.append(f'UNK_{i}')
+            debug(f'Prompt tokenizer: type={msg} tokens={token_count} tokens={tokens} ids={ids}')
     return token_count
 
 

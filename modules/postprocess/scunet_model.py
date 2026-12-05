@@ -3,7 +3,6 @@ import numpy as np
 import torch
 from rich.progress import Progress, TextColumn, BarColumn, TaskProgressColumn, TimeRemainingColumn, TimeElapsedColumn
 from modules import devices
-from modules.postprocess.scunet_model_arch import SCUNet as net
 from modules.shared import opts, log, console
 from modules.upscaler import Upscaler, compile_upscaler
 
@@ -24,6 +23,7 @@ class UpscalerSCUNet(Upscaler):
             log.debug(f"Upscaler cached: type={self.name} model={info.local_data_path}")
             model=self.models[info.local_data_path]
         else:
+            from modules.postprocess.scunet_model_arch import SCUNet as net # deferred: arch module imports timm
             model = net(in_nc=3, config=[4, 4, 4, 4, 4, 4, 4], dim=64)
             model.load_state_dict(torch.load(info.local_data_path), strict=True)
             model.eval()
@@ -94,8 +94,9 @@ class UpscalerSCUNet(Upscaler):
         output = np_output.transpose((1, 2, 0))  # CHW to HWC
         output = output[:, :, ::-1]  # BGR to RGB
         img = Image.fromarray((output * 255).astype(np.uint8))
-        if opts.upscaler_unload and selected_file in self.models:
-            del self.models[selected_file]
+        info = self.find_model(selected_file) if opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
+        if info is not None and info.local_data_path in self.models:
+            del self.models[info.local_data_path]
             log.debug(f"Upscaler unloaded: type={self.name} model={selected_file}")
             devices.torch_gc(force=True)
         return img

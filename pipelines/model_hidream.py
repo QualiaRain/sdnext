@@ -12,6 +12,8 @@ def init_llama(diffusers_load_config=None):
     llama_repo = shared.opts.model_h1_llama_repo if shared.opts.model_h1_llama_repo != 'Default' else 'meta-llama/Meta-Llama-3.1-8B-Instruct'
     log.debug(f'Load model: type=HiDream te4="{llama_repo}" quant="{model_quant.get_quant_type(quant_args)}" args={load_args}')
     sd_models.hf_auth_check(llama_repo)
+    if shared.opts.offline_mode:
+        load_args['local_files_only'] = True
 
     text_encoder_4 = transformers.LlamaForCausalLM.from_pretrained(
         llama_repo,
@@ -51,6 +53,8 @@ def load_hidream_o1(checkpoint_info, diffusers_load_config=None):
     o1_load_config['trust_remote_code'] = True
 
     path_args = {}
+    if shared.opts.offline_mode:
+        path_args['local_files_only'] = True
     if 'vladmandic' in repo_id.lower():
         path_args['subfolder'] = 'transformer'
     transformer = HiDreamO1Qwen3VLTransformer.from_pretrained(
@@ -100,7 +104,8 @@ def load_hidream(checkpoint_info, diffusers_load_config=None):
     load_args, _quant_args = model_quant.get_dit_args(diffusers_load_config, allow_quant=False)
     log.debug(f'Load model: type=HiDream repo="{repo_id}" config={diffusers_load_config} offload={shared.opts.diffusers_offload_mode} dtype={devices.dtype} args={load_args}')
 
-    transformer = generic.load_transformer(repo_id, cls_name=diffusers.HiDreamImageTransformer2DModel, load_config=diffusers_load_config, subfolder="transformer")
+    from pipelines.native_transformer import make_default_spec
+    transformer = generic.load_transformer(repo_id, cls_name=diffusers.HiDreamImageTransformer2DModel, load_config=diffusers_load_config, subfolder="transformer", native_spec=make_default_spec(diffusers.HiDreamImageTransformer2DModel))
     text_encoder_3 = generic.load_text_encoder(repo_id, cls_name=transformers.T5EncoderModel, load_config=diffusers_load_config, subfolder="text_encoder_3")
 
     if shared.opts.teacache_enabled:

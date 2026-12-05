@@ -29,19 +29,21 @@ def html_head():
         else:
             head += f'<script type="text/javascript" src="{webpath(script_js)}"></script>\n'
     added = []
-    for script in scripts_manager.list_scripts('javascript', ".js"):
+    scripts = []
+    scripts += scripts_manager.list_scripts('javascript', ".js")
+    scripts += scripts_manager.list_scripts('javascript', ".mjs")
+    scripts += scripts_manager.list_scripts('dist', ".mjs")
+    for script in scripts:
         if script.filename in main or script.filename in skip:
             continue
-        if '.esm' in script.filename or '.mjs' in script.filename:
+        if ('.esm' in script.filename) or ('.mjs' in script.filename):
             head += f'<script type="module" src="{webpath(script.path)}"></script>\n'
         else:
             head += f'<script type="text/javascript" defer src="{webpath(script.path)}"></script>\n'
         added.append(script.path)
-    for script in scripts_manager.list_scripts('javascript', ".mjs"):
-        head += f'<script type="module" src="{webpath(script.path)}"></script>\n'
-        added.append(script.path)
     added = [a.replace(script_path, '').replace('\\', '/') for a in added]
-    # log.debug(f'Adding JS scripts: {added}')
+    added = [a.replace('extensions-builtin/', '') for a in added]
+    log.debug(f'UI scripts: {added}')
     return head
 
 
@@ -65,7 +67,7 @@ def html_login():
 
 def html_css(css: list[str]):
     def stylesheet(fn):
-        return f'<link rel="stylesheet" property="stylesheet" href="{webpath(fn)}">'
+        return f'<link rel="stylesheet" property="stylesheet" href="{webpath(fn)}">\n'
 
     head = ''
     for cssfile in css:
@@ -77,26 +79,47 @@ def html_css(css: list[str]):
         if not os.path.isfile(cssfile):
             continue
         head += stylesheet(cssfile)
+    for cssfile in scripts_manager.list_files_with_name("dist/style.css"):
+        if not os.path.isfile(cssfile):
+            continue
+        head += stylesheet(cssfile)
 
     usercss = os.path.join(data_path, "user.css") if os.path.exists(os.path.join(data_path, "user.css")) else None
-    if shared.opts.theme_type == 'Standard':
-        # themecss = os.path.join(script_path, 'javascript', f"{shared.opts.gradio_theme}.css")
-        themecss = os.path.join(script_path, 'ui', 'css', f"{shared.opts.gradio_theme}.css")
-        if os.path.exists(themecss):
-            head += stylesheet(themecss)
-            log.debug(f'UI theme: css="{themecss}" base="{css}" user="{usercss}"')
+
+    if shared.cmd_opts.theme is not None:
+        if shared.cmd_opts.theme.lower().startswith('standard'):
+            shared.opts.theme_type = 'Standard'
+        elif shared.cmd_opts.theme.lower().startswith('modern'):
+            shared.opts.theme_type = 'Modern'
         else:
-            log.error(f'UI theme: css="{themecss}" path="{os.getcwd()}" not found')
+            shared.opts.theme_type = 'None'
+
+    if shared.opts.theme_type == 'Standard':
+        if shared.opts.gradio_theme == 'Default':
+            shared.opts.gradio_theme = 'black-teal'
+        themecss = os.path.join(script_path, 'ui', 'css', f"{shared.opts.gradio_theme}.css")
+        if not os.path.exists(themecss):
+            log.error(f'UI theme: type={shared.opts.theme_type} css="{themecss}" path="{os.getcwd()}" not found')
+            shared.opts.gradio_theme = 'black-teal'
+        themecss = os.path.join(script_path, 'ui', 'css', f"{shared.opts.gradio_theme}.css")
+        head += stylesheet(themecss)
+        log.info(f'UI theme: type={shared.opts.theme_type} css="{themecss}" base="{css}" user="{usercss}"')
+
     elif shared.opts.theme_type == 'Modern':
+        if shared.opts.gradio_theme == 'black-teal':
+            shared.opts.gradio_theme = 'Default'
         theme_folder = next((e.path for e in extensions.extensions if e.name == 'sdnext-modernui'), None)
         themecss = os.path.join(theme_folder or '', 'themes', f'{shared.opts.gradio_theme}.css')
-        if os.path.exists(themecss):
-            head += stylesheet(themecss)
-            log.debug(f'UI theme: css="{themecss}" base="{css}" user="{usercss}"')
-        else:
-            log.error(f'UI theme: css="{themecss}" not found')
+        if not os.path.exists(themecss):
+            log.error(f'UI theme: type={shared.opts.theme_type} css="{themecss}" not found')
+            shared.opts.gradio_theme = 'Default'
+        themecss = os.path.join(theme_folder or '', 'themes', f'{shared.opts.gradio_theme}.css')
+        head += stylesheet(themecss)
+        log.info(f'UI theme: type={shared.opts.theme_type} css="{themecss}" base="{css}" user="{usercss}"')
+
     if usercss is not None:
         head += stylesheet(usercss)
+
     return head
 
 
@@ -108,26 +131,41 @@ def reload_javascript():
     js = html_head()
 
     css_files: list[str] = []
-    if (css_base := theme.reload_gradio_theme()) is not None:
+    if (css_base := theme.reload_gradio_theme(shared.opts, shared.cmd_opts)) is not None:
         css_files.append(css_base)
     css_files.append("timesheet.css")
 
     css = html_css(css_files)
     body = html_body()
 
-    def template_response(*args, **kwargs):
-        res = shared.GradioTemplateResponseOriginal(*args, **kwargs)
-        res.body = res.body.replace(b'<head>', f'<head>{title}'.encode())
-        res.body = res.body.replace(b'</head>', f'{manifest}</head>'.encode())
-        res.body = res.body.replace(b'</head>', f'{login}</head>'.encode())
-        res.body = res.body.replace(b'</head>', f'{js}</head>'.encode())
-        res.body = res.body.replace(b'</body>', f'{css}{body}</body>'.encode())
-        lines = res.body.decode("utf8").split('\n')
+    def edit_page(page: bytes) -> bytes:
+        page = page.replace(b'<head>', f'<head>{title}'.encode())
+        page = page.replace(b'</head>', f'{manifest}</head>'.encode())
+        page = page.replace(b'</head>', f'{login}</head>'.encode())
+        page = page.replace(b'</head>', f'{js}</head>'.encode())
+        page = page.replace(b'</body>', f'{css}{body}</body>'.encode())
+        lines = page.decode("utf8").split('\n')
         for line in lines:
             if 'meta name="twitter:' in line:
-                res.body = res.body.replace(line.encode("utf8"), b'')
+                page = page.replace(line.encode("utf8"), b'')
             if 'iframeResizer.contentWindow' in line:
-                res.body = res.body.replace(line.encode("utf8"), b'src="file=ui/js/iframeResizer.js"')
+                page = page.replace(line.encode("utf8"), b'src="file=ui/js/iframeResizer.js"')
+        return page
+
+    def edit_page_around_config(page: bytes) -> bytes | None:
+        # the inline gradio_config script is nearly the whole page: when it holds nothing the edits can match, edit the page with a unique stand-in for it and splice it back
+        start = page.find(b'window.gradio_config')
+        end = page.find(b'</script>', start) if start >= 0 else -1
+        if end < 0 or any(page.find(text, start, end) >= 0 for text in (b'<', b'\n', b'meta name="twitter:', b'iframeResizer.contentWindow')):
+            return None
+        stand_in = f'window.gradio_config_{os.urandom(8).hex()}'.encode()
+        parts = edit_page(page[:start] + stand_in + page[end:]).split(stand_in)
+        return b''.join((parts[0], memoryview(page)[start:end], parts[1])) if len(parts) == 2 else None
+
+    def template_response(*args, **kwargs):
+        res = shared.GradioTemplateResponseOriginal(*args, **kwargs)
+        page = edit_page_around_config(res.body)
+        res.body = page if page is not None else edit_page(res.body)
         res.init_headers()
         return res
 

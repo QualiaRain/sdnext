@@ -12,7 +12,6 @@ from modules.control.units import detect
 
 what = 'ControlNet-XS'
 debug = log.trace if os.environ.get('SD_CONTROL_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: CONTROL')
 predefined_sd15 = {
 }
 predefined_sdxl = {
@@ -20,6 +19,7 @@ predefined_sdxl = {
     'Depth': 'UmerHA/ConrolNetXS-SDXL-depth',
 }
 models = {}
+models_type = None # sd_model_type the cached list was built for
 all_models = {}
 all_models.update(predefined_sd15)
 all_models.update(predefined_sdxl)
@@ -40,11 +40,12 @@ def find_models():
 
 
 def list_models(refresh=False):
-    global models # pylint: disable=global-statement
+    global models, models_type # pylint: disable=global-statement
     import modules.shared
-    if not refresh and len(models) > 0:
+    if not refresh and len(models) > 0 and models_type == modules.shared.sd_model_type:
         return models
     models = {}
+    models_type = modules.shared.sd_model_type
     if modules.shared.sd_model_type == 'none':
         models = ['None']
     elif modules.shared.sd_model_type == 'sdxl':
@@ -101,10 +102,6 @@ class ControlNetXS():
                 self.load_config['time_embedding_mix'] = time_embedding_mix
                 if opts.offline_mode:
                     self.load_config["local_files_only"] = True
-                    os.environ['HF_HUB_OFFLINE'] = '1'
-                else:
-                    os.environ.pop('HF_HUB_OFFLINE', None)
-                    os.unsetenv('HF_HUB_OFFLINE')
                 log.debug(f'Control {what} model loading: id="{model_id}" path="{model_path}" {self.load_config}')
                 if model_path.endswith('.safetensors'):
                     self.model = ControlNetXSModel.from_single_file(model_path, **self.load_config)

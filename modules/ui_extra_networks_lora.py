@@ -1,7 +1,9 @@
 import os
+import re
 import json
 import concurrent.futures
 from modules import shared, ui_extra_networks, modelstats
+from modules.concurrency import get_executor
 from modules.logger import log
 from modules.lora import lora_load
 
@@ -55,9 +57,20 @@ class ExtraNetworksPageLora(ui_extra_networks.ExtraNetworksPage):
                     tags[tag] = 0
         except Exception:
             pass
+
+        # cleanup tags: remove model names, bad words, and special characters
+        model_words = ['ltx', 'minimax', 'h3', 'sdxl', 'klein', 'wan', 'flux', 'qwen', 'vace', 'lcm', 'slider']
+        bad_words = ['concept', 'style', 'styles', 'base model', 'video', 'audio', 'turbo', 'distill', 'assets', 'action', 'enhancer', 'detail', 'tool', 'dir', 'all']
+        bad_parts = ['lora', 'comfyui', 't2i', 'i2i', 't2v', 'i2v', 'steps']
         bad_chars = [';', ':', '<', ">", "*", '?', '\'', '\"', '(', ')', '[', ']', '{', '}', '\\', '/']
         clean_tags = {}
         for k, v in tags.items():
+            if k in bad_words:
+                continue
+            if any(k.startswith(s) for s in model_words):
+                continue
+            if any(s in k for s in bad_parts):
+                continue
             tag = ''.join(i for i in k if i not in bad_chars).strip()
             clean_tags[tag] = v
 
@@ -66,28 +79,43 @@ class ExtraNetworksPageLora(ui_extra_networks.ExtraNetworksPage):
         return clean_tags
 
     _VERSION_DISPLAY = {
-        'f1': 'Flux', 'sd1': 'SD 1.5', 'sd2': 'SD 2', 'xl': 'SDXL',
-        'sd3': 'SD3', 'sc': 'Cascade', 'hv': 'HunyuanVideo',
-        'chroma': 'Chroma', 'zimage': 'zImage', 'qwen': 'Qwen',
+        'f1': 'Flux 1', 'flux.1 d': 'Flux 1',
+        'f2': 'Flux 2',
+        'bluepixel': 'BluePixel',
+        'f3': 'Flux 3',
+        'sd1': 'SD 1.5',
+        'sd2': 'SD 2',
+        'sd3': 'SD 3',
+        'xl': 'SDXL',
+        'sc': 'Cascade',
+        'hv': 'Hunyuan Video',
+        'chroma': 'Chroma',
+        'qwen': 'Qwen',
         'krea2': 'Krea 2',
+        'wan': 'Wan',
+        'minimax': 'MiniMax H3',
+        'pixart-sigma': 'Pixart Sigma',
+        'wan video 2.2 a14b': 'Wan Video A14B', 'wan video 14b': 'Wan Video A14B',
+        'zimage': 'Z-Image', 'zimagebase': 'Z-Image', 'zimageturbo': 'Z-Image',
+        'other': ''
     }
 
     def cleanup_version(self, dct, lora):
         ver = dct.get("baseModel", lora.sd_version)
-        ver = self._VERSION_DISPLAY.get(ver, ver)
-        for suffix in (' 0.9', ' 1.0'):  # strip uninformative minor versions
-            ver = ver.replace(suffix, '')
+        for suffix in ('0.9', '1.0', '768', 'lightning', 'hyper', 'turbo', 'i2v', 't2v-', 't2v', '720p'):  # strip uninformative minor versions
+            ver = re.sub(suffix, '', ver, flags=re.IGNORECASE).strip()
+        ver = self._VERSION_DISPLAY.get(ver.lower(), ver)
         return ver
 
     def create_item(self, name):
-        l = lora_load.available_networks.get(name)
+        l = lora_load.available_networks.get(name) or lora_load.available_network_aliases.get(name) # that table mangles dots in the stem to underscores; the aliases carry the natural basename and the subfolder path
         if l is None:
             log.warning(f'Networks: type=lora registered={len(list(lora_load.available_networks))} file="{name}" not registered')
             return None
         try:
             # path, _ext = os.path.splitext(l.filename)
             name = os.path.splitext(os.path.relpath(l.filename, shared.cmd_opts.lora_dir))[0]
-            size, mtime = modelstats.stat(l.filename)
+            size, mtime = modelstats.stat_cached(l.filename)
             info = self.find_info(l.filename)
             ver_dct = self.find_version(l, info)
             item = {
@@ -115,7 +143,7 @@ class ExtraNetworksPageLora(ui_extra_networks.ExtraNetworksPage):
 
     def list_items(self):
         items = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=shared.max_workers) as executor:
+        with get_executor(max_workers=shared.max_workers) as executor:
             future_items = {executor.submit(self.create_item, net): net for net in lora_load.available_networks}
             for future in concurrent.futures.as_completed(future_items):
                 item = future.result()

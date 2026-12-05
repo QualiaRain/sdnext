@@ -2,6 +2,7 @@ import os
 import copy
 import time
 from dataclasses import dataclass
+from PIL import Image
 from modules import shared, errors, sd_models, processing, devices, images, ui_common, scripts_manager, modular_load
 from modules.logger import log
 from modules.video_models import models_def, video_utils, video_load, video_vae, video_overrides, video_save
@@ -81,6 +82,12 @@ def reference_caps(workflow: str | None):
     return minimax_references.get_reference_caps(workflow)
 
 
+def get_video_save_fps(p: processing.StableDiffusionProcessingVideo, mp4_fps: float, interpolation: int = 1) -> float:
+    output_fps = p.video_output_fps if p.video_output_fps is not None else mp4_fps
+    framegen_factor = p.video_framegen_factor if p.video_framegen_factor is not None else 1
+    return output_fps * framegen_factor * interpolation
+
+
 def validate_references(selected: models_def.Model, references: list | None, init_image) -> list | None:
     """Return the ordered references a reference workflow conditions on, None for every other model.
     Reference conditioning is exclusive to ref2va: its partition holds no keyframe transformer, and
@@ -106,6 +113,7 @@ def run(selected: models_def.Model, *,
         sampler_name: str = 'Default',
         sampler_shift: float = -1.0,
         dynamic_shift: bool = False,
+        audio_shift: float = -1.0,
         seed: int = -1,
         guidance_scale: float = -1.0,
         guidance_true: float = -1.0,
@@ -162,6 +170,7 @@ def run(selected: models_def.Model, *,
         seed=int(seed),
         sampler_name=sampler_name,
         sampler_shift=float(sampler_shift),
+        audio_shift=float(audio_shift),
         steps=int(steps),
         width=16 * int(width // 16),
         height=16 * int(height // 16),
@@ -173,6 +182,7 @@ def run(selected: models_def.Model, *,
         vae_type=vae_type,
         vae_tile_frames=int(vae_tile_frames),
         video_audio=bool(audio),
+        video_output_fps=float(mp4_fps),
         override_settings=override_settings,
     )
     if p.vae_type == 'Remote' and not selected.vae_remote:
@@ -307,8 +317,9 @@ def run(selected: models_def.Model, *,
     if err:
         raise VideoError(err, 500)
     if processed is None or (len(processed.images) == 0 and processed.bytes is None):
-        # process_images swallows the interrupt assertion, so an empty result is the only place
-        # a cancel and a genuine failure are still distinguishable
+        # process_images swallows pass errors and the interrupt assertion; state.error tells them apart
+        if shared.state.error:
+            raise VideoError(shared.state.error, 500)
         if shared.state.interrupted or shared.state.skipped:
             raise VideoError('interrupted', 499)
         raise VideoError('processing failed', 500)
@@ -320,7 +331,9 @@ def run(selected: models_def.Model, *,
         return VideoResult(images=stills, video_path=None, thumb_path=None, num_frames=len(stills), fps=0.0, has_audio=False, still=True, processed=processed, width=still_w, height=still_h)
 
     if hasattr(processed, 'images') and processed.images is not None:
-        pixels = video_save.images_to_tensor(processed.images)
+        pixels = processed.images
+        if mp4_interpolate > 0 or not (isinstance(pixels, list) and len(pixels) > 0 and isinstance(pixels[0], Image.Image)): # save_video converts a list of images itself, only when it needs to
+            pixels = video_save.images_to_tensor(pixels)
     else:
         pixels = None
     if hasattr(processed, 'audio') and processed.audio is not None:
@@ -338,7 +351,7 @@ def run(selected: models_def.Model, *,
         x = x * 2.0 - 1.0
         pixels = x.permute(1, 0, 2, 3).unsqueeze(0)
     from modules.processing_video import interpolation_factor
-    save_fps = mp4_fps * interpolation_factor(p)
+    save_fps = get_video_save_fps(p, mp4_fps, interpolation_factor(p))
     num_frames, video_file, thumb_file = video_save.save_video(
         p=p,
         pixels=pixels,

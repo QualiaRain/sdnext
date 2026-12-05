@@ -16,9 +16,66 @@ max_units = shared.opts.control_max_units
 units: list[unit.Unit] = [] # main state variable
 controls: list[gr.components.Component] = [] # list of gr controls
 debug = log.trace if os.environ.get('SD_CONTROL_DEBUG', None) is not None else lambda *args, **kwargs: None
-debug('Trace: CONTROL')
 use_generator = os.environ.get('SD_USE_GENERATOR', None) is not None
 use_async = os.environ.get('SD_USE_ASYNC', None) is not None
+
+
+def _chat_import_default(component):
+    value = component.value
+    if getattr(component, 'multiselect', False) and value is None:
+        return []
+    try:
+        return component.preprocess(component.postprocess(value))
+    except Exception as exc:
+        log.debug(f'Chat: Control default normalization failed for {component.label}: {exc}')
+        return value
+
+
+def init_chat_send(control_import_fields, input_script_args):
+    from modules.chat import api as chat_api
+    if not chat_api.is_enabled():
+        return
+    chat_session_id = gr.Textbox(value='', elem_id='control-chat-session-id', elem_classes='chat-control-capture')
+    chat_import_result = gr.JSON(value={}, elem_id='control-chat-import-result', elem_classes='chat-control-capture')
+    chat_import_button = gr.Button(value='Import Control settings', elem_id='control-chat-import', elem_classes='chat-control-capture')
+
+    def capture_chat_control_settings(*values):
+        session_id = values[-1]
+        field_count = len(control_import_fields)
+        captured_values = dict(zip([name for name, _component in control_import_fields], values[:field_count]))
+        script_values = values[field_count:-1]
+        defaults = { name: _chat_import_default(component) for name, component in control_import_fields }
+        try:
+            from modules.chat import api as chat_api, commands as chat_commands
+            captured_extras = chat_commands.capture_control_extras(script_values)
+            result = chat_api.import_control_settings(
+                session_id,
+                captured_values,
+                defaults,
+                extras=captured_extras,
+            )
+            result['capture_id'] = time.time_ns()
+            return result
+        except Exception as exc:
+            detail = getattr(exc, 'detail', str(exc) or 'Control settings could not be imported')
+            log.error(f'Chat: Control settings import failed: {exc}')
+            return {'error': str(detail), 'capture_id': time.time_ns()}
+
+    chat_import_button.click(
+        fn=capture_chat_control_settings,
+        inputs=[component for _name, component in control_import_fields] + input_script_args + [chat_session_id],
+        outputs=[chat_import_result],
+        queue=False,
+        show_progress='hidden',
+    )
+    chat_import_result.change(
+        fn=None,
+        _js="(result) => { window.dispatchEvent(new CustomEvent('sdnext-chat-control-imported', { detail: result })); }",
+        inputs=[chat_import_result],
+        outputs=[],
+        queue=False,
+        show_progress='hidden',
+    )
 
 
 def return_stats(t: float | None = None):
@@ -94,12 +151,17 @@ def get_units(*values):
                 break
 
 
-def generate_click_generator(job_id: str, state: str, active_tab: str, *args): # pylint: disable=inconsistent-return-statements
+def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler: str, *args): # pylint: disable=inconsistent-return-statements
+    from modules.control.run import generate
+    if scheduler == 'scheduled':
+        for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
+            yield return_controls(results)
+        return
+
     while helpers.busy:
         debug(f'Control: tab="{active_tab}" job={job_id} busy')
         time.sleep(0.1)
-    from modules.control.run import generate
-    debug(f'Control: tab="{active_tab}" job={job_id} args={args}')
+    debug(f'Control: tab="{active_tab}" job={job_id} scheduled="{scheduler}" args={args}')
     progress.add_task_to_queue(job_id)
     with call_queue.get_lock():
         yield [None, None, None, None, 'Control: starting', '']
@@ -109,7 +171,7 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, *args): #
         t = time.perf_counter()
         results = {}
         try:
-            for results in generate(state, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
+            for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
                 progress.record_results(job_id, results)
                 yield return_controls(results, t)
         except GeneratorExit:
@@ -124,12 +186,18 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, *args): #
             shared.state.end(jobid)
 
 
-def generate_click(job_id: str, state: str, active_tab: str, *args):
+def generate_click(job_id: str, state: str, active_tab: str, scheduler: str, *args):
+    from modules.control.run import generate
+    if scheduler == 'scheduled': # just add to quueue without locking
+        results = None
+        for result in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
+            results = result
+        return return_controls(results)
+
     while helpers.busy:
         debug(f'Control: tab="{active_tab}" job={job_id} busy')
         time.sleep(0.1)
-    from modules.control.run import generate
-    debug(f'Control: tab="{active_tab}" job={job_id} args={args}')
+    debug(f'Control: tab="{active_tab}" job={job_id} scheduled="{scheduler}" args={args}')
     progress.add_task_to_queue(job_id)
     with call_queue.get_lock():
         results = None
@@ -138,7 +206,7 @@ def generate_click(job_id: str, state: str, active_tab: str, *args):
         progress.start_task(job_id)
         try:
             t = time.perf_counter()
-            for results in generate(state, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
+            for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
                 progress.record_results(job_id, results)
         except GeneratorExit:
             log.error("Control: generator exit")
@@ -152,15 +220,19 @@ def generate_click(job_id: str, state: str, active_tab: str, *args):
         return return_controls(results, t)
 
 
-async def generate_click_async(job_id: str, state: str, active_tab: str, *args):
-    return await asyncio.to_thread(generate_click, job_id, state, active_tab, *args)
+async def generate_click_async(job_id: str, state: str, active_tab: str, scheduler: str, *args):
+    return await asyncio.to_thread(generate_click, job_id, state, active_tab, scheduler, *args)
 
 
 def create_ui(_blocks: gr.Blocks=None):
     helpers.initialize()
 
     with gr.Blocks(analytics_enabled = False) as control_ui:
-        prompt, styles, negative, btn_generate, btn_reprocess, btn_paste, btn_extra, prompt_counter, btn_prompt_counter, negative_counter, btn_negative_counter  = ui_sections.create_toprow(is_img2img=False, id_part='control')
+        prompt, styles, negative, btn_generate, btn_reprocess, btn_paste, btn_extra, prompt_counter, btn_prompt_counter, negative_counter, btn_negative_counter, btn_scheduler = ui_sections.create_toprow(
+            is_img2img=False,
+            id_part='control',
+            schedule_visible=True,
+        )
         prompt_img = gr.File(label="", elem_id="control_prompt_image", file_count="single", type="binary", visible=False)
         prompt_img.change(fn=images.image_data, inputs=[prompt_img], outputs=[prompt, prompt_img])
 
@@ -195,13 +267,12 @@ def create_ui(_blocks: gr.Blocks=None):
 
                 batch_count, batch_size = ui_sections.create_batch_inputs('control', accordion=True)
 
-                seed, reuse_seed, subseed, reuse_subseed, subseed_strength, seed_resize_from_h, seed_resize_from_w = ui_sections.create_seed_inputs('control')
-                ui_common.reuse_seed(seed, reuse_seed, subseed=False)
-                ui_common.reuse_seed(subseed, reuse_subseed, subseed=True)
+                seed, reuse_seed = ui_sections.create_seed_inputs('control')
+                ui_common.reuse_seed(seed, reuse_seed)
 
                 mask_controls = masking.create_segment_ui()
 
-                guidance_name, guidance_scale, guidance_rescale, guidance_start, guidance_stop, cfg_scale, cfg_image, cfg_rescale, cfg_true, cfg_adaptive, cfg_end = ui_guidance.create_guidance_inputs('control')
+                cfg_name, cfg_scale, cfg_image, cfg_rescale, cfg_start, cfg_stop, cfg_true, cfg_adaptive = ui_guidance.create_guidance_inputs('control')
                 vae_type, tiling, hidiffusion, clip_skip = ui_sections.create_advanced_inputs('control')
                 grading_brightness, grading_contrast, grading_saturation, grading_hue, grading_gamma, grading_sharpness, grading_color_temp, grading_shadows, grading_midtones, grading_highlights, grading_clahe_clip, grading_clahe_grid, grading_shadows_tint, grading_highlights_tint, grading_split_tone_balance, grading_vignette, grading_grain, grading_lut_file, grading_lut_strength = ui_sections.create_color_inputs('control')
                 hdr_mode, hdr_brightness, hdr_color, hdr_sharpen, hdr_clamp, hdr_boundary, hdr_threshold, hdr_maximize, hdr_max_center, hdr_max_boundary, hdr_color_picker, hdr_tint_ratio, hdr_apply_hires = ui_sections.create_latent_inputs('control')
@@ -304,20 +375,40 @@ def create_ui(_blocks: gr.Blocks=None):
             prompt.submit(**select_dict)
             negative.submit(**select_dict)
             btn_generate.click(**select_dict)
+            btn_scheduler.click(**select_dict)
+
             for ctrl in [input_image, input_video, input_batch, input_folder, init_image, tab_image, tab_video, tab_batch, tab_folder]:
                 if hasattr(ctrl, 'change'):
                     ctrl.change(**select_dict)
                 if hasattr(ctrl, 'clear'):
                     ctrl.clear(**select_dict)
 
+            chat_fields = [
+                ('prompt', prompt), ('negative_prompt', negative), ('styles', styles),
+                ('steps', steps), ('sampler_name', sampler_index), ('seed', seed),
+                ('cfg_name', cfg_name), ('cfg_scale', cfg_scale), ('cfg_image', cfg_image),
+                ('cfg_rescale', cfg_rescale), ('cfg_start', cfg_start), ('cfg_stop', cfg_stop),
+                ('cfg_true', cfg_true), ('cfg_adaptive', cfg_adaptive),
+                ('clip_skip', clip_skip), ('vae_type', vae_type), ('tiling', tiling), ('hidiffusion', hidiffusion),
+                ('denoising_strength', denoising_strength),
+                ('resize_mode_before', resize_mode_before), ('resize_name_before', resize_name_before),
+                ('resize_context_before', resize_context_before), ('width_before', width_before),
+                ('height_before', height_before), ('scale_by_before', scale_by_before),
+                ('resize_mode_after', resize_mode_after), ('resize_name_after', resize_name_after),
+                ('resize_context_after', resize_context_after), ('width_after', width_after),
+                ('height_after', height_after), ('scale_by_after', scale_by_after),
+                ('batch_count', batch_count), ('batch_size', batch_size),
+            ]
+            init_chat_send(chat_fields, input_script_args)
+
             tabs_state = gr.Textbox(value='none', visible=False)
             input_fields = [
                 input_type,
                 prompt, negative, styles,
                 steps, sampler_index,
-                seed, subseed, subseed_strength, seed_resize_from_h, seed_resize_from_w,
-                guidance_name, guidance_scale, guidance_rescale, guidance_start, guidance_stop,
-                cfg_scale, clip_skip, cfg_image, cfg_rescale, cfg_true, cfg_adaptive, cfg_end, vae_type, tiling, hidiffusion,
+                seed,
+                cfg_name, cfg_scale, cfg_image, cfg_rescale, cfg_start, cfg_stop, cfg_true, cfg_adaptive,
+                clip_skip, vae_type, tiling, hidiffusion,
                 detailer_enabled, detailer_prompt, detailer_negative, detailer_steps, detailer_strength, detailer_resolution, detailer_classes,
                 hdr_mode, hdr_brightness, hdr_color, hdr_sharpen, hdr_clamp, hdr_boundary, hdr_threshold, hdr_maximize, hdr_max_center, hdr_max_boundary, hdr_color_picker, hdr_tint_ratio, hdr_apply_hires,
                 grading_brightness, grading_contrast, grading_saturation, grading_hue, grading_gamma, grading_sharpness, grading_color_temp,
@@ -333,6 +424,7 @@ def create_ui(_blocks: gr.Blocks=None):
                 video_skip_frames, video_type, video_duration, video_loop, video_pad, video_interpolate,
                 override_script_name, override_script_args, override_settings,
             ]
+
             output_fields = [
                 output_image,
                 output_video,
@@ -351,13 +443,22 @@ def create_ui(_blocks: gr.Blocks=None):
             control_dict = dict(
                 fn=generate_fn,
                 _js="submit_control",
-                inputs=[tabs_state, state, tabs_state] + input_fields + input_script_args,
+                inputs=[tabs_state, state, tabs_state, tabs_state] + input_fields + input_script_args,
                 outputs=output_fields,
                 show_progress='hidden',
             )
             prompt.submit(**control_dict)
             negative.submit(**control_dict)
             btn_generate.click(**control_dict)
+
+            scheduler_dict = dict(
+                fn=generate_fn,
+                _js="submit_scheduler",
+                inputs=[tabs_state, state, tabs_state, tabs_state] + input_fields + input_script_args,
+                outputs=output_fields,
+                show_progress='hidden',
+            )
+            btn_scheduler.click(**scheduler_dict)
 
             btn_reprocess[1].click(fn=processing_vae.reprocess, inputs=[output_gallery], outputs=[output_gallery]) # full-decode
             btn_reprocess[2].click(**control_dict) # hires-refine
@@ -401,8 +502,6 @@ def create_ui(_blocks: gr.Blocks=None):
                 (batch_size, "Batch-2"),
                 # seed
                 (seed, "Seed"),
-                (subseed, "Variation seed"),
-                (subseed_strength, "Variation strength"),
                 # mask
                 (mask_controls[1], "Mask only"),
                 (mask_controls[2], "Mask invert"),
@@ -411,18 +510,17 @@ def create_ui(_blocks: gr.Blocks=None):
                 (mask_controls[5], "Mask dilate"),
                 (mask_controls[6], "Mask auto"),
                 # guidance
-                (guidance_name, "Guidance"),
-                (guidance_scale, "Guidance scale"),
-                (guidance_rescale, "Guidance rescale"),
-                (guidance_start, "Guidance start"),
-                (guidance_stop, "Guidance stop"),
-                # advanced
+                (cfg_name, "CFG name"),
                 (cfg_scale, "CFG scale"),
-                (cfg_end, "CFG end"),
-                (clip_skip, "CLiP-skip"),
+                (cfg_start, "CFG start"),
+                (cfg_stop, "CFG stop"),
+                (cfg_stop, "CFG end"),
+                (cfg_image, "CFG image"),
                 (cfg_image, "Image CFG scale"),
                 (cfg_image, "Hires CFG scale"),
                 (cfg_rescale, "CFG rescale"),
+                # other
+                (clip_skip, "CLiP-skip"),
                 (vae_type, "VAE type"),
                 (tiling, "Tiling"),
                 (hidiffusion, "HiDiffusion"),
@@ -456,8 +554,6 @@ def create_ui(_blocks: gr.Blocks=None):
                 (cfg_true, "CFG true"),
                 (cfg_adaptive, "CFG adaptive"),
                 # hidden
-                (seed_resize_from_w, "Seed resize from-1"),
-                (seed_resize_from_h, "Seed resize from-2"),
                 *scripts_manager.scripts_control.infotext_fields
             ]
             generation_parameters_copypaste.add_paste_fields("control", input_image, paste_fields, override_settings)

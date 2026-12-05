@@ -1,8 +1,10 @@
+import gc
 import io
 import os
 import sys
 import time
 import glob
+import atexit
 import signal
 import asyncio
 import logging
@@ -17,6 +19,7 @@ import modules.loader
 import modules.hashes
 import modules.paths
 import modules.devices
+import modules.attention
 import modules.migrate
 from modules import shared
 from modules import call_queue
@@ -24,6 +27,7 @@ import modules.gr_tempdir
 import modules.modeldata
 import modules.extensions
 import modules.modelloader
+import modules.sd_offload_state
 import modules.sd_checkpoint
 import modules.sd_samplers
 import modules.scripts_manager
@@ -48,9 +52,15 @@ import modules.ui_extra_networks
 import modules.textual_inversion
 import modules.script_callbacks
 import modules.api.middleware
+import modules.scheduler
+import modules.onnx_impl
 
 
 if not modules.loader.initialized:
+    collected = gc.collect()
+    gc.freeze() # keep startup imports out of every later full collection; must stay before initialize() and any model load: frozen objects that later become cyclic garbage are never collected
+    atexit.register(gc.unfreeze) # release them at shutdown as before, otherwise nanobind (triton) prints leak warnings
+    log.debug(f'GC: freeze collected={collected} frozen={gc.get_freeze_count()}')
     timer.startup.record("libraries")
 modules.loader.initialized = True
 
@@ -75,11 +85,8 @@ fastapi_args = {
 
 def initialize():
     log.debug('Initializing: modules')
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-    from installer import register_sdnq
-    register_sdnq(skip=True, devices=modules.devices, shared=shared) # monkey-patch sdnq to use sdnext devices and shared modules
-
+    from concurrent.futures import as_completed
+    from modules.concurrency import get_executor
     from modules.models_hf import hf_init
     hf_init()
 
@@ -108,7 +115,7 @@ def initialize():
         modules.modelloader.load_upscalers()
 
     scans = [_scan_vae, _scan_unet, _scan_te, _scan_models, _scan_lora, _scan_upscalers]
-    with ThreadPoolExecutor(max_workers=len(scans), thread_name_prefix='sdnext-scan') as pool:
+    with get_executor(max_workers=len(scans), thread_name_prefix='sdnext-scan') as pool:
         futures = {pool.submit(fn): fn.__name__ for fn in scans}
         for future in as_completed(futures):
             name = futures[future]
@@ -126,6 +133,9 @@ def initialize():
 
     modules.detailer.initialize()
     timer.startup.record("detailer")
+
+    modules.onnx_impl.initialize_onnx()
+    timer.startup.record("onnx")
 
     modules.extensions.list_extensions()
     timer.startup.record("extensions")
@@ -205,6 +215,8 @@ def load_model():
     shared.opts.onchange("temp_dir", modules.gr_tempdir.on_tmpdir_changed)
     for opt in modules.sd_offload_state.offload_reapply_options:
         shared.opts.onchange(opt, call_queue.wrap_queued_call(modules.sd_models.reapply_offload), call=False)
+    for opt in modules.attention.reapply_options():
+        shared.opts.onchange(opt, call_queue.wrap_queued_call(modules.attention.reapply), call=False)
     timer.startup.record("onchange")
 
 
@@ -217,15 +229,10 @@ def create_api(app):
 
 def verbose_task_factory(loop, coro, context=None):
     """Custom task factory that intercepts and logs every created task."""
-    # Retrieve the origin frame (where asyncio.create_task was called)
-    frame = coro.cr_frame if hasattr(coro, 'cr_frame') and coro.cr_frame else None
-    origin = f"{frame.f_code.co_filename}:{frame.f_lineno}" if frame else "unknown origin"
-
-    # Get the coroutine function name
     coro_name = getattr(coro, '__qualname__', str(coro))
-
-    print(f"[TASK CREATED] {coro_name} | Origin: {origin}")
-
+    # frame = coro.cr_frame if hasattr(coro, 'cr_frame') and coro.cr_frame else None
+    # origin = f"{frame.f_code.co_filename}:{frame.f_lineno}" if frame else "unknown origin"
+    # print(f"[TASK CREATED] {coro_name} | Origin: {origin}")
     # Fallback to the default Task creation (handles Python 3.11+ context kwargs)
     if context is not None:
         return asyncio.Task(coro, loop=loop, name=coro_name, context=context)
@@ -250,7 +257,7 @@ def async_policy():
             if shared.cmd_opts.profile:
                 loop.slow_callback_duration = 0.001
             loop.set_debug(shared.cmd_opts.profile)
-            log.debug(f'AsyncIO: loop={loop}')
+            log.debug(f'AsyncIO: loop={loop.__class__.__name__}')
             loop.set_task_factory(verbose_task_factory)
             loop.set_exception_handler(self.handle_exception)
             return loop
@@ -307,9 +314,8 @@ def start_common():
             shared.opts.transformers_version = transformers_commit # update installed transformers version
     except Exception:
         pass
-    if shared.opts.clean_temp_dir_at_start:
-        modules.gr_tempdir.cleanup_tmpdr()
-        timer.startup.record("cleanup")
+    modules.gr_tempdir.cleanup_tmpdr()
+    timer.startup.record("cleanup")
 
 
 def mount_subpath(app):
@@ -323,6 +329,15 @@ def mount_subpath(app):
     shared.cmd_opts.subpath = shared.opts.subpath # update cmd_opts to match opts
     gradio.mount_gradio_app(app, shared.demo, path=shared.opts.subpath)
     log.info(f'Mounted: subpath="{shared.opts.subpath}"')
+
+
+def resolve_paths(allowed_paths):
+    folders = [modules.paths.resolve_output_path(f) for f in allowed_paths]
+    folders = [f for f in folders if os.path.isdir(f)]
+    folders = sorted(set(folders)) # remove duplicates
+    if os.environ.get('SD_PATH_DEBUG', None) is not None:
+        log.debug(f'Paths: {folders}')
+    return folders
 
 
 def start_server(
@@ -359,8 +374,32 @@ def start_server(
         path_to_local_server = f"http://{url_host_name}:{server_port}/"
     return server_name, server_port, path_to_local_server, app, server
 
+def get_paths():
+    allowed_paths = [os.path.dirname(__file__)]
+    if shared.cmd_opts.data_dir is not None and os.path.isdir(shared.cmd_opts.data_dir):
+        allowed_paths.append(shared.cmd_opts.data_dir)
+    if shared.cmd_opts.models_dir is not None and os.path.isdir(shared.cmd_opts.models_dir):
+        allowed_paths.append(shared.cmd_opts.models_dir)
+    if shared.cmd_opts.allowed_paths is not None:
+        allowed_paths += [p for p in shared.cmd_opts.allowed_paths if os.path.isdir(p)]
+    if os.environ.get('SD_PATH_DEBUG', None) is not None:
+        log.trace(f'Path allowed: why=args allowed={shared.demo.allowed_paths}')
+    if shared.opts.allowed_paths:
+        folders = [f.strip() for f in shared.opts.allowed_paths.split(',') if f.strip()]
+        allowed_paths = [f for f in folders if os.path.isdir(f)]
+    if os.environ.get('SD_PATH_DEBUG', None) is not None:
+        log.trace(f'Path allowed: why=opts allowed={shared.demo.allowed_paths}')
+    try:
+        from modules.ui_extra_networks import allowed_dirs
+        allowed_paths += allowed_dirs
+    except Exception:
+        pass
+    allowed_paths = list(set(allowed_paths))
+    return allowed_paths
+
 
 def start_ui():
+    log.debug(f'Server scan: threads={shared.max_workers}')
     log.debug('UI start sequence')
     log.debug(f'UI image support: kanvas={version.get("kanvas", "unknown")}')
     modules.script_callbacks.before_ui_callback()
@@ -386,26 +425,20 @@ def start_ui():
     if len(gradio_auth_creds) > 0:
         log.info(f'Authentication enabled: users={len(list(gradio_auth_creds))}')
     auth_pairs = []
-    for cred in gradio_auth_creds:
+    for i, cred in enumerate(gradio_auth_creds):
         if ':' not in cred:
-            log.warning(f'Ignoring malformed auth entry: "{cred}"')
+            log.warning(f'Ignoring malformed auth entry: index={i} no separator')
             continue
         user, password = cred.split(':', 1)
         if len(user) == 0 or len(password) == 0:
-            log.warning(f'Ignoring malformed auth entry: "{cred}"')
+            log.warning(f'Ignoring malformed auth entry: index={i} user="{user}"')
             continue
         auth_pairs.append((user, password))
 
     global local_url # pylint: disable=global-statement
     stdout = io.StringIO()
-    allowed_paths = [os.path.dirname(__file__)]
-    if shared.cmd_opts.data_dir is not None and os.path.isdir(shared.cmd_opts.data_dir):
-        allowed_paths.append(shared.cmd_opts.data_dir)
-    if shared.cmd_opts.models_dir is not None and os.path.isdir(shared.cmd_opts.models_dir):
-        allowed_paths.append(shared.cmd_opts.models_dir)
-    if shared.cmd_opts.allowed_paths is not None:
-        allowed_paths += [p for p in shared.cmd_opts.allowed_paths if os.path.isdir(p)]
-    log.info(f'Server: name={server_name} port={shared.cmd_opts.port} paths={allowed_paths} ssl={shared.cmd_opts.tls_keyfile}:{shared.cmd_opts.tls_certfile} auth={len(auth_pairs)}')
+
+    log.info(f'Server: name={server_name} port={shared.cmd_opts.port} ssl={shared.cmd_opts.tls_keyfile}:{shared.cmd_opts.tls_certfile} auth={len(auth_pairs)}')
     with contextlib.redirect_stdout(stdout):
         import gradio.networking
         gradio.networking.start_server = start_server
@@ -423,14 +456,15 @@ def start_ui():
             show_api=False,
             quiet=True,
             favicon_path='ui/assets/favicon.svg',
-            allowed_paths=allowed_paths,
+            allowed_paths=get_paths(),
             app_kwargs=fastapi_args,
             _frontend=True and shared.cmd_opts.share,
         )
 
     uc = shared.demo.server.config
     get_name = lambda c: getattr(c, '__name__', c) # pylint: disable=unnecessary-lambda-assignment
-    log.debug(f'Server config: loop={shared.demo.server.loop} http={get_name(uc.http_protocol_class)} ws={get_name(uc.ws_protocol_class)} interface={uc.interface} workers={uc.workers} backlog={uc.backlog} timeout_keep_alive={uc.timeout_keep_alive} timeout_notify={uc.timeout_notify} ws_max_size={uc.ws_max_size} ws_max_queue={uc.ws_max_queue} ws_ping_interval={uc.ws_ping_interval} ws_ping_timeout={uc.ws_ping_timeout}')
+    log.debug(f'Server config: loop={shared.demo.server.loop} http={get_name(uc.http_protocol_class)} ws={get_name(uc.ws_protocol_class)} interface={uc.interface} workers={uc.workers} backlog={uc.backlog} timeout_keep_alive={uc.timeout_keep_alive}')
+    # log.debug(f'Server config: loop={shared.demo.server.loop} http={get_name(uc.http_protocol_class)} ws={get_name(uc.ws_protocol_class)} interface={uc.interface} workers={uc.workers} backlog={uc.backlog} timeout_keep_alive={uc.timeout_keep_alive} timeout_notify={uc.timeout_notify} ws_max_size={uc.ws_max_size} ws_max_queue={uc.ws_max_queue} ws_ping_interval={uc.ws_ping_interval} ws_ping_timeout={uc.ws_ping_timeout}')
 
     if shared.cmd_opts.data_dir is not None:
         modules.gr_tempdir.register_tmp_file(shared.demo, os.path.join(shared.cmd_opts.data_dir, 'x'))
@@ -449,7 +483,7 @@ def start_ui():
             log.info(f'Public URL: {proto}://{public_ip}:{shared.cmd_opts.port}')
     if shared.cmd_opts.docs:
         log.info(f'API docs: {local_url[:-1]}/docs') # pylint: disable=unsubscriptable-object
-        log.info(f'API redocs: {local_url[:-1]}/redocs') # pylint: disable=unsubscriptable-object
+        # log.info(f'API redocs: {local_url[:-1]}/redocs') # pylint: disable=unsubscriptable-object
     if share_url is not None:
         log.info(f'Share URL: {share_url}')
     if getattr(shared.cmd_opts, 'enso', False):
@@ -487,17 +521,21 @@ def webui(restart=False, _exit=False, profiler=None):
 
     start_common()
     app = start_ui()
+    if shared.cmd_opts.test:
+        from pipelines.generic_test import test_server_wiring
+        test_server_wiring(app)
     modules.script_callbacks.after_ui_callback()
 
     load_model()
+    modules.scheduler.start_worker(shared.cmd_opts.test)
     mount_subpath(app)
-    shared.opts.save()
+    shared.demo.allowed_paths = resolve_paths(shared.demo.allowed_paths)
+    shared.opts.save_atomic()
 
     if shared.cmd_opts.profile:
         for k, v in modules.script_callbacks.callback_map.items():
             log.debug(f'Registered callbacks: {k}={len(v)} {[c.script for c in v]}')
     debug = log.trace if os.environ.get('SD_SCRIPT_DEBUG', None) is not None else lambda *args, **kwargs: None
-    debug('Trace: SCRIPTS')
     for m in modules.scripts_manager.scripts_data:
         debug(f'  {m}')
     debug('Loaded postprocessing scripts:')
@@ -506,14 +544,14 @@ def webui(restart=False, _exit=False, profiler=None):
     modules.script_callbacks.print_timers()
 
     if shared.cmd_opts.profile:
-        log.info(f"Launch time: {timer.launch.summary(min_time=0)}")
-        log.info(f"Installer time: {timer.init.summary(min_time=0)}")
-        log.info(f"Startup time: {timer.startup.summary(min_time=0)}")
+        log.info(f"Server launch: {timer.launch.summary(min_time=0)}")
+        log.info(f"Server installer: {timer.init.summary(min_time=0)}")
+        log.info(f"Server startup: {timer.startup.summary(min_time=0)}")
         modules.errors._profiler = profiler # pylint: disable=protected-access
     else:
-        timer.startup.add('launch', timer.launch.get_total())
-        timer.startup.add('installer', timer.init.get_total())
-        log.info(f"Startup time: {timer.startup.summary()}")
+        timer.startup.add('launch', timer.launch.get_total(), include_total=False)
+        timer.startup.add('installer', timer.init.get_total(), include_total=False)
+        log.info(f"Server startup: {timer.startup.summary()}")
     timer.startup.reset()
 
     if _exit:
@@ -535,6 +573,7 @@ def webui(restart=False, _exit=False, profiler=None):
         for module in [module for name, module in sys.modules.items() if name.startswith("modules.ui")]:
             importlib.reload(module)
 
+    log.info('Server: ready')
     return shared.demo.server
 
 

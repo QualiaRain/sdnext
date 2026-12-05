@@ -1,9 +1,13 @@
 import io
 import os
 import time
+import re
 from PIL import Image
 from modules.logger import log
 
+def is_gemini3_plus(model_name: str) -> bool:
+    m = re.search(r'gemini-(\d+)', model_name)
+    return (m is not None and int(m.group(1)) >= 3) or 'nano-banana-2' in model_name
 
 image_size_buckets = {
     '1K': 1024*1024,
@@ -27,7 +31,7 @@ aspect_ratios_buckets = {
 
 def google_requirements():
     from installer import install # , reload
-    install('google-genai==1.52.0')
+    install('google-genai==2.22.0')
 
 
 def get_size_buckets(width: int, height: int) -> tuple[str, str]:
@@ -42,6 +46,8 @@ class GoogleNanoBananaPipeline():
     def __init__(self, model_name: str):
         self.skip_processing = True
         self.model = model_name
+        self.max_condition_images = 14 if is_gemini3_plus(model_name) else 10 # gemini 3 mixes up to 14 reference images, older models have no documented limit
+        self.condition_image_rule = {'rule': None} # sent as JPEG at the given size
         self.client = None
         self.config = None
         google_requirements()
@@ -55,7 +61,7 @@ class GoogleNanoBananaPipeline():
         )
 
     def img2img(self, prompt, images):
-        from google import genai # pylint: disable=no-name-in-module
+        from google import genai # pylint: disable=no-name-in-module # type: ignore
         image_bytes_list = []
         for image in images:
             image_bytes = io.BytesIO()
@@ -111,7 +117,7 @@ class GoogleNanoBananaPipeline():
         return args
 
     def __call__(self, prompt: list[str], width: int, height: int, images: list[Image.Image] | None = None):
-        from google import genai # pylint: disable=no-name-in-module
+        from google import genai # pylint: disable=no-name-in-module # type: ignore
         if self.client is None:
             args = self.get_args()
             if args is None:
@@ -119,7 +125,7 @@ class GoogleNanoBananaPipeline():
             self.client = genai.Client(**args)
 
         image_size, aspect_ratio = get_size_buckets(width, height)
-        if 'gemini-3' in self.model:
+        if is_gemini3_plus(self.model):
             image_config=genai.types.ImageConfig(aspect_ratio=aspect_ratio, image_size=image_size)
         else:
             image_config=genai.types.ImageConfig(aspect_ratio=aspect_ratio)
@@ -168,6 +174,7 @@ def load_nanobanana(checkpoint_info, diffusers_load_config=None): # pylint: disa
     from modules import sd_models
     repo_id = sd_models.path_to_repo(checkpoint_info)
     if repo_id is None or repo_id.lower() == 'none':
+        log.debug(f'Load model: type=GoogleGemini model="{repo_id}"')
         return None
     pipe = GoogleNanoBananaPipeline(model_name = repo_id)
     return pipe

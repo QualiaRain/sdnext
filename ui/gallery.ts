@@ -49,6 +49,7 @@ const el = {
 const cleanupTimers = {};
 const maintenanceTimers = {};
 const fetchQueue = [];
+const fetchQueueSignals = new WeakSet<AbortSignal>(); // signals that already have an abort listener for fetchQueue
 const icons = {
   Time: String.fromCodePoint(9201),
   Folder: String.fromCodePoint(128448), // or 128449;
@@ -58,7 +59,7 @@ const icons = {
 // eslint-disable-next-line @stylistic/max-len, @stylistic/quotes
 const loadingSvg = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><g><circle cx="50" cy="50" r="12" stroke="%233b82f6" stroke-width="3" stroke-dasharray="55 25" fill="none"><animateTransform attributeName="transform" type="rotate" repeatCount="indefinite" dur="0.8s" values="0 50 50;360 50 50"/></circle></g></svg>`;
 
-const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'tiff', 'jp2', 'jxl', 'gif', 'mp4', 'mkv', 'avi', 'mjpeg', 'mpg', 'avr', 'heif', 'heic', 'mov', 'ts'];
+const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'tiff', 'jp2', 'jxl', 'gif', 'heif', 'heic', 'mp4', 'mkv', 'mov', 'ts', 'webm', 'avi'];
 
 const gallerySorter = {
   nameA: { name: 'Name Ascending', func: (a, b) => a.name.localeCompare(b.name) },
@@ -318,6 +319,8 @@ class SimpleProgressBar {
   }
 
   hide() {
+    clearInterval(this.#interval); // a folder switch while loading must also stop the previous listing's timer
+    this.#interval = undefined;
     this.#container.style.display = 'none';
     this.#visible = false;
     this.#progress.style.width = '0';
@@ -325,6 +328,7 @@ class SimpleProgressBar {
   }
 
   update(loaded, max) {
+    // log('galleryUpdate', { loaded, max });
     this.#progress.style.width = `${Math.floor((loaded / max) * 100)}%`;
     this.#text.textContent = `${loaded}/${max}`;
     if (!this.#visible) {
@@ -341,7 +345,8 @@ class SimpleProgressBar {
       debug('gallery: thumbnail stats', this.stats);
       this.stats = { ...this.defaultStats };
     }
-    setTimeout(() => this.hide(), 100);
+    const interval = this.#interval;
+    setTimeout(() => { if (this.#interval === interval) this.hide(); }, 100); // skip if a new listing started meanwhile: hide() would stop its timer
   }
 }
 
@@ -475,17 +480,19 @@ async function awaitForOutstanding(signal) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (outstanding < maxFetchRequests) return; // if we are under the limit, proceed immediately
   await new Promise((resolve, reject) => { // otherwise, register a promise and wait for the queue to resolve us
-    const onResolve = () => { // define what happens when this item gets its turn or gets aborted
-      signal?.removeEventListener('abort', onAbort);
-      resolve(true);
-    };
-    const onAbort = () => {
-      const idx = fetchQueue.findIndex((item) => item.resolve === onResolve); // remove this specific request from the waiting queue if aborted
-      if (idx !== -1) fetchQueue.splice(idx, 1);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    fetchQueue.push({ resolve: onResolve });
-    signal?.addEventListener('abort', onAbort);
+    fetchQueue.push({ resolve, reject, signal });
+    if (!signal || fetchQueueSignals.has(signal)) return;
+    fetchQueueSignals.add(signal);
+    signal.addEventListener('abort', () => { // one listener per signal: remove all of its waiting requests in one pass and reject them in queue order
+      const aborted = [];
+      let kept = 0;
+      for (const item of fetchQueue) {
+        if (item.signal === signal) aborted.push(item);
+        else fetchQueue[kept++] = item;
+      }
+      fetchQueue.length = kept;
+      for (const item of aborted) item.reject(new DOMException('Aborted', 'AbortError'));
+    }, { once: true });
   });
 }
 
@@ -503,7 +510,7 @@ async function delayFetchThumb(fn, signal) {
     outstanding++;
     const ts = t0.toString();
     const res = await authFetch(`${window.api}/browser/thumb?file=${encodeURI(fn)}&ts=${ts}&exif=false`, { priority: 'low' });
-    if (!res.ok) {
+    if (!res?.ok) {
       error(`fetchThumb: ${res.statusText}`);
       return undefined;
     }
@@ -713,6 +720,15 @@ async function addSeparators() {
   // Only auto-open first separator if there are no root files to display
   let isFirstSeparator = !hasRootFiles;
 
+  // Count files per directory once
+  const dirCounts = new Map<string, number>();
+  for (const file of all) {
+    if (!file.name) continue;
+    const fileDir = file.name.match(/(.*)[/\\]/);
+    const fileDirPath = fileDir ? fileDir[1] : '';
+    dirCounts.set(fileDirPath, (dirCounts.get(fileDirPath) || 0) + 1);
+  }
+
   // First pass: create separators
   for (const f of all) {
     let dir = f.name?.match(/(.*)[/\\]/);
@@ -721,14 +737,7 @@ async function addSeparators() {
     if (dir !== lastDir) {
       lastDir = dir;
       if (dir.length > 0) {
-        // Count files in this directory
-        let fileCount = 0;
-        for (const file of all) {
-          if (!file.name) continue;
-          const fileDir = file.name.match(/(.*)[/\\]/);
-          const fileDirPath = fileDir ? fileDir[1] : '';
-          if (fileDirPath === dir) fileCount++;
-        }
+        const fileCount = dirCounts.get(dir) || 0;
 
         const sep = document.createElement('div');
         sep.className = 'gallery-separator';
@@ -1006,6 +1015,7 @@ export async function gallerySort(key) {
   }
 
   sortMode = gallerySorter[currentSort];
+  el.files.innerHTML = ''; // detach all nodes in one operation: moving attached nodes one by one is slow in large folders
 
   // Sort root files
   rootFiles.sort(sortMode.func);
@@ -1022,8 +1032,6 @@ export async function gallerySort(key) {
     files.forEach((node) => fragment.appendChild(node));
   }
 
-  if (fragment.children.length === 0) return;
-  el.files.innerHTML = '';
   el.files.appendChild(fragment);
   addSeparators();
 
@@ -1466,6 +1474,7 @@ async function observeImageError(img: HTMLImageElement) {
     // eslint-disable-next-line import-x/no-unresolved
     const { default: heic2any } = await import('https://esm.sh/heic2any@0.0.4');
     const res = await authFetch(origSrc);
+    if (!res || res.status !== 200) return;
     const imageBlob = await res.blob();
     if (!imageBlob || imageBlob.size <= 1024) {
       error('imageHEIC', { src: origSrc, res, blob: imageBlob });

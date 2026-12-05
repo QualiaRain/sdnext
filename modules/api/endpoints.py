@@ -222,16 +222,20 @@ def get_schedulers():
 def post_unload_checkpoint():
     """Unload the current model and refiner from memory to free VRAM."""
     from modules import sd_models
-    sd_models.unload_model_weights(op='model')
-    sd_models.unload_model_weights(op='refiner')
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        sd_models.unload_model_weights(op='model')
+        sd_models.unload_model_weights(op='refiner')
     return Response(status_code=204)
 
 def post_reload_checkpoint(force:bool=False):
     """Reload the selected checkpoint. Set ``force=True`` to unload first and do a clean reload."""
     from modules import sd_models
-    if force:
-        sd_models.unload_model_weights(op='model')
-    sd_models.reload_model_weights()
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        if force:
+            sd_models.unload_model_weights(op='model')
+        sd_models.reload_model_weights()
     return Response(status_code=204)
 
 def post_lock_checkpoint(lock:bool=False):
@@ -270,13 +274,15 @@ def get_checkpoint():
 def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bool = False):
     """Load a checkpoint by name. Optionally set dtype and force a clean reload."""
     from modules import sd_models, devices
-    if force:
-        sd_models.unload_model_weights(op='model')
-    if dtype is not None:
-        shared.opts.cuda_dtype = dtype
-        devices.set_dtype()
-    shared.opts.sd_model_checkpoint = sd_model_checkpoint
-    model = sd_models.reload_model_weights()
+    from modules.call_queue import queue_lock
+    with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        if force:
+            sd_models.unload_model_weights(op='model')
+        if dtype is not None:
+            shared.opts.cuda_dtype = dtype
+            devices.set_dtype()
+        shared.opts.sd_model_checkpoint = sd_model_checkpoint
+        model = sd_models.reload_model_weights()
     return { 'ok': model is not None }
 
 def post_refresh_checkpoints():
@@ -335,94 +341,58 @@ def get_extensions_list():
     return ext_list
 
 def get_file(file: str):
-    import os
-    from pathlib import Path
     from starlette.responses import FileResponse
-    if shared.demo is None:
-        raise HTTPException(status_code=503, detail="server not ready")
-    allowed_dirs = shared.demo.allowed_paths
-    if not file.strip():
-        raise HTTPException(status_code=400, detail="file path is required")
-    if not any(Path(folder).absolute() in Path(file).absolute().parents for folder in allowed_dirs):
-        raise HTTPException(status_code=403, detail=f"file {file}: must be in one of allowed directories")
-    if not os.path.exists(file):
-        raise HTTPException(status_code=404, detail=f"file not found: {file}")
-    if os.path.isdir(file):
-        raise HTTPException(status_code=403, detail=f"file {file}: is a directory")
-    return FileResponse(file, media_type='application/octet-stream', filename=file)
+    fn = helpers.validate_path(file)
+    return FileResponse(fn, media_type='application/octet-stream', filename=fn)
+
 
 def get_deletefile(file: str):
     import os
-    from pathlib import Path
-    if shared.demo is None:
-        raise HTTPException(status_code=503, detail="server not ready")
-    allowed_dirs = shared.demo.allowed_paths
-    if file is None or len(file.strip()) == 0:
-        raise HTTPException(status_code=400, detail="file path is required")
-    if not any(Path(folder).absolute() in Path(file).absolute().parents for folder in allowed_dirs):
-        raise HTTPException(status_code=403, detail=f"file {file}: must be in one of allowed directories")
-    if not os.path.exists(file):
-        raise HTTPException(status_code=404, detail=f"file not found: {file}")
+    fn = helpers.validate_path(file, allowed_folder=True)
     try:
-        if os.path.isdir(file):
-            log.warning(f'Delete: folder="{file}"')
+        if os.path.isdir(fn):
             import shutil
-            shutil.rmtree(file)
+            shutil.rmtree(fn)
+            from modules.sd_hijack_hfhub import prune_hf_cache
+            prune_result = prune_hf_cache()
+            log.warning(f'Delete: folder="{fn}" prune="{prune_result}"')
         else:
-            log.warning(f'Delete: file="{file}"')
-            os.remove(file)
-        return {"deleted": f"{file}"}
+            log.warning(f'Delete: file="{fn}"')
+            os.remove(fn)
+        return {"deleted": f"{fn}"}
     except Exception as e:
-        log.error(f'Delete: file="{file}" error: {e}')
-        raise HTTPException(status_code=500, detail=f"error deleting file {file}: {str(e)}") from e
+        log.error(f'Delete: file="{fn}" error: {e}')
+        raise HTTPException(status_code=500, detail=f"error deleting file {fn}: {str(e)}") from e
 
 def get_deleteimage(file: str):
     import os
-    from pathlib import Path
-    if shared.demo is None:
-        raise HTTPException(status_code=503, detail="server not ready")
-    allowed_dirs = shared.demo.allowed_paths
-    if file is None or len(file.strip()) == 0:
-        raise HTTPException(status_code=400, detail="file path is required")
-    if not any(Path(folder).absolute() in Path(file).absolute().parents for folder in allowed_dirs):
-        raise HTTPException(status_code=403, detail=f"file {file}: must be in one of allowed directories")
-    if not os.path.exists(file):
-        raise HTTPException(status_code=404, detail=f"file not found: {file}")
-    if os.path.isdir(file):
-        raise HTTPException(status_code=403, detail=f"file {file}: is a directory")
-    if os.path.splitext(file)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
-        raise HTTPException(status_code=403, detail=f"file {file}: not an image file")
+    fn = helpers.validate_path(file)
+    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
+        raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     try:
-        os.remove(file)
-        log.warning(f'Delete: image="{file}"')
-        return {"deleted": f"{file}"}
+        os.remove(fn)
+        log.warning(f'Delete: image="{fn}"')
+        return {"deleted": f"{fn}"}
     except Exception as e:
-        log.error(f'Delete: file="{file}" error: {e}')
-        raise HTTPException(status_code=500, detail=f"error deleting file {file}: {str(e)}") from e
+        log.error(f'Delete: image="{fn}" error: {e}')
+        raise HTTPException(status_code=500, detail=f"error deleting image {fn}: {str(e)}") from e
 
 def get_pnginfo(file: str):
     """Extract generation parameters from a image file path. Returns raw info string and parsed parameters dict."""
     import os
-    from pathlib import Path
     from PIL import Image
     from modules import images, infotext
-    allowed_dirs = shared.demo.allowed_paths
-    if not file.strip():
-        raise HTTPException(status_code=400, detail="file path is required")
-    if not any(Path(folder).absolute() in Path(file).absolute().parents for folder in allowed_dirs):
-        raise HTTPException(status_code=403, detail=f"file {file}: must be in one of allowed directories")
-    if os.path.splitext(file)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
-        raise HTTPException(status_code=403, detail=f"file {file}: not an image file")
-    if not os.path.isfile(file):
-        raise HTTPException(status_code=403, detail=f"file {file}: not an image file")
+    fn = helpers.validate_path(file)
+    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
+        raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     image = None
     try:
-        image = Image.open(file)
+        image = Image.open(fn)
         image.load()
     except Exception as e:
-        raise HTTPException(status_code=403, detail=f"file {file}: not an image file") from e
+        raise HTTPException(status_code=403, detail=f"file {fn}: not an image file") from e
     if image is None:
-        raise HTTPException(status_code=403, detail=f"file {file}: not an image file")
+        raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     geninfo, items = images.read_info_from_image(image)
     if geninfo is None:
         geninfo = ""
@@ -499,3 +469,33 @@ def post_latent_history(req: models.ReqLatentHistory):
     """Select a latent history entry by name. Returns the index of the selected entry."""
     shared.history.index = shared.history.find(req.name)
     return shared.history.index
+
+def post_watermark(req: models.ReqWatermark):
+    """Apply a watermark to an image or visible image watermark to a video."""
+    from modules.image import watermark
+    return watermark.post_watermark(
+        image=req.image,
+        video=req.video,
+        video_format=req.video_format,
+        wm_text=req.wm_text,
+        wm_image=req.wm_image,
+        position=req.position,
+        fmt=req.image_format,
+        mask=req.mask,
+        scale=req.scale,
+        opacity=req.opacity,
+        pad=req.pad,
+        verify=req.verify,
+        quiet=True,
+    )
+
+def get_watermark(req: models.ReqWatermark):
+    """Retrieve the watermark from an image."""
+    if req.image is None or req.video is not None:
+        raise HTTPException(status_code=400, detail="An image is required")
+    from modules.image import watermark
+    return watermark.get_watermark(
+        image=req.image,
+        wm_text=req.wm_text,
+        quiet=True,
+    )
