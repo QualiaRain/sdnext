@@ -113,20 +113,21 @@ def setup_middleware(app: FastAPI, cmd_opts):
     @app.middleware("http")
     async def api_preprocess(req: Request, call_next):
         try:
+            endpoint = req.scope.get('path', 'err')
+            client = req.scope.get('client', ('0:0.0.0', 0))[0]
+            redirect = validate_subpath(endpoint, cmd_opts.subpath)
+            if not redirect:
+                validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
             ts = time.time()
             res: Response = await call_next(req)
             duration = str(round(time.time() - ts, 4))
             res.headers["X-Process-Time"] = duration
-            endpoint = req.scope.get('path', 'err')
-            client = req.scope.get('client', ('0:0.0.0', 0))[0]
             token = req.cookies.get("access-token") or req.cookies.get("access-token-unsecure")
 
-            redirect = validate_subpath(endpoint, cmd_opts.subpath)
             if redirect:
                 return redirect
 
             route = getattr(req.scope.get('route'), 'path', None)
-            validate_request(client, endpoint, route)
             if cmd_opts.api_log:
                 if not validate_log(client, endpoint, route):
                     return res

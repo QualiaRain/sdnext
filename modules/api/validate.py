@@ -67,6 +67,22 @@ def get_cost(costs, api, route=None):
     return costs.get(route, 1) # route template such as /sdapi/v2/jobs/{job_id}, for paths that carry ids
 
 
+template_patterns = {}
+
+
+def match_template(costs, api):
+    """route template among the cost keys that a path with ids matches, for a lookup made before routing has set the route"""
+    for key in costs:
+        if '{' not in key:
+            continue
+        if key not in template_patterns:
+            from starlette.routing import compile_path
+            template_patterns[key] = compile_path(key)[0]
+        if template_patterns[key].match(api):
+            return key
+    return None
+
+
 class Limiter():
     def __init__(self, limit, subpath=None, debug=False):
         import limits
@@ -92,6 +108,8 @@ class Limiter():
     def check_request(self, client: str, api: str, quiet: bool = False, route: str | None = None):
         if self.request_limit <= 0:
             return True
+        if route is None and api not in request_cost:
+            route = match_template(request_cost, api)
         cost = get_cost(request_cost, api, route)
         if cost < 0:
             return False
