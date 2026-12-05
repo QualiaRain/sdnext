@@ -86,16 +86,21 @@ class PromptEmbedder:
         self.positive_schedule = None
         self.negative_schedule = None
         self.scheduled_prompt = False
+        self.embeddings_used = None # names listed in the infotext, kept with the cached embeds
         if hasattr(p, 'dummy'):
             return
         earlyout = self.checkcache(p)
         if earlyout:
             self.pipe = select_model(shared.sd_model) # __call__ needs it to pad a batch whose prompts encode to different lengths
+            if self.embeddings_used is not None and getattr(self.pipe, 'embedding_db', None) is not None:
+                self.pipe.embedding_db.embeddings_used = list(self.embeddings_used) # a cache hit encodes nothing, so restore the names of the cached encode
             return
         self.pipe = prepare_model(shared.sd_model)
         if self.pipe is None:
             log.error("Prompt encode: cannot find text encoder in model")
             return
+        if getattr(self.pipe, 'embedding_db', None) is not None:
+            self.pipe.embedding_db.embeddings_used.clear() # collected from every prompt encoded below, positive and negative
         seen_prompts = {}
         # per prompt in batch
         for batchidx, (prompt, negative_prompt) in enumerate(zip(self.prompts, self.negative_prompts, strict=False)):
@@ -115,6 +120,8 @@ class PromptEmbedder:
             else:
                 self.encode(self.pipe, prompt, negative_prompt, batchidx)
             seen_prompts[cache_key] = batchidx
+        if getattr(self.pipe, 'embedding_db', None) is not None:
+            self.embeddings_used = list(self.pipe.embedding_db.embeddings_used)
         self.checkcache(p)
         debug(f"Prompt encode: time={(time.time() - t0):.3f}")
 
@@ -155,6 +162,7 @@ class PromptEmbedder:
                               'negative_pooleds': self.negative_pooleds,
                               'prompt_attention_masks': self.prompt_attention_masks,
                               'negative_prompt_attention_masks': self.negative_prompt_attention_masks,
+                              'embeddings_used': self.embeddings_used,
                               }
                 debug(f"Prompt cache: add={key}")
                 while len(cache) > int(shared.opts.sd_textencoder_cache_size):
@@ -366,8 +374,6 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
     def __init__(self, pipe, tokenizer):
         self.pipe = pipe
         self.tokenizer = tokenizer
-        if getattr(self.pipe, 'embedding_db', None) is not None:
-            self.pipe.embedding_db.embeddings_used.clear()
 
     # code from
     # https://github.com/huggingface/diffusers/blob/705c592ea98ba4e288d837b9cba2767623c78603/src/diffusers/loaders.py
@@ -393,7 +399,7 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
                     i += 1
                 prompt = prompt.replace(token, replacement)
         if getattr(self.pipe, 'embedding_db', None) is not None:
-            self.pipe.embedding_db.embeddings_used = list(set(self.pipe.embedding_db.embeddings_used))
+            self.pipe.embedding_db.embeddings_used = list(dict.fromkeys(self.pipe.embedding_db.embeddings_used)) # dedupe in first-use order: set order changes between processes
             if len(self.pipe.embedding_db.embeddings_used) > 0:
                 log.debug(f'Networks: type=embedding used={self.pipe.embedding_db.embeddings_used}')
         debug(f'Prompt: convert="{prompt}"')
