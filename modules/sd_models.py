@@ -1,6 +1,7 @@
 from enum import Enum
 import sys
 import time
+import threading
 import copy
 import inspect
 import logging
@@ -26,6 +27,7 @@ sd_metadata = None
 sd_metadata_pending = 0
 sd_metadata_timer = 0
 loaded_te = None  # tracks the text-encoder selection currently loaded, to detect sd_text_encoder changes
+load_lock = threading.RLock() # one model load or unload at a time: overlapping loads (startup load, api, ui) can leave the model on meta tensors, accelerate's init_empty_weights patches torch for the whole process
 debug_move = log.trace if os.environ.get('SD_MOVE_DEBUG', None) is not None else lambda *args, **kwargs: None
 debug_load = os.environ.get('SD_LOAD_DEBUG', None)
 debug_process = log.trace if os.environ.get('SD_PROCESS_DEBUG', None) is not None else lambda *args, **kwargs: None
@@ -1652,65 +1654,66 @@ def reload_text_encoder(initial=False):
 
 def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='model', force=False, revision=None):
     global loaded_te # pylint: disable=global-statement
-    checkpoint_info = info or select_checkpoint(op=op) # are we selecting model or dictionary
-    if checkpoint_info is None:
-        unload_model_weights(op=op)
-        return None
-    jobid = shared.state.begin('Load model')
-    if sd_model is None:
-        sd_model = model_data.sd_model if op == 'model' or op == 'dict' else model_data.sd_refiner
-    loaded_ckpt: CheckpointInfo | None = getattr(sd_model, 'sd_checkpoint_info', None) if sd_model is not None else None
-    changed_checkpoint = loaded_ckpt is None or checkpoint_info is None or loaded_ckpt.filename != checkpoint_info.filename
-    reset_unet = shared.opts.sd_unet not in (None, 'Default', 'None')
-    reset_unet_secondary = shared.opts.sd_unet_secondary not in (None, 'Default', 'None')
-    reset_te = shared.opts.sd_text_encoder not in (None, 'Default', 'None')
-    if op == 'model' and sd_model is not None and changed_checkpoint and (reset_unet or reset_unet_secondary or reset_te):
-        # compare detected model type, not pipeline class: custom-loader arches (e.g. Krea2) load as a
-        # concrete class but detect as generic DiffusionPipeline, so a class compare would falsely reset
-        # across same-arch checkpoints (Base vs Turbo). detect both sides so the comparison is symmetric.
-        try:
-            _, new_type = sd_detect.detect_pipeline(checkpoint_info, op)
-            _, old_type = sd_detect.detect_pipeline(loaded_ckpt, op) if loaded_ckpt is not None else (None, None)
-        except Exception:
-            new_type = old_type = None
-        if new_type is not None and old_type is not None and new_type != old_type: # architecture changed: custom components no longer fit
-            if reset_unet:
-                log.info(f'Load model: type="{old_type}" changed="{new_type}" unet="{shared.opts.sd_unet}" set to default')
-                shared.opts.data["sd_unet"] = 'Default'
-                sd_unet.loaded_unet = None
-            if reset_unet_secondary:
-                log.info(f'Load model: type="{old_type}" changed="{new_type}" unet_secondary="{shared.opts.sd_unet_secondary}" set to default')
-                shared.opts.data["sd_unet_secondary"] = 'Default'
-                sd_unet.loaded_unet_secondary = None
-            if reset_te:
-                log.info(f'Load model: type="{old_type}" changed="{new_type}" te="{shared.opts.sd_text_encoder}" set to default')
-                shared.opts.data["sd_text_encoder"] = 'Default'
-                loaded_te = None
-    if sd_model is None:  # previous model load failed
-        current_checkpoint_info = None
-    else:
-        current_checkpoint_info = getattr(sd_model, 'sd_checkpoint_info', None)
-        if current_checkpoint_info is not None and checkpoint_info is not None and current_checkpoint_info.filename == checkpoint_info.filename and not force:
-            shared.state.end(jobid)
+    with load_lock:
+        checkpoint_info = info or select_checkpoint(op=op) # are we selecting model or dictionary
+        if checkpoint_info is None:
+            unload_model_weights(op=op)
             return None
+        jobid = shared.state.begin('Load model')
+        if sd_model is None:
+            sd_model = model_data.sd_model if op == 'model' or op == 'dict' else model_data.sd_refiner
+        loaded_ckpt: CheckpointInfo | None = getattr(sd_model, 'sd_checkpoint_info', None) if sd_model is not None else None
+        changed_checkpoint = loaded_ckpt is None or checkpoint_info is None or loaded_ckpt.filename != checkpoint_info.filename
+        reset_unet = shared.opts.sd_unet not in (None, 'Default', 'None')
+        reset_unet_secondary = shared.opts.sd_unet_secondary not in (None, 'Default', 'None')
+        reset_te = shared.opts.sd_text_encoder not in (None, 'Default', 'None')
+        if op == 'model' and sd_model is not None and changed_checkpoint and (reset_unet or reset_unet_secondary or reset_te):
+            # compare detected model type, not pipeline class: custom-loader arches (e.g. Krea2) load as a
+            # concrete class but detect as generic DiffusionPipeline, so a class compare would falsely reset
+            # across same-arch checkpoints (Base vs Turbo). detect both sides so the comparison is symmetric.
+            try:
+                _, new_type = sd_detect.detect_pipeline(checkpoint_info, op)
+                _, old_type = sd_detect.detect_pipeline(loaded_ckpt, op) if loaded_ckpt is not None else (None, None)
+            except Exception:
+                new_type = old_type = None
+            if new_type is not None and old_type is not None and new_type != old_type: # architecture changed: custom components no longer fit
+                if reset_unet:
+                    log.info(f'Load model: type="{old_type}" changed="{new_type}" unet="{shared.opts.sd_unet}" set to default')
+                    shared.opts.data["sd_unet"] = 'Default'
+                    sd_unet.loaded_unet = None
+                if reset_unet_secondary:
+                    log.info(f'Load model: type="{old_type}" changed="{new_type}" unet_secondary="{shared.opts.sd_unet_secondary}" set to default')
+                    shared.opts.data["sd_unet_secondary"] = 'Default'
+                    sd_unet.loaded_unet_secondary = None
+                if reset_te:
+                    log.info(f'Load model: type="{old_type}" changed="{new_type}" te="{shared.opts.sd_text_encoder}" set to default')
+                    shared.opts.data["sd_text_encoder"] = 'Default'
+                    loaded_te = None
+        if sd_model is None:  # previous model load failed
+            current_checkpoint_info = None
         else:
-            move_model(sd_model, devices.cpu)
-        unload_model_weights(op=op)
-        sd_model = None
-    timer.load = timer.Timer()
-    timer.load.record("config")
-    if sd_model is None or force:
-        sd_model = None
-        load_diffuser(checkpoint_info, op=op, revision=revision)
+            current_checkpoint_info = getattr(sd_model, 'sd_checkpoint_info', None)
+            if current_checkpoint_info is not None and checkpoint_info is not None and current_checkpoint_info.filename == checkpoint_info.filename and not force:
+                shared.state.end(jobid)
+                return None
+            else:
+                move_model(sd_model, devices.cpu)
+            unload_model_weights(op=op)
+            sd_model = None
+        timer.load = timer.Timer()
+        timer.load.record("config")
+        if sd_model is None or force:
+            sd_model = None
+            load_diffuser(checkpoint_info, op=op, revision=revision)
+            shared.state.end(jobid)
+            if op == 'model':
+                shared.opts.data["sd_model_checkpoint"] = checkpoint_info.title
+                return model_data.sd_model
+            else:
+                shared.opts.data["sd_model_refiner"] = checkpoint_info.title
+                return model_data.sd_refiner
         shared.state.end(jobid)
-        if op == 'model':
-            shared.opts.data["sd_model_checkpoint"] = checkpoint_info.title
-            return model_data.sd_model
-        else:
-            shared.opts.data["sd_model_refiner"] = checkpoint_info.title
-            return model_data.sd_refiner
-    shared.state.end(jobid)
-    return None # should not be here
+        return None # should not be here
 
 
 def clear_caches(full: bool = False):
@@ -1729,36 +1732,37 @@ def clear_caches(full: bool = False):
 
 
 def unload_model_weights(op='model'):
-    fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
-    if model_data.sd_model or model_data.sd_refiner:
-        clear_caches(full=True)
-        devices.torch_reset()
-    if shared.compiled_model_state is not None:
-        shared.compiled_model_state.compiled_cache.clear()
-        shared.compiled_model_state.req_cache.clear()
-        shared.compiled_model_state.partitioned_modules.clear()
-        # shared.compiled_model_state = None
-    if (op == 'model' or op == 'dict') and model_data.sd_model:
-        log.debug(f'Current {op}: {memory_stats()}')
-        if not ('Model' in shared.opts.cuda_compile and (shared.opts.cuda_compile_backend == "openvino_fx" or shared.opts.cuda_compile_backend == "openvino")):
-            disable_offload(model_data.sd_model)
-            move_model(model_data.sd_model, 'meta')
-        model_data.sd_model = None
-        from sdnq.common import reset_compile_caches
-        reset_compile_caches() # dead compiled-dequant graphs and their lifetime recompile counters otherwise accumulate across switches
-        devices.torch_gc(force=True, reason='unload')
-        from modules.platform import trim
-        trim()
-        log.debug(f'Unload {op}: {memory_stats()} fn={fn}')
-    elif (op == 'refiner') and model_data.sd_refiner:
-        log.debug(f'Current {op}: {memory_stats()}')
-        disable_offload(model_data.sd_refiner)
-        move_model(model_data.sd_refiner, 'meta')
-        model_data.sd_refiner = None
-        devices.torch_gc(force=True, reason='unload')
-        from modules.platform import trim
-        trim()
-        log.debug(f'Unload {op}: {memory_stats()}  fn={fn}')
+    with load_lock:
+        fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
+        if model_data.sd_model or model_data.sd_refiner:
+            clear_caches(full=True)
+            devices.torch_reset()
+        if shared.compiled_model_state is not None:
+            shared.compiled_model_state.compiled_cache.clear()
+            shared.compiled_model_state.req_cache.clear()
+            shared.compiled_model_state.partitioned_modules.clear()
+            # shared.compiled_model_state = None
+        if (op == 'model' or op == 'dict') and model_data.sd_model:
+            log.debug(f'Current {op}: {memory_stats()}')
+            if not ('Model' in shared.opts.cuda_compile and (shared.opts.cuda_compile_backend == "openvino_fx" or shared.opts.cuda_compile_backend == "openvino")):
+                disable_offload(model_data.sd_model)
+                move_model(model_data.sd_model, 'meta')
+            model_data.sd_model = None
+            from sdnq.common import reset_compile_caches
+            reset_compile_caches() # dead compiled-dequant graphs and their lifetime recompile counters otherwise accumulate across switches
+            devices.torch_gc(force=True, reason='unload')
+            from modules.platform import trim
+            trim()
+            log.debug(f'Unload {op}: {memory_stats()} fn={fn}')
+        elif (op == 'refiner') and model_data.sd_refiner:
+            log.debug(f'Current {op}: {memory_stats()}')
+            disable_offload(model_data.sd_refiner)
+            move_model(model_data.sd_refiner, 'meta')
+            model_data.sd_refiner = None
+            devices.torch_gc(force=True, reason='unload')
+            from modules.platform import trim
+            trim()
+            log.debug(f'Unload {op}: {memory_stats()}  fn={fn}')
 
 
 def hf_auth_check(checkpoint_info: CheckpointInfo | str, force:bool=False):

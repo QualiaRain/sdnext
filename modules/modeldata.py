@@ -206,16 +206,18 @@ class ModelData:
                 log.warning(f'Model locked: fn={fn}')
             return self.sd_model
         elif (self.sd_model is None) and (shared.opts.sd_model_checkpoint != 'None') and (not self.lock.locked()):
-            with self.lock:
-                try:
-                    from modules.sd_models import reload_model_weights
-                    self.sd_model = reload_model_weights(op='model') # note: reload_model_weights directly updates model_data.sd_model and returns it at the end
-                    self.sd_model_name = shared.opts.sd_model_checkpoint
-                    self.initial = False
-                except Exception as e:
-                    log.error("Failed to load stable diffusion model")
-                    errors.display(e, "loading stable diffusion model")
-                    self.sd_model = None
+            from modules.sd_models import load_lock
+            with load_lock, self.lock: # load_lock first: waits for a load or unload running in another thread instead of overlapping it
+                if self.sd_model is None: # that load may have loaded the model
+                    try:
+                        from modules.sd_models import reload_model_weights
+                        self.sd_model = reload_model_weights(op='model') # note: reload_model_weights directly updates model_data.sd_model and returns it at the end
+                        self.sd_model_name = shared.opts.sd_model_checkpoint
+                        self.initial = False
+                    except Exception as e:
+                        log.error("Failed to load stable diffusion model")
+                        errors.display(e, "loading stable diffusion model")
+                        self.sd_model = None
         return self.sd_model
 
     def set_sd_model(self, v):
@@ -224,16 +226,18 @@ class ModelData:
 
     def get_sd_refiner(self):
         if (self.sd_refiner is None) and (shared.opts.sd_model_refiner != 'None') and (not self.lock.locked()):
-            with self.lock:
-                try:
-                    from modules.sd_models import reload_model_weights
-                    self.sd_refiner = reload_model_weights(op='refiner')
-                    self.sd_refiner_name = shared.opts.sd_model_refiner
-                    self.initial = False
-                except Exception as e:
-                    log.error("Failed to load stable diffusion model")
-                    errors.display(e, "loading stable diffusion model")
-                    self.sd_refiner = None
+            from modules.sd_models import load_lock
+            with load_lock, self.lock: # load_lock first: waits for a load or unload running in another thread instead of overlapping it
+                if self.sd_refiner is None: # that load may have loaded the refiner
+                    try:
+                        from modules.sd_models import reload_model_weights
+                        self.sd_refiner = reload_model_weights(op='refiner')
+                        self.sd_refiner_name = shared.opts.sd_model_refiner
+                        self.initial = False
+                    except Exception as e:
+                        log.error("Failed to load stable diffusion model")
+                        errors.display(e, "loading stable diffusion model")
+                        self.sd_refiner = None
         return self.sd_refiner
 
     def set_sd_refiner(self, v):
