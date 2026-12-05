@@ -386,7 +386,7 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
 
     def _maybe_convert_prompt(self, prompt: str, tokenizer: PreTrainedTokenizer):
         tokens = tokenizer.tokenize(prompt)
-        unique_tokens = set(tokens)
+        unique_tokens = dict.fromkeys(tokens) # dedupe in prompt order: set order changes between processes
         added_tokens = tokenizer.added_tokens_encoder if unique_tokens else {} # read once: the property rebuilds the whole map on every access
         for token in unique_tokens:
             if token in added_tokens:
