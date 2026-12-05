@@ -39,7 +39,7 @@ Locate optimization opportunities that are real, material and fixable with a nar
 
 | Area | How to measure | What to read |
 |---|---|---|
-| Whole launch | `run-app.sh` then the log | `Startup time`, `Installer time`, timestamps per phase |
+| Whole launch | `run-app.sh` then the log | `Server startup` (`Startup time` before the 2026-12 release), `Installer time`, timestamps per phase |
 | Phase profile | `python launch.py --test --profile --port <free>` | per-phase top functions (Torch, Requirements, Submodule, Extensions, Preload, WebUI) |
 | Imports | `python -X importtime launch.py --test --port <free> 2> importtime.raw` | columns: self us, cumulative us, indented module; children print before their parent |
 | Full profile | `python -m cProfile -o launch.prof launch.py --test --port <free>` | `pstats.Stats('launch.prof').sort_stats('cumulative').print_stats(40)` |

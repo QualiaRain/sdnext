@@ -33,7 +33,7 @@ PID=$!
 echo "$PID" > "tmp/server-$PORT.pid"
 for _ in $(seq 1 600); do
   # ready when the API answers and startup has finished: the startup model load can still run after the API is up, and requests sent then get no images
-  if grep -q 'Startup time' "tmp/server-$PORT.log" 2>/dev/null && curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/sdapi/v1/version"; then echo "ready pid=$PID port=$PORT log=$WT/tmp/server-$PORT.log"; exit 0; fi
+  if grep -qE 'Startup time|Server startup:|Server: ready' "tmp/server-$PORT.log" 2>/dev/null && curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/sdapi/v1/version"; then echo "ready pid=$PID port=$PORT log=$WT/tmp/server-$PORT.log"; exit 0; fi
   if ! kill -0 "$PID" 2>/dev/null; then echo "server exited early, last log lines:"; tail -40 "tmp/server-$PORT.log"; rm -f "tmp/server-$PORT.pid"; exit 1; fi
   sleep 1
 done

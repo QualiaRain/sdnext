@@ -54,7 +54,7 @@ bash $S/stop-app.sh <copy> <port>
 bash $S/stop-app.sh --all                                 # stop every server any copy started; only when nothing else on the machine still needs one
 ```
 
-- The log is `<copy>/tmp/server-<port>.log` and includes per-phase timings (`Startup time`, `Installer time`, model load, generation timers). Debug logging is on by default.
+- The log is `<copy>/tmp/server-<port>.log` and includes per-phase timings (`Server startup`, called `Startup time` before the 2026-12 release, `Installer time`, model load, generation timers). Debug logging is on by default.
 - Models come from the main checkout's `models/` (override with `SD_MODELSDIR`, the variable `launch.py` itself reads). For synthetic libraries use flags such as `--lora-dir` or `--data-dir` that point into the copy's `tmp/`, never write into the shared `models/`.
 - Torch threads: the script sets `OMP_NUM_THREADS=1` and the loader then uses half the cores. This keeps several servers usable on one machine and keeps hashes stable. Export `OMP_NUM_THREADS` to override, and compare hashes only between servers started the same way.
 - Memory guard: the script waits until 3 GB is available (`SD_MIN_FREE_MB`) and gives up after 20 minutes with exit code 2. One idle server with the tiny model takes about 1.3 GB.
