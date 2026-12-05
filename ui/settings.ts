@@ -8,6 +8,7 @@ import { timer } from './timers';
 let settingsInitialized = false;
 let settingsCallbacksInitialized = false;
 let opts_metadata = {};
+let opts_json = ''; // settings_json value that window.opts was last built from
 const opts_tabs = {};
 
 function getSettingsTabs() {
@@ -33,6 +34,7 @@ const AppyOpts = [ // monitored opts
 async function updateOpts(json_string) {
   const t0 = performance.now();
   const settings_data = JSON.parse(json_string);
+  opts_json = json_string;
   const new_opts = settings_data.values;
   opts_metadata = settings_data.metadata;
 
@@ -154,6 +156,8 @@ async function onAfterUiUpdateCallback() {
   settingsCallbacksInitialized = true;
   const json_elem = gradioApp().getElementById('settings_json');
   const textarea = json_elem.querySelector('textarea');
+  // gradio refreshes settings_json from the server after page load, which can land before the setter below exists
+  if (textarea.value !== opts_json) updateOpts(textarea.value);
   executeCallbacks(optionsChangedCallbacks);
   registerDragDrop();
 

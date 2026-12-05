@@ -12429,6 +12429,7 @@ async function initLogMonitor() {
 var settingsInitialized = false;
 var settingsCallbacksInitialized = false;
 var opts_metadata = {};
+var opts_json = "";
 var opts_tabs = {};
 function getSettingsTabs() {
   let nodes = gradioApp().querySelectorAll("#tab_settings .tabitem");
@@ -12450,6 +12451,7 @@ var AppyOpts = [
 async function updateOpts(json_string) {
   const t0 = performance.now();
   const settings_data = JSON.parse(json_string);
+  opts_json = json_string;
   const new_opts = settings_data.values;
   opts_metadata = settings_data.metadata;
   const t1 = performance.now();
@@ -12556,6 +12558,7 @@ async function onAfterUiUpdateCallback() {
   settingsCallbacksInitialized = true;
   const json_elem = gradioApp().getElementById("settings_json");
   const textarea = json_elem.querySelector("textarea");
+  if (textarea.value !== opts_json) updateOpts(textarea.value);
   executeCallbacks(optionsChangedCallbacks);
   registerDragDrop();
   Object.defineProperty(textarea, "value", {
