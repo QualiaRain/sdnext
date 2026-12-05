@@ -14910,32 +14910,43 @@ async function initImageViewer() {
 onAfterUiUpdate(bindImageViewer);
 
 // ui/autocomplete_xn.ts
-function lowerBound(items, query) {
+function nameOrder(items) {
+  return Array.from(items.keys()).sort((a, b) => {
+    const x = items[a].name;
+    const y = items[b].name;
+    if (x < y) return -1;
+    return x > y ? 1 : 0;
+  });
+}
+function prefixMatches(items, order, query) {
   let lo = 0;
-  let hi = items.length;
+  let hi = order.length;
   while (lo < hi) {
     const mid = lo + hi >>> 1;
-    if (items[mid].name < query) lo = mid + 1;
+    if (items[order[mid]].name < query) lo = mid + 1;
     else hi = mid;
   }
-  return lo;
+  let end = lo;
+  while (end < order.length && items[order[end]].name.startsWith(query)) end++;
+  return order.slice(lo, end).sort((a, b) => a - b);
 }
 var XnIndex = class {
   items;
+  order;
   constructor(items) {
     this.items = items.map(({ name, display }) => ({
       name: String(name).toLowerCase(),
       display: display ?? name
     }));
     this.items.sort((a, b) => a.name.localeCompare(b.name));
+    this.order = nameOrder(this.items);
   }
   search(prefix, limit = 20) {
     const query = String(prefix).toLowerCase();
     if (!query) return this.items.slice(0, limit);
-    const start = lowerBound(this.items, query);
     const matches = [];
-    for (let i = start; i < this.items.length && matches.length < limit; i++) {
-      if (!this.items[i].name.startsWith(query)) break;
+    for (const i of prefixMatches(this.items, this.order, query)) {
+      if (matches.length >= limit) break;
       matches.push(this.items[i]);
     }
     if (matches.length === 0 && query.length >= 3) {
@@ -15110,6 +15121,9 @@ var TagIndex = class {
   translations;
   tagByName;
   translationEntries;
+  tagOrder;
+  aliasOrder;
+  translationOrder;
   constructor(data) {
     this.categories = data.categories || {};
     this.tags = data.tags.map(([name, category, count, aliases = []]) => ({
@@ -15120,6 +15134,7 @@ var TagIndex = class {
       aliases
     }));
     this.tags.sort((a, b) => a.name.localeCompare(b.name));
+    this.tagOrder = nameOrder(this.tags);
     this.aliasEntries = [];
     for (const tag of this.tags) {
       if (!tag.aliases || tag.aliases.length === 0) continue;
@@ -15128,6 +15143,7 @@ var TagIndex = class {
       }
     }
     this.aliasEntries.sort((a, b) => a.name.localeCompare(b.name));
+    this.aliasOrder = nameOrder(this.aliasEntries);
     this.translations = /* @__PURE__ */ new Map();
     this.tagByName = new Map(this.tags.map((t) => [t.name, t]));
     if (data.translations && typeof data.translations === "object") {
@@ -15137,21 +15153,20 @@ var TagIndex = class {
       }
     }
     this.translationEntries = [...this.translations.entries()].map(([foreignLower, { canonical, foreign }]) => ({ name: foreignLower, foreign, canonical })).sort((a, b) => a.name.localeCompare(b.name));
+    this.translationOrder = nameOrder(this.translationEntries);
   }
   /** Prefix search with binary search across canonical names and aliases. Returns matches sorted by count descending. */
   search(prefix, limit = 20) {
     const query = prefix.toLowerCase().replace(/ /g, "_");
     if (!query) return [];
     const matches = [];
-    const start = lowerBound(this.tags, query);
-    for (let i = start; i < this.tags.length && matches.length < limit * 5; i++) {
-      if (!this.tags[i].name.startsWith(query)) break;
+    for (const i of prefixMatches(this.tags, this.tagOrder, query)) {
+      if (matches.length >= limit * 5) break;
       matches.push(this.tags[i]);
     }
-    const aliasStart = lowerBound(this.aliasEntries, query);
-    for (let i = aliasStart; i < this.aliasEntries.length && matches.length < limit * 10; i++) {
+    for (const i of prefixMatches(this.aliasEntries, this.aliasOrder, query)) {
+      if (matches.length >= limit * 10) break;
       const entry = this.aliasEntries[i];
-      if (!entry.name.startsWith(query)) break;
       matches.push({ ...entry.tag, matchedVia: "alias", matchedAlias: entry.display });
     }
     if (matches.length === 0 && query.length >= 4) {
@@ -15164,10 +15179,9 @@ var TagIndex = class {
       }
     }
     if (this.translationEntries.length > 0) {
-      const tStart = lowerBound(this.translationEntries, query);
-      for (let i = tStart; i < this.translationEntries.length && matches.length < limit * 10; i++) {
+      for (const i of prefixMatches(this.translationEntries, this.translationOrder, query)) {
+        if (matches.length >= limit * 10) break;
         const entry = this.translationEntries[i];
-        if (!entry.name.startsWith(query)) break;
         const canonicalTag = this.tagByName.get(entry.canonical);
         if (canonicalTag) matches.push({ ...canonicalTag, matchedVia: "translation", matchedTerm: entry.foreign });
       }

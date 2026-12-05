@@ -20,16 +20,31 @@ interface SearchItem {
 
 type SearchResult = SearchItem & { kind: 'lora' | 'embed' | 'wildcard' };
 
-/** Binary search for the first item where item.name >= query. */
-export function lowerBound(items: { name: string }[], query: string): number {
+/**
+ * Positions of items sorted by name in code-unit order, the order of `<` and startsWith.
+ * Items are kept in localeCompare order for display, where names sharing a prefix need not be adjacent; in this order they always are.
+ */
+export function nameOrder(items: { name: string }[]): number[] {
+  return Array.from(items.keys()).sort((a, b) => {
+    const x = items[a].name;
+    const y = items[b].name;
+    if (x < y) return -1;
+    return x > y ? 1 : 0;
+  });
+}
+
+/** Positions of all items whose name starts with query, ascending: what a linear scan finds, via binary search over nameOrder(items). */
+export function prefixMatches(items: { name: string }[], order: number[], query: string): number[] {
   let lo = 0;
-  let hi = items.length;
+  let hi = order.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (items[mid].name < query) lo = mid + 1;
+    if (items[order[mid]].name < query) lo = mid + 1;
     else hi = mid;
   }
-  return lo;
+  let end = lo;
+  while (end < order.length && items[order[end]].name.startsWith(query)) end++;
+  return order.slice(lo, end).sort((a, b) => a - b);
 }
 
 interface XnEngine {
@@ -47,6 +62,7 @@ interface XnEngine {
 
 class XnIndex {
   items: SearchItem[];
+  order: number[];
 
   constructor(items: XnItem[]) {
     // items: [{ name, display }]. Sorted in-place by lowercase name.
@@ -55,16 +71,16 @@ class XnIndex {
       display: display ?? name,
     }));
     this.items.sort((a, b) => a.name.localeCompare(b.name));
+    this.order = nameOrder(this.items);
   }
 
   search(prefix: string, limit = 20): SearchItem[] {
     const query = String(prefix).toLowerCase();
     // Empty query returns the first `limit` items so `<lora:` or `__` alone shows a browsable list.
     if (!query) return this.items.slice(0, limit);
-    const start = lowerBound(this.items, query);
     const matches = [];
-    for (let i = start; i < this.items.length && matches.length < limit; i++) {
-      if (!this.items[i].name.startsWith(query)) break;
+    for (const i of prefixMatches(this.items, this.order, query)) {
+      if (matches.length >= limit) break;
       matches.push(this.items[i]);
     }
     // Substring fallback for 3+ char queries (extra-network names are usually short)

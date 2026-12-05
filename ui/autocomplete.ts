@@ -1,4 +1,4 @@
-import { xnEngine, lowerBound } from './autocomplete_xn';
+import { xnEngine, nameOrder, prefixMatches } from './autocomplete_xn';
 import { log } from './logger';
 import { gradioApp, onAfterUiUpdate, onOptionsChanged, executeCallbacks, optionsChangedCallbacks } from './script';
 import { timer } from './timers';
@@ -120,6 +120,9 @@ class TagIndex {
   translations: Map<string, { canonical: string; foreign: string }>;
   tagByName: Map<string, TagResult>;
   translationEntries: { name: string; foreign: string; canonical: string }[];
+  tagOrder: number[];
+  aliasOrder: number[];
+  translationOrder: number[];
 
   constructor(data: any) {
     this.categories = data.categories || {};
@@ -133,7 +136,8 @@ class TagIndex {
       aliases,
     }));
     this.tags.sort((a, b) => a.name.localeCompare(b.name));
-    // Alias index parallel to this.tags. Each entry has .name so lowerBound works on both.
+    this.tagOrder = nameOrder(this.tags);
+    // Alias index parallel to this.tags. Each entry has .name so prefixMatches works on both.
     this.aliasEntries = [];
     for (const tag of this.tags) {
       if (!tag.aliases || tag.aliases.length === 0) continue;
@@ -142,6 +146,7 @@ class TagIndex {
       }
     }
     this.aliasEntries.sort((a, b) => a.name.localeCompare(b.name));
+    this.aliasOrder = nameOrder(this.aliasEntries);
     // Optional translations companion: foreign_term -> canonical_tag_name.
     // tagByName is keyed on canonical lowercased name for O(1) resolution from a translation hit.
     this.translations = new Map();
@@ -152,10 +157,11 @@ class TagIndex {
         this.translations.set(foreign.toLowerCase(), { canonical: canonical.toLowerCase(), foreign });
       }
     }
-    // Sorted translation keys for prefix+substring scan via lowerBound.
+    // Sorted translation keys for prefix+substring scan via prefixMatches.
     this.translationEntries = [...this.translations.entries()]
       .map(([foreignLower, { canonical, foreign }]) => ({ name: foreignLower, foreign, canonical }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    this.translationOrder = nameOrder(this.translationEntries);
   }
 
   /** Prefix search with binary search across canonical names and aliases. Returns matches sorted by count descending. */
@@ -164,16 +170,14 @@ class TagIndex {
     if (!query) return [];
     // Canonical prefix matches
     const matches = [];
-    const start = lowerBound(this.tags, query);
-    for (let i = start; i < this.tags.length && matches.length < limit * 5; i++) {
-      if (!this.tags[i].name.startsWith(query)) break;
+    for (const i of prefixMatches(this.tags, this.tagOrder, query)) {
+      if (matches.length >= limit * 5) break;
       matches.push(this.tags[i]);
     }
     // Alias prefix matches. Annotate so render can show "canonical (alias)".
-    const aliasStart = lowerBound(this.aliasEntries, query);
-    for (let i = aliasStart; i < this.aliasEntries.length && matches.length < limit * 10; i++) {
+    for (const i of prefixMatches(this.aliasEntries, this.aliasOrder, query)) {
+      if (matches.length >= limit * 10) break;
       const entry = this.aliasEntries[i];
-      if (!entry.name.startsWith(query)) break;
       matches.push({ ...entry.tag, matchedVia: 'alias', matchedAlias: entry.display });
     }
     // Substring fallback (canonical + aliases) for 4+ char queries when prefix matching returned nothing.
@@ -188,10 +192,9 @@ class TagIndex {
     }
     // Translation lookup. Prefix scan over foreign terms, resolving to canonical tags when present.
     if (this.translationEntries.length > 0) {
-      const tStart = lowerBound(this.translationEntries, query);
-      for (let i = tStart; i < this.translationEntries.length && matches.length < limit * 10; i++) {
+      for (const i of prefixMatches(this.translationEntries, this.translationOrder, query)) {
+        if (matches.length >= limit * 10) break;
         const entry = this.translationEntries[i];
-        if (!entry.name.startsWith(query)) break;
         const canonicalTag = this.tagByName.get(entry.canonical);
         if (canonicalTag) matches.push({ ...canonicalTag, matchedVia: 'translation', matchedTerm: entry.foreign });
       }
