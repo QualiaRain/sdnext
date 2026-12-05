@@ -3050,6 +3050,53 @@ def test_select_weight_flip_calcs_on_accelerator():
     return True
 
 
+def test_select_repeated_request_keeps_strengths():
+    """An unchanged request skips the pass but still runs the stack reset; the winners it recomputes must use the requested strengths."""
+    import types
+    from modules import extra_networks
+    from modules.lora import extra_networks_lora, lora_load, lora_overrides
+    lin = torch.nn.Linear(IN_F, OUT_F, bias=False, dtype=torch.bfloat16, device=DEVICE)
+    with torch.no_grad():
+        lin.weight.copy_(torch.randn(OUT_F, IN_F, device=DEVICE) * 0.02)
+    lin.network_layer_name = 'lora_transformer_repeat'
+    lin.network_current_names = ()
+    W0 = lin.weight.detach().clone()
+    A1, B1, _D1 = make_delta(seed=83, sigma=1e-2)
+    A2, B2, _D2 = make_delta(seed=84, sigma=1e-2)
+    templates = {'r1': make_net('r1', lin, A1, B1), 'r2': make_net('r2', lin, A2, B2)}
+
+    def network_load(names, te_multipliers, unet_multipliers, dyn_dims, **_kwargs): # as lora_load builds them: fresh clones per request, strengths staged
+        l_common.loaded_networks.clear()
+        for name, te, unet, dyn in zip(names, te_multipliers, unet_multipliers, dyn_dims):
+            net = templates[name].clone()
+            net.pending_config = {'te': te, 'unet': unet, 'dyn': dyn}
+            l_common.loaded_networks.append(net)
+
+    saved = lora_load.network_load, lora_overrides.get_method, extra_networks_lora.infotext, extra_networks_lora.prompt
+    try:
+        lora_load.network_load = network_load
+        lora_overrides.get_method = lambda shorthash='': ('native', 'test')
+        extra_networks_lora.infotext = extra_networks_lora.prompt = lambda p: None
+        with mock_model(lin=lin), select_mode('klora', alpha=1.5):
+            handler = extra_networks_lora.ExtraNetworkLora()
+            p = types.SimpleNamespace(steps=20)
+            params = [extra_networks.ExtraNetworkParams(['r1', '0.6']), extra_networks.ExtraNetworkParams(['r2', '0.6'])]
+            selected = []
+            for job in range(3):
+                handler.activate(p, params)
+                strengths = [n.te_multiplier for n in l_common.loaded_networks]
+                assert strengths == [0.6, 0.6], f'job={job} strengths={strengths}'
+                lora_stack.reset(20)
+                selected.append(lin.weight.detach().clone())
+            assert not torch.equal(selected[0], W0), 'the schedule must have applied a winner'
+            assert all(torch.equal(w, selected[0]) for w in selected[1:]), 'an unchanged request must select the same weights'
+            handler.activate(p, [])
+            assert torch.equal(lin.weight.detach(), W0), 'removal must return the pristine weight'
+    finally:
+        lora_load.network_load, lora_overrides.get_method, extra_networks_lora.infotext, extra_networks_lora.prompt = saved
+    return True
+
+
 CAT_COMPILE = category('compile')
 
 
@@ -3747,7 +3794,7 @@ def run_tests():
                test_est_energy_matches_full_frobenius, test_select_weight_kind_plain_layer,
                test_select_gamma_tracks_live_entries, test_select_host_disabled_falls_back_to_sum, test_degradation_warning_rearms_on_settings_change, test_flip_lands_before_crossover_step,
                test_score_pair_chunked_precision, test_select_replay_from_cache_skips_calc, test_select_weight_replay_from_cache_skips_calc,
-               test_select_reset_reports_timing, test_select_weight_flip_calcs_on_accelerator]:
+               test_select_reset_reports_timing, test_select_weight_flip_calcs_on_accelerator, test_select_repeated_request_keeps_strengths]:
         run_test(CAT_SELECT, fn)
     log.warning('=== Compile ===')
     for fn in [test_factor_add_inside_compiled_graph, test_rank_bucket_graph_reuse, test_recompile_wall_resets_on_unload]:

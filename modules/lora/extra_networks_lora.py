@@ -355,6 +355,8 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
                 if len(include) == 0:
                     l.previously_loaded_networks = l.loaded_networks.copy()
                 shared.state.end(jobid)
+            else:
+                networks.promote_pending() # network_load rebuilt the loaded networks at default strength; select-mode flips read them until the next activation
 
         if has_changed:
             sd_hijack_te.prompt_cache.cache.clear()
