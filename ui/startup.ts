@@ -12,7 +12,7 @@ import { initModels, initSettings, loadInitialOpts } from './settings';
 import { initGallery } from './gallery';
 import { initImageViewer } from './imageViewer';
 import { reconnectUI } from './ui';
-import { setupExtraNetworks, showNetworks, applyStyles } from './extraNetworks';
+import { setupExtraNetworks, setCardSize, showNetworks, applyStyles } from './extraNetworks';
 import { initAutocomplete } from './autocomplete';
 import { setHints, disconnectHintsObserver } from './setHints';
 import { initContextMenu } from './contextMenus';
@@ -126,6 +126,7 @@ export async function initStartup() {
   await reconnectUI();
   await waitForOpts();
   await updateSubpath();
+  setCardSize(); // before the networks panel is first shown, Modern UI shows it before setupExtraNetworks runs
 
   executeCallbacks(uiReadyCallbacks);
 

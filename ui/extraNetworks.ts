@@ -740,6 +740,11 @@ export async function showNetworks() {
   log('showNetworks');
 }
 
+// card images are lazy: until the cards have their size, they lay out collapsed and the browser fetches every image that then looks close to the viewport
+export function setCardSize() {
+  document.documentElement.style.setProperty('--card-size', `${window.opts.extra_networks_card_size}px`);
+}
+
 export async function setupExtraNetworks() {
   setupExtraNetworksForTab('txt2img');
   setupExtraNetworksForTab('img2img');
@@ -770,7 +775,7 @@ export async function setupExtraNetworks() {
   registerPrompt('video', 'video_prompt');
   registerPrompt('video', 'video_neg_prompt');
   log('initNetworks', window.opts.extra_networks_card_size);
-  document.documentElement.style.setProperty('--card-size', `${window.opts.extra_networks_card_size}px`);
+  setCardSize();
 }
 
 window.applyStyles = applyStyles;

@@ -10954,6 +10954,9 @@ async function showNetworks() {
   }
   log("showNetworks");
 }
+function setCardSize() {
+  document.documentElement.style.setProperty("--card-size", `${window.opts.extra_networks_card_size}px`);
+}
 async function setupExtraNetworks() {
   setupExtraNetworksForTab("txt2img");
   setupExtraNetworksForTab("img2img");
@@ -10984,7 +10987,7 @@ async function setupExtraNetworks() {
   registerPrompt("video", "video_prompt");
   registerPrompt("video", "video_neg_prompt");
   log("initNetworks", window.opts.extra_networks_card_size);
-  document.documentElement.style.setProperty("--card-size", `${window.opts.extra_networks_card_size}px`);
+  setCardSize();
 }
 window.applyStyles = applyStyles;
 window.closeDetailsEN = closeDetailsEN;
@@ -16579,6 +16582,7 @@ async function initStartup() {
   await reconnectUI();
   await waitForOpts();
   await updateSubpath();
+  setCardSize();
   executeCallbacks(uiReadyCallbacks);
   if (window.opts.theme_type.toLowerCase().startsWith("modern") && window.waitForUiReady) await window.waitForUiReady();
   startupPromises.push(Promise.resolve(initLogMonitor()));
