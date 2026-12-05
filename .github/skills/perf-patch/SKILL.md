@@ -26,7 +26,7 @@ Every candidate goes through two independent roles. The builder must first prove
    - before and after measurement of the gain, paired and interleaved on a noisy machine
    - equivalence: identical outputs, responses or files where they should be; the end-to-end hash check when startup, model loading, generation, saving or the server is touched
    - an app start with the patch, comparing the log with an unpatched start for new errors or warnings
-   - lint: `ruff check` and `pylint` on changed Python files must not add findings compared with the unpatched files; `eslint:core`, `tsc:core` and `build:core` with pnpm for TypeScript
+   - lint: `ruff check` and `pylint` on changed Python files must not add findings compared with the unpatched files; `npx eslint ui/` (or `npm run lint:ui`), `tsc:core` and `build:core` with pnpm for TypeScript
    - the offline tests in `test/` that touch the changed module
 4. Hand over: `git -C <copy> diff HEAD -- <changed source files> > tmp/perf/patches/<id>.diff`. Use `<id>.1.diff`, `<id>.2.diff` for stacked parts, each measured on its own. Leave `ui/dist` out of the patch (it is rebuilt when landing). Confirm the patch applies to a fresh copy with `git apply --check`. Stop your server.
 

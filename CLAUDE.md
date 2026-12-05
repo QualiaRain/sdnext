@@ -7,11 +7,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 SD.Next is an all-in-one WebUI for AI image and video generation built on Stable Diffusion and dozens of other diffusion model families. It is a Python backend (Torch for inference, FastAPI for API routes, Gradio for UI components) with a TypeScript/CSS frontend.
 
 Detailed agent instructions already exist in this repo and take precedence for their areas:
-- `.github/copilot-instructions.md` — general guidelines (also referenced by `AGENTS.md`)
-- `.github/instructions/core.instructions.md` — Python core runtime, startup, model loading, API, device logic
+- `AGENTS.md` and `.github/copilot-instructions.md` — general guidelines (two copies of the same text), with an index of the instruction files
+- `.github/instructions/core.instructions.md` — Python core runtime, startup, shared state, device logic
+- `.github/instructions/processing.instructions.md`, `model-loading.instructions.md`, `lora.instructions.md`, `scheduler.instructions.md`, `sdnq.instructions.md` — generation workflow, model detection/loading/offload, LoRA, schedulers, SDNQ quantization
+- `.github/instructions/api.instructions.md`, `chat.instructions.md` — FastAPI routes and contracts, the optional chat feature
 - `.github/instructions/ui.instructions.md` — frontend TypeScript/HTML/CSS, build and lint commands, localization, modernui/kanvas extensions
-- `.github/instructions/hints.instructions.md` — typography rules for hint text in `ui/locale/locale_en.json`
-- `.github/skills/README.md` — repo-local skills for recurring tasks (porting models/pipelines, debugging model loading, auditing API/schedulers/scripts, lint workflow, etc.). Check this index before starting model-integration or audit work.
+- `.github/instructions/hints.instructions.md`, `wiki.instructions.md` — hint text in `ui/locale/locale_en.json`, wiki Markdown
+- `.github/skills/README.md` — repo-local skills for recurring tasks (porting models/pipelines, debugging model loading, auditing API/schedulers/scripts, lint workflow, performance work, syncing this fork, etc.). Check this index before starting model-integration, audit or performance work.
 
 ## Commands
 
@@ -20,21 +22,20 @@ A Python `venv` must be active for all Python commands: `source venv/bin/activat
 ```bash
 python launch.py                # full startup (server at :7860); debug logging is on by default, SD_NODEBUG=1 turns it off
 python launch.py --test         # startup self-test without serving (also: npm run test)
-npm run lint                    # full sequence: pre-commit, eslint, tsc, ruff, pylint
-npm run full                    # lint plus codespell, ty and pyright
-npm run ruff                    # ruff check
-npm run pylint                  # pylint over *.py modules pipelines scripts extensions-builtin
-npm run eslint                  # eslint for core ui/, modernui and kanvas (eslint:core, eslint:modernui, eslint:kanvas)
-npm run tsc                     # TypeScript type check (tsc:core, tsc:modernui, tsc:kanvas)
-npm run build                   # rebuild UI bundles (build:core -> ui/dist/, build:modernui, build:kanvas)
-npm run precommit               # pre-commit run --all-files (line endings, whitespace, json/yaml checks)
-npm run pyright                 # pyright type check (alternative: npm run ty)
-npm run codespell               # spelling check
-npm run compile                 # python test/test-compile.py
-npm run todo                    # list TODO markers in *.py modules/ pipelines/
+npm run lint                    # full sequence: pre-commit, eslint (ui, modernui, kanvas), tsc, ruff, pylint, codespell, ty, markdown
+npm run lint:ruff               # ruff check
+npm run lint:pylint             # pylint over *.py modules pipelines scripts extensions-builtin
+npm run lint:ui                 # eslint for the root config (core ui/, json, markdown, css), then modernui and kanvas
+npm run tsc:ui                  # TypeScript type check (tsc:core, tsc:modernui, tsc:kanvas)
+npm run build:ui                # rebuild UI bundles (build:core -> ui/dist/, build:modernui, build:kanvas)
+npm run lint:precomit           # pre-commit run --all-files (line endings, whitespace, json/yaml checks); the script name is spelled this way
+npm run lint:pyright            # pyright type check (alternative: npm run lint:ty)
+npm run lint:codespell          # spelling check
+npm run test:compile            # python test/test-compile.py
+npm run run:todo                # list TODO markers in *.py modules/ pipelines/
 ```
 
-Lint individual files directly with `ruff check <file>` and `pylint <file>` (after activating venv). When fixing lint, follow the order in `.github/skills/fix-lint/SKILL.md` (pre-commit, eslint, ruff, pylint) and skip findings explicitly marked with `TODO`.
+Lint individual files directly with `ruff check <file>` and `pylint <file>` (after activating venv). When fixing lint, follow the order in `.github/skills/fix-lint/SKILL.md` and skip findings explicitly marked with `TODO`.
 
 ### Tests
 
@@ -82,14 +83,14 @@ python test/test-generation-api.py                    # individual test scripts
 - `scripts/*.py` are dynamically loaded plug-ins subclassing `Script` from `modules/scripts_manager.py` (key overrides: `title`, `show`, `ui`, then `run` or `process`). `ui()` outputs must match `run()`/`process()` parameters.
 - `extensions-builtin/` holds bundled extensions as git submodules, notably `sdnext-modernui` (the actual UI; has its own eslint/tsc/build setup) and `sdnext-kanvas`. User extensions load from `extensions/`; do not inspect or modify files there unless asked.
 - The core frontend is TypeScript in `ui/*.ts`, bundled by `npm run build:core` into `ui/dist/sdnext.mjs`. Never edit built output (`ui/dist/`, `extensions-builtin/*/javascript/`); change the source and rebuild. Styles are in `ui/css/`, static assets in `ui/assets/`.
-- UI strings/hints live in `ui/locale/locale_en.json`; add or change user-facing text there (see `.github/instructions/hints.instructions.md`). The other `ui/locale/locale_*.json` files are generated translations and `override_*.json` are manual overrides: do not edit either. Locale tooling: `npm run localize` (`test/localize.mjs`).
+- UI strings/hints live in `ui/locale/locale_en.json`; add or change user-facing text there (see `.github/instructions/hints.instructions.md`). The other `ui/locale/locale_*.json` files are generated translations and `override_*.json` are manual overrides: do not edit either. Locale tooling: `npm run run:localize` (`test/localize.mjs`).
 
 ## Conventions
 
 - **PRs target the `dev` branch**, never `master`. Do not include unrelated edits or submodule changes.
 - Code style intentionally diverges from default linters: long lines are allowed (ruff line-length 250, E501/pylint line-too-long disabled), bare/broad excepts are tolerated, imports may be mid-file. Prefer matching nearby code over generic style rules — `pyproject.toml` is the authority for what's enforced.
 - Many directories under `modules/`, `pipelines/`, and `scripts/` are vendored third-party code excluded from pylint/ty (see ignore lists in `pyproject.toml`); don't reformat or lint-fix them.
-- Behavior is driven by `SD_*` environment variables (e.g. `SD_LOAD_DEBUG`, `SD_INSTALL_DEBUG`) — respect these instead of hardcoding platform/model assumptions. `npm run debug` lists known debug flags.
+- Behavior is driven by `SD_*` environment variables (e.g. `SD_LOAD_DEBUG`, `SD_INSTALL_DEBUG`) — respect these instead of hardcoding platform/model assumptions. `npm run run:debug` lists known debug flags.
 - Temporary scripts or markdown reports go in `tmp/`; reusable test scripts go in `test/`; follow existing CLI/API tool patterns in `cli/` when adding automation.
 - Logging uses `from modules.logger import log` with f-string style `key=value` formatting.
 - Project documentation markdown lives in the `wiki/` submodule (see the `update-docs` skill; developer guidelines are `wiki/Dev-*.md`, indexed in `wiki/Dev-Home.md`); model reference catalogs live in `data/reference-*.json` (see the `reference-catalog` skill).

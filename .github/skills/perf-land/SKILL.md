@@ -26,7 +26,7 @@ Turn accepted patches into one commit each on the working branch, verify the com
    Choose the granularity with the user: one commit per fix (easiest to cherry-pick upstream) or themed commits (one per area such as page load, startup, generation, installer). For a themed commit, apply and check each patch on its own first, then commit them together with a body that lists every change with its own measured effect.
 3. For each candidate:
    - `git apply --3way <patch>`; check `git diff --stat` lists only the intended files.
-   - If `ui/*.ts` changed, rebuild with `pnpm run build:core` (Node 24 or newer) and include `ui/dist/sdnext.mjs` and its map in the same commit. Run `eslint:core` and `tsc:core`.
+   - If `ui/*.ts` changed, rebuild with `pnpm run build:core` (Node 24 or newer) and include `ui/dist/sdnext.mjs` and its map in the same commit. Run `npx eslint ui/` (or `npm run lint:ui`) and `npm run tsc:core`.
    - Lint changed Python files with `venv/bin/ruff check <files>` and `venv/bin/pylint <files>`; no new findings.
    - Run the offline tests in `test/` that touch the changed modules.
    - Stage by explicit path (`git add <files>`), never `git add -A` or `commit -a`.
