@@ -3,6 +3,7 @@ import html
 import os
 import re
 import shutil
+import inspect
 import platform
 import subprocess
 from weakref import WeakSet
@@ -443,6 +444,9 @@ def create_refresh_button(refresh_component, refresh_method, refreshed_args = No
             args = refreshed_args
         for k, v in args.items():
             setattr(refresh_component, k, v)
+        accepted = inspect.signature(refresh_component.update).parameters
+        if not any(p.kind == p.VAR_KEYWORD for p in accepted.values()):
+            args = {k: v for k, v in args.items() if k in accepted} # creation-only args such as multiselect: gradio passes an update to the component's update(), which rejects them
         return gr.update(**args)
 
     refresh_button = ui_components.ToolButton(value=ui_symbols.refresh, elem_id=elem_id, visible=visible)
