@@ -142,6 +142,20 @@ def set_pipe(p, has_models, unit_type, selected_models, active_model, active_str
     return pipe
 
 
+def activate_pipe():
+    """Make the control pipeline the active model, keeping the loaded model to restore when the generation ends."""
+    global original_pipeline # pylint: disable=global-statement
+    if pipe.__class__.__name__ != shared.sd_model.__class__.__name__:
+        original_pipeline = shared.sd_model
+        shared.sd_model = pipe
+        sd_models.move_model(shared.sd_model, shared.device)
+        debug_log(f'Control device={devices.device} dtype={devices.dtype}')
+        sd_models.copy_diffuser_options(shared.sd_model, original_pipeline) # copy options from original pipeline
+        sd_models.set_diffuser_options(shared.sd_model)
+    else:
+        original_pipeline = None
+
+
 def check_active(p, unit_type: str, units: list[unit.Unit]):
     active_process: list[processors.Processor] = [] # all active preprocessors
     active_model: list[controlnet.ControlNet | xs.ControlNetXS | t2iadapter.Adapter] = [] # all active models
@@ -435,7 +449,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     if scheduler != 'none':
         log.debug('Scheduler: start task')
-    global pipe, original_pipeline # pylint: disable=global-statement
+    global pipe # pylint: disable=global-statement
     if 'refine' in state:
         enable_hr = True
 
@@ -659,15 +673,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     # set pipeline
     if pipe is None:
         return [], '', '', 'Pipeline not set'
-    elif pipe.__class__.__name__ != shared.sd_model.__class__.__name__:
-        original_pipeline = shared.sd_model
-        shared.sd_model = pipe
-        sd_models.move_model(shared.sd_model, shared.device)
-        debug_log(f'Control device={devices.device} dtype={devices.dtype}')
-        sd_models.copy_diffuser_options(shared.sd_model, original_pipeline) # copy options from original pipeline
-        sd_models.set_diffuser_options(shared.sd_model)
-    else:
-        original_pipeline = None
+    activate_pipe()
 
     try:
         with devices.inference_context():
@@ -706,7 +712,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                     if pipe is None: # pipe may have been reset externally
                         if video_frames is None:
                             break # non-video: pipeline was consumed, no need to re-process remaining inputs
-                        pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits)
+                        pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
+                        if pipe is None:
+                            frame = None # ends the run: a pipeline that could not be built for this input will not build for the next
+                            break
+                        activate_pipe() # the previous generation restored the loaded model
                         debug_log(f'Control pipeline reinit: class={pipe.__class__.__name__}')
 
                     pipe.restore_pipeline = restore_pipeline
