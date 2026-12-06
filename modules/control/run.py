@@ -135,6 +135,8 @@ def set_pipe(p, has_models, unit_type, selected_models, active_model, active_str
         pipe = shared.sd_model
         instance = None
     if (pipe is not None) and (pipe.__class__.__name__ != shared.sd_model.__class__.__name__):
+        if not hasattr(shared.sd_model, 'loaded_loras'):
+            shared.sd_model.loaded_loras = {} # the control pipeline runs on the same weights, so both keep one record of the loras applied to them
         sd_models.copy_diffuser_options(pipe, shared.sd_model) # copy options from original pipeline
     debug_log(f'Control: run type={unit_type} models={has_models} pipe={pipe.__class__.__name__ if pipe is not None else None}')
     return pipe

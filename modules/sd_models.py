@@ -1722,8 +1722,9 @@ def clear_caches(full: bool = False):
     prompt_parser_diffusers.cache.clear()
     sd_hijack_te.prompt_cache.cache.clear()
     memstats.reset_stats()
-    lora_common.loaded_networks.clear()
-    lora_common.previously_loaded_networks.clear()
+    if full or not lora_common.last_fuse: # a fused set has no copy to restore from, so its record stays until a later activation takes the set off the weights
+        lora_common.loaded_networks.clear()
+        lora_common.previously_loaded_networks.clear()
     lora_load.lora_cache.clear()
     fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
     log.debug(f'Cache clear: full={full} fn={fn}')

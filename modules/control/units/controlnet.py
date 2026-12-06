@@ -549,7 +549,7 @@ class ControlNetPipeline():
         debug_log(f'Control {what} pipeline: class={self.pipeline.__class__.__name__} time={t1-t0:.2f}')
 
     def restore(self):
-        if self.pipeline is not None and hasattr(self.pipeline, 'unload_lora_weights'):
+        if self.pipeline is not None and self.pipeline is self.orig_pipeline and hasattr(self.pipeline, 'unload_lora_weights'): # control-lora loaded into the model itself; a wrapper shares the model's lora adapters with txt2img
             self.pipeline.unload_lora_weights()
         self.pipeline = None
         return self.orig_pipeline
