@@ -220,6 +220,11 @@ class Api:
             if self.queued_limiter is None: # created inside the event loop: older anyio cannot create one outside it
                 self.queued_limiter = anyio.CapacityLimiter(40) # the size of the shared pool these requests ran in before
             return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs), limiter=self.queued_limiter)
+        try: # fastapi cites the endpoint of a validation error with the file of the function it calls, this wrapper, and the line of fn: give it the location of fn
+            from fastapi import routing
+            routing._endpoint_context_cache[id(queued_endpoint)] = dict(routing._extract_endpoint_context(fn)) # pylint: disable=protected-access
+        except Exception:
+            pass
         return queued_endpoint
 
     def add_auth(self, host: str, user: str, method: str):
