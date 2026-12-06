@@ -1,4 +1,5 @@
 import os
+import json
 import gradio as gr
 from modules import timer, shared, paths, theme, sd_models, modelloader, generation_parameters_copypaste, call_queue, script_callbacks
 from modules import ui_common, ui_loadsave, ui_history, ui_storage, ui_benchmark, ui_components, ui_symbols
@@ -6,6 +7,7 @@ from modules.logger import log
 
 
 text_settings = None # holds json of entire shared.opts
+settings_loaded = None # holds json of the values this page last loaded into the settings components
 ui_system_tabs = None # required for system-info
 dummy_component = gr.Textbox(visible=False, value='dummy')
 loadsave = ui_loadsave.UiLoadsave(shared.cmd_opts.ui_config)
@@ -119,13 +121,30 @@ def create_dirty_indicator(key, keys_to_reset, **kwargs):
     return indicator
 
 
-def run_settings(*args):
+pushed_keys = {'sd_model_checkpoint', 'sd_model_refiner', 'sd_vae', 'sd_unet', 'sd_unet_secondary', 'sd_text_encoder'} # other events in the page write new values into these components, so they are left out of the record and always applied
+
+
+def dump_loaded(values):
+    try:
+        return json.dumps({k: v for k, v in values.items() if k not in shared.opts.secrets and k not in pushed_keys}, default=str)
+    except Exception:
+        return '{}' # without a record of loaded values every component value is applied
+
+
+def run_settings(loaded_json, *args):
     options_count = len(shared.opts.data_labels)
     if len(args) != options_count or len(components) != options_count or len(settings_keys) != options_count or set(settings_keys) != set(shared.opts.data_labels):
         message = f'Settings not applied: count mismatch options={options_count} values={len(args)} components={len(components)} keys={len(settings_keys)}'
         log.error(message)
-        return shared.opts.dumpjson(), message
+        return shared.opts.dumpjson(), gr.update(), message
+    try:
+        loaded = json.loads(loaded_json or '{}')
+    except Exception:
+        loaded = {}
+    if not isinstance(loaded, dict):
+        loaded = {}
     changed = []
+    kept = []
     for key, value, comp in zip(settings_keys, args, components, strict=True):
         if comp == dummy_component or value=='dummy': # or getattr(comp, 'visible', True) is False or key in hidden_list:
             # actual = shared.opts.data.get(key, None)  # ensure the key is in data
@@ -135,8 +154,16 @@ def run_settings(*args):
         if not shared.opts.same_type(value, shared.opts.data_labels[key].default):
             log.error(f'Setting bad value: {key}={value} expecting={type(shared.opts.data_labels[key].default).__name__}')
             continue
+        if key in loaded and loaded[key] == value: # not edited in this page: keep the current value, which the api or another page may have changed since this page loaded it
+            if shared.opts.get(key) != value:
+                kept.append(key)
+            continue
         if shared.opts.set(key, value):
             changed.append(key)
+        if shared.opts.get(key) == value:
+            loaded[key] = value # this page and the server agree on the value now
+    if len(kept) > 0:
+        log.debug(f'Settings: kept={kept} changed outside this page')
     if shared.opts.cuda_compile_backend == "olive-ai":
         from modules.onnx_impl import install_olive, initialize_onnx_pipelines
         install_olive()
@@ -150,8 +177,8 @@ def run_settings(*args):
             log.info(f'Settings: changed={len(changed)} {changed}')
     except RuntimeError:
         log.error(f'Settings failed: change={len(changed)} {changed}')
-        return shared.opts.dumpjson(), f'{len(changed)} Settings changed without save: {", ".join(changed)}'
-    return shared.opts.dumpjson(), f'{len(changed)} Settings changed{": " if len(changed) > 0 else ""}{", ".join(changed)}'
+        return shared.opts.dumpjson(), dump_loaded(loaded), f'{len(changed)} Settings changed without save: {", ".join(changed)}'
+    return shared.opts.dumpjson(), dump_loaded(loaded), f'{len(changed)} Settings changed{": " if len(changed) > 0 else ""}{", ".join(changed)}'
 
 model_keys_validated = {'sd_model_checkpoint', 'sd_model_refiner', 'sd_vae', 'sd_unet', 'sd_text_encoder'}
 
@@ -203,6 +230,8 @@ def create_ui(disabled_tabs=None):
     log.debug('UI initialize: tab=settings')
     global text_settings # pylint: disable=global-statement
     text_settings = gr.Textbox(elem_id="settings_json", elem_classes=["settings_json"], value=lambda: shared.opts.dumpjson(), visible=False)
+    global settings_loaded # pylint: disable=global-statement
+    settings_loaded = gr.Textbox(value='{}', visible=False) # filled by the page load event with the values it loads into the components
 
     def unload_sd_weights():
         sd_models.unload_model_weights(op='model')
@@ -349,9 +378,9 @@ def create_ui(disabled_tabs=None):
     if request_notifications:
         request_notifications.click(fn=lambda: None, inputs=[], outputs=[], _js='function(){}')
     settings_submit.click(
-        fn=call_queue.wrap_gradio_call(run_settings, extra_outputs=[gr.update()], track_state=False),
-        inputs=components,
-        outputs=[text_settings, result],
+        fn=call_queue.wrap_gradio_call(run_settings, extra_outputs=[gr.update(), gr.update()], track_state=False),
+        inputs=[settings_loaded] + components,
+        outputs=[text_settings, settings_loaded, result],
     )
     if defaults_submit:
         defaults_submit.click(fn=lambda: shared.restore_defaults(restart=True), _js="() => { restartReload(); }")
@@ -509,12 +538,13 @@ def create_quicksettings(interfaces):
         component_keys = [k for k in shared.opts.data_labels.keys() if k in shared.settings_components]
 
         def get_settings_values():
-            return [get_value_for_setting(key) for key in component_keys]
+            updates = [get_value_for_setting(key) for key in component_keys]
+            return [dump_loaded({key: update['value'] for key, update in zip(component_keys, updates, strict=True)})] + updates
 
         ui_app.load(
             fn=get_settings_values,
             inputs=[],
-            outputs=[shared.settings_components[k] for k in component_keys if shared.settings_components[k] is not None],
+            outputs=[settings_loaded] + [shared.settings_components[k] for k in component_keys if shared.settings_components[k] is not None],
             queue=False,
         )
 
