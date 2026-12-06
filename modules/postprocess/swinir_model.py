@@ -114,6 +114,8 @@ def upscale(
 
 
 def inference(img, model, tile, tile_overlap, window_size, scale):
+    if tile == 0: # upscaler tile size 0 means no tiling, as for the other upscalers
+        return model(img).type_as(img)
     # test the image tile by tile
     b, c, h, w = img.size()
     tile = min(tile, h, w)
