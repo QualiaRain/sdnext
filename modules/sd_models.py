@@ -1648,7 +1648,10 @@ def reload_text_encoder(initial=False):
         reload_model_weights(force=True)
         return
     loaded_te = te
-    clear_caches(full=True)
+    clear_caches(full=True, keep_lora=not initial) # a swap on the loaded model keeps its other weights, and with them any fused lora sets
+    sd_model = getattr(shared.sd_model, 'pipe', shared.sd_model)
+    if not initial and hasattr(sd_model, 'loaded_loras'):
+        sd_model.loaded_loras.clear() # the new encoder carries none of the applied sets, so the same tags must apply again
     apply_balanced_offload(shared.sd_model)
 
 
@@ -1716,13 +1719,13 @@ def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='
         return None # should not be here
 
 
-def clear_caches(full: bool = False):
+def clear_caches(full: bool = False, keep_lora: bool = False):
     from modules import prompt_parser_diffusers, memstats, sd_offload_state
     from modules.lora import lora_common, lora_load
     prompt_parser_diffusers.cache.clear()
     sd_hijack_te.prompt_cache.cache.clear()
     memstats.reset_stats()
-    if full or not lora_common.last_fuse: # a fused set has no copy to restore from, so its record stays until a later activation takes the set off the weights
+    if (full and not keep_lora) or not lora_common.last_fuse: # a fused set has no copy to restore from, so its record stays until a later activation takes the set off the weights; keep_lora: a full clear that keeps the base weights
         lora_common.loaded_networks.clear()
         lora_common.previously_loaded_networks.clear()
     lora_load.lora_cache.clear()
@@ -1736,7 +1739,7 @@ def unload_model_weights(op='model'):
     with load_lock:
         fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
         if model_data.sd_model or model_data.sd_refiner:
-            clear_caches(full=True)
+            clear_caches(full=True, keep_lora=(op == 'refiner') and model_data.sd_model is not None) # loras apply to the base model only, which a refiner unload keeps
             devices.torch_reset()
         if shared.compiled_model_state is not None:
             shared.compiled_model_state.compiled_cache.clear()
