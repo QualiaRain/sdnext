@@ -42,4 +42,4 @@ class ExtraNetworksPageVAEs(ui_extra_networks.ExtraNetworksPage):
         return records
 
     def allowed_directories_for_previews(self):
-        return [v for v in [shared.opts.vae_dir] if v is not None]
+        return [v for v in [shared.get_folder('vae_dir')] if v is not None]

@@ -1092,7 +1092,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
 
         from modules import textual_inversion
         sd_model.embedding_db = textual_inversion.EmbeddingDatabase()
-        sd_model.embedding_db.add_embedding_dir(shared.opts.embeddings_dir)
+        sd_model.embedding_db.add_embedding_dir(shared.get_folder('embeddings_dir'))
         sd_model.embedding_db.load_textual_inversion_embeddings(force_reload=True)
         timer.load.record("embeddings")
 

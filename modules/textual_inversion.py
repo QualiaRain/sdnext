@@ -199,7 +199,7 @@ class Embedding:
         self.tag = name
         self.step = step
         self.filename = filename
-        self.basename = os.path.relpath(filename, shared.opts.embeddings_dir) if filename is not None else None
+        self.basename = os.path.relpath(filename, shared.get_folder('embeddings_dir')) if filename is not None else None
         self.shape = None
         self.vectors = 0
         self.cached_checksum = None

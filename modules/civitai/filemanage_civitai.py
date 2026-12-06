@@ -104,7 +104,7 @@ def loader_kind(filename: str) -> str | None:
     """Model loader that lists this file, judged by the folder it is in."""
     from modules import shared, paths
     ckpt_roots = (getattr(shared.opts, 'ckpt_dir', ''), os.path.join(paths.models_path, 'Stable-diffusion'))
-    if path_under(filename, getattr(shared.opts, 'vae_dir', '')) or path_under(filename, os.path.join(paths.models_path, 'VAE')):
+    if path_under(filename, shared.get_folder('vae_dir')) or path_under(filename, os.path.join(paths.models_path, 'VAE')):
         return 'vae'
     if filename.endswith('.vae.safetensors') and any(path_under(filename, root) for root in ckpt_roots):
         return 'vae'
@@ -166,7 +166,7 @@ def loader_root(kind: str) -> str | None:
     """Folder the loader of kind lists, or None for a kind no loader owns."""
     from modules import shared, paths
     if kind == 'vae':
-        return getattr(shared.opts, 'vae_dir', '') or os.path.join(paths.models_path, 'VAE')
+        return shared.get_folder('vae_dir') or os.path.join(paths.models_path, 'VAE')
     if kind == 'unet':
         return getattr(shared.opts, 'unet_dir', '')
     if kind == 'lora':

@@ -94,18 +94,18 @@ def get_filename(filepath: str):
 
 def refresh_vae_list():
     global vae_path # pylint: disable=global-statement
-    vae_path = shared.opts.vae_dir
+    vae_path = shared.get_folder('vae_dir')
     vae_dict.clear()
     vae_paths = []
     if sd_models.model_path is not None and os.path.isdir(sd_models.model_path):
         vae_paths += [os.path.join(sd_models.model_path, 'VAE', '**/*.vae.safetensors')]
     if shared.opts.ckpt_dir is not None and os.path.isdir(shared.opts.ckpt_dir):
         vae_paths += [os.path.join(shared.opts.ckpt_dir, '**/*.vae.safetensors')]
-    if shared.opts.vae_dir is not None and os.path.isdir(shared.opts.vae_dir):
-        vae_paths += [os.path.join(shared.opts.vae_dir, '**/*.safetensors')]
+    if vae_path is not None and os.path.isdir(vae_path):
+        vae_paths += [os.path.join(vae_path, '**/*.safetensors')]
     vae_paths += [
         os.path.join(sd_models.model_path, 'VAE', '**/*.json'),
-        os.path.join(shared.opts.vae_dir, '**/*.json'),
+        os.path.join(vae_path, '**/*.json'),
     ]
     candidates = []
     for path in vae_paths:

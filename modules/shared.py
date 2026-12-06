@@ -130,6 +130,13 @@ def is_url(string):
     return all([parsed_url.scheme, parsed_url.netloc])
 
 
+def get_folder(name: str):
+    """folder setting such as embeddings_dir: its launch flag (--embeddings-dir or SD_EMBEDDINGSDIR) wins for the session until the setting is changed; an empty flag counts as not given"""
+    if getattr(cmd_args.parsed, name, None): # a settings change reaches cmd_opts through the onchange in cmd_args.settings_args
+        return getattr(cmd_opts, name)
+    return getattr(opts, name)
+
+
 def refresh_checkpoints():
     from modules.sd_models import list_models # pylint: disable=W0621
     return list_models()

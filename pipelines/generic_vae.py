@@ -25,7 +25,7 @@ def load_vae_override(pipe, load_config=None, override_cls=None, override_args=N
     load_args, quant_args = model_quant.get_dit_args(load_config, module='VAE')
     log.info(f'Load model: vae="{shared.opts.sd_vae}" cls={cls.__name__} args={load_args} quant={quant_args}')
     try:
-        fn = os.path.join(shared.opts.vae_dir, shared.opts.sd_vae)
+        fn = os.path.join(shared.get_folder('vae_dir'), shared.opts.sd_vae)
         vae = cls.from_single_file(
             fn,
             cache_dir=shared.opts.hfcache_dir,
