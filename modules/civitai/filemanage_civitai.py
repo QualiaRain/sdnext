@@ -46,6 +46,20 @@ def is_full_checkpoint_base(base_model: str) -> bool:
     return base_model in FULL_CHECKPOINT_BASES or base_model.startswith(FULL_CHECKPOINT_PREFIXES)
 
 
+# folder settings with a launch flag the loaders follow (--vae-dir, --embeddings-dir, --lora-dir or their SD_* variables)
+FLAG_FOLDERS = ('vae_dir', 'embeddings_dir', 'lora_dir')
+
+
+def configured_folder(opt_attr: str | None) -> str:
+    """Folder a type saves into: the one its loader lists, which is the launch flag when given (shared.get_folder), else the setting."""
+    from modules import shared
+    if not opt_attr:
+        return ''
+    if opt_attr in FLAG_FOLDERS:
+        return shared.get_folder(opt_attr) or ''
+    return getattr(shared.opts, opt_attr, '') or ''
+
+
 def get_type_folder(model_type: str, base_model: str = '') -> Path:
     from modules import shared, paths
     # Check for user-configured type folder overrides
@@ -67,10 +81,9 @@ def get_type_folder(model_type: str, base_model: str = '') -> Path:
     opt_attr, fallback_dir = TYPE_MAP.get(model_type, ('ckpt_dir', 'Stable-diffusion'))
     if model_type == 'Checkpoint' and base_model and not is_full_checkpoint_base(base_model):
         opt_attr, fallback_dir = 'unet_dir', 'UNET'
-    if opt_attr:
-        configured = getattr(shared.opts, opt_attr, '') or ''
-        if configured:
-            return Path(configured)
+    configured = configured_folder(opt_attr)
+    if configured:
+        return Path(configured)
     return Path(paths.models_path) / fallback_dir
 
 
@@ -88,7 +101,7 @@ def iter_type_roots() -> set[Path]:
         except Exception:
             pass
     for opt_attr, fallback_dir in set(TYPE_MAP.values()) | {('unet_dir', 'UNET')}:
-        configured = (getattr(shared.opts, opt_attr, '') or '') if opt_attr else ''
+        configured = configured_folder(opt_attr)
         roots.add(Path(configured) if configured else Path(paths.models_path) / fallback_dir)
     return {r for r in roots if r.is_dir()}
 
