@@ -1,4 +1,6 @@
+import functools
 from typing import Any
+from fastapi.concurrency import run_in_threadpool
 from modules.shared import opts
 
 
@@ -21,6 +23,19 @@ def set_options(req: dict[str, Any]):
         updated.append({k: opts.set(k, v)})
     opts.save()
     return {"updated": updated}
+
+def changes_queued_option(req: dict[str, Any]):
+    """whether set_options would run an onchange that waits for the generation queue (call_queue.wrap_queued_call), with the change test of opts.set"""
+    for k, v in req.items():
+        info = opts.data_labels.get(k)
+        if info is None or not getattr(getattr(info, 'onchange', None), 'queued', False):
+            continue
+        current = opts.secrets.get(k) if k in opts.secrets else opts.data.get(k)
+        if current is None:
+            current = info.default
+        if current != v:
+            return True
+    return False
 
 def get_options_info():
     """
@@ -90,5 +105,11 @@ def get_options_info():
 
 def register_api(api):
     api.add_api_route("/sdapi/v1/options", get_options, methods=["GET"], response_model=dict, tags=["Server"])
-    api.add_api_route("/sdapi/v1/options", set_options, methods=["POST"], tags=["Server"])
+    set_options_queued = api.run_queued(set_options)
+    @functools.wraps(set_options)
+    async def set_options_route(req: dict[str, Any]): # a change that waits for the generation queue runs in the pool of queued requests, any other in the shared pool as before
+        if changes_queued_option(req):
+            return await set_options_queued(req)
+        return await run_in_threadpool(set_options, req)
+    api.add_api_route("/sdapi/v1/options", set_options_route, methods=["POST"], tags=["Server"])
     api.add_api_route("/sdapi/v1/options-info", get_options_info, methods=["GET"], tags=["Server"])

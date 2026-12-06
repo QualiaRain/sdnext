@@ -44,6 +44,7 @@ def wrap_queued_call(func):
         with Queue():
             res = func(*args, **kwargs)
         return res
+    f.queued = True # an option onchange wrapped this way waits for the generation queue: the options api runs such a change in the pool of queued requests
     return f
 
 
