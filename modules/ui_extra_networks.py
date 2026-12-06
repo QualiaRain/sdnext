@@ -1187,7 +1187,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         pages = []
         for page in get_pages():
             if page.title != title:
-                pages.append(page.html)
+                pages.append(page.html if skip_indexing else gr.update()) # the browser already has the other pages; with build on first access they can still be empty in this tab, so send them
                 continue
             page.page_time = 0
             page.refresh_time = 0
