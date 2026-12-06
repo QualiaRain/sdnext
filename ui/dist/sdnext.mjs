@@ -12535,7 +12535,7 @@ function openSettingsSection(sectionId) {
   section?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 window.openSettingsSection = openSettingsSection;
-function markIfModified(setting_name, value) {
+function updateModifiedIndicator(setting_name, value) {
   if (!opts_metadata[setting_name]) return;
   const elem = gradioApp().getElementById(`modification_indicator_${setting_name}`);
   if (!elem) return;
@@ -12564,6 +12564,41 @@ function markIfModified(setting_name, value) {
 `;
   if (saved.size > 0) tab_nav_indicator.title += `${saved.size} custom values
 ${unsaved.size} default values`;
+}
+var loadedText = "";
+var loadedRecord = {};
+function readLoadedRecord() {
+  const textarea = gradioApp().querySelector("#settings_loaded textarea");
+  if (!textarea) return [null, {}];
+  if (textarea.value !== loadedText) {
+    try {
+      const parsed = JSON.parse(textarea.value || "{}");
+      loadedRecord = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      loadedRecord = {};
+    }
+    loadedText = textarea.value;
+  }
+  return [textarea, loadedRecord];
+}
+function forgetLoadedSettings(keys) {
+  const [textarea, record] = readLoadedRecord();
+  const known = keys.filter((key) => Object.hasOwn(record, key));
+  if (!textarea || known.length === 0) return;
+  const pruned = { ...record };
+  for (const key of known) delete pruned[key];
+  textarea.value = JSON.stringify(pruned);
+  updateInput2(textarea);
+}
+function resetLoadedSettings(keys) {
+  forgetLoadedSettings(keys);
+  return [];
+}
+window.resetLoadedSettings = resetLoadedSettings;
+function markIfModified(setting_name, value) {
+  const [, record] = readLoadedRecord();
+  if (Object.hasOwn(record, setting_name) && JSON.stringify(record[setting_name]) !== JSON.stringify(value)) forgetLoadedSettings([setting_name]);
+  updateModifiedIndicator(setting_name, value);
 }
 window.markIfModified = markIfModified;
 function updateAllOpts() {
@@ -12635,7 +12670,7 @@ async function onOptionsChangedCallback() {
   const setting_elems = gradioApp().querySelectorAll('#settings [id^="setting_"]');
   setting_elems.forEach((elem) => {
     const setting_name = elem.id.replace("setting_", "");
-    markIfModified(setting_name, opts[setting_name]);
+    updateModifiedIndicator(setting_name, opts[setting_name]);
   });
 }
 onOptionsChanged(onOptionsChangedCallback);

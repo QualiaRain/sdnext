@@ -104,7 +104,7 @@ def create_setting_component(key, is_quicksettings=False):
         except Exception as e:
             log.error(f'Quicksetting: component={res} {e}')
         if dirty_indicator is not None:
-            dirty_indicator.click(fn=lambda: shared.opts.get_default(key), outputs=[res], show_progress='hidden')
+            dirty_indicator.click(fn=lambda: shared.opts.get_default(key), _js=f'() => resetLoadedSettings(["{key}"])', outputs=[res], show_progress='hidden') # _js: apply the reset even when the default equals the value this page loaded
         dirtyable_setting.__exit__()
 
     return res
@@ -117,7 +117,7 @@ def create_dirty_indicator(key, keys_to_reset, **kwargs):
 
     elements_to_reset = [shared.settings_components[_key] for _key in keys_to_reset if shared.settings_components[_key] is not None]
     indicator = gr.Button('', elem_classes="modification-indicator", elem_id=f"modification_indicator_{key}", **kwargs)
-    indicator.click(fn=get_default_values, outputs=elements_to_reset, show_progress='full')
+    indicator.click(fn=get_default_values, _js=f'() => resetLoadedSettings({json.dumps(keys_to_reset)})', outputs=elements_to_reset, show_progress='full')
     return indicator
 
 
@@ -231,7 +231,7 @@ def create_ui(disabled_tabs=None):
     global text_settings # pylint: disable=global-statement
     text_settings = gr.Textbox(elem_id="settings_json", elem_classes=["settings_json"], value=lambda: shared.opts.dumpjson(), visible=False)
     global settings_loaded # pylint: disable=global-statement
-    settings_loaded = gr.Textbox(value='{}', visible=False) # filled by the page load event with the values it loads into the components
+    settings_loaded = gr.Textbox(value='{}', visible=False, elem_id="settings_loaded") # filled by the page load event with the values it loads into the components; ui/settings.ts drops the keys edited or reset in the page
 
     def unload_sd_weights():
         sd_models.unload_model_weights(op='model')

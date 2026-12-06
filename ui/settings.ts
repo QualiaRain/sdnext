@@ -100,7 +100,7 @@ function openSettingsSection(sectionId: string) {
 }
 window.openSettingsSection = openSettingsSection;
 
-function markIfModified(setting_name, value) {
+function updateModifiedIndicator(setting_name, value) {
   if (!opts_metadata[setting_name]) return;
   const elem = gradioApp().getElementById(`modification_indicator_${setting_name}`);
   if (!elem) return;
@@ -132,6 +132,48 @@ function markIfModified(setting_name, value) {
   if (saved.size > 0) tab_nav_indicator.title += `${saved.size} custom values\n${unsaved.size} default values`;
   // TODO why is scroll happening on every change if all pages are visible?
   // elem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// Apply skips a setting whose value still equals the page-load record (settings_loaded), to keep changes made outside this page.
+// A setting the user edits or resets here is taken out of the record, so Apply writes it even when it ends at the loaded value.
+let loadedText = '';
+let loadedRecord: Record<string, unknown> = {};
+
+function readLoadedRecord(): [HTMLTextAreaElement | null, Record<string, unknown>] {
+  const textarea = gradioApp().querySelector<HTMLTextAreaElement>('#settings_loaded textarea');
+  if (!textarea) return [null, {}];
+  if (textarea.value !== loadedText) {
+    try {
+      const parsed = JSON.parse(textarea.value || '{}');
+      loadedRecord = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch {
+      loadedRecord = {};
+    }
+    loadedText = textarea.value;
+  }
+  return [textarea, loadedRecord];
+}
+
+function forgetLoadedSettings(keys: string[]) {
+  const [textarea, record] = readLoadedRecord();
+  const known = keys.filter((key) => Object.hasOwn(record, key));
+  if (!textarea || known.length === 0) return;
+  const pruned = { ...record };
+  for (const key of known) delete pruned[key];
+  textarea.value = JSON.stringify(pruned);
+  updateInput(textarea);
+}
+
+function resetLoadedSettings(keys: string[]): unknown[] { // _js of the per-key and section reset buttons, which write defaults into the components
+  forgetLoadedSettings(keys);
+  return [];
+}
+window.resetLoadedSettings = resetLoadedSettings;
+
+function markIfModified(setting_name, value) { // change hook of each settings component
+  const [, record] = readLoadedRecord();
+  if (Object.hasOwn(record, setting_name) && JSON.stringify(record[setting_name]) !== JSON.stringify(value)) forgetLoadedSettings([setting_name]);
+  updateModifiedIndicator(setting_name, value);
 }
 window.markIfModified = markIfModified;
 
@@ -213,7 +255,7 @@ async function onOptionsChangedCallback() {
   const setting_elems = gradioApp().querySelectorAll('#settings [id^="setting_"]');
   setting_elems.forEach((elem) => {
     const setting_name = elem.id.replace('setting_', '');
-    markIfModified(setting_name, opts[setting_name]);
+    updateModifiedIndicator(setting_name, opts[setting_name]);
   });
 }
 
