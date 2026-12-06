@@ -149,4 +149,4 @@ def framepack_post(request: ReqFramepack):
 
 
 def register_api(api):
-    api.add_api_route("/sdapi/v1/framepack", framepack_post, methods=["POST"], response_model=ResFramepack, tags=["Generation"])
+    api.add_api_route("/sdapi/v1/framepack", framepack_post, queued=True, methods=["POST"], response_model=ResFramepack, tags=["Generation"])

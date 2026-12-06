@@ -1,10 +1,12 @@
 import os
+import functools
 from threading import Lock
 from secrets import compare_digest
 from typing import Optional
 from fastapi import FastAPI, APIRouter, Depends, Request, Cookie
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.exceptions import HTTPException
+import anyio
 from modules import errors, shared, paths
 from modules.logger import log
 from modules.api import models, endpoints, script, helpers, server, generate, process, control, video, docs, gpu
@@ -32,6 +34,7 @@ class Api:
             # docs.create_redocs(app)
         self.app = app
         self.queue_lock = queue_lock
+        self.queued_limiter = None
         self.generate = generate.APIGenerate(queue_lock)
         self.process = process.APIProcess(queue_lock)
         self.control = control.APIControl(queue_lock)
@@ -70,18 +73,18 @@ class Api:
         self.add_api_route("/sdapi/v1/storage", server.get_storage, methods=["GET"], response_model=list[models.ResStorage], tags=["Server"])
 
         # core api using locking
-        self.add_api_route("/sdapi/v1/txt2img", self.generate.post_text2img, methods=["POST"], response_model=models.ResTxt2Img, tags=["Generation"])
-        self.add_api_route("/sdapi/v1/img2img", self.generate.post_img2img, methods=["POST"], response_model=models.ResImg2Img, tags=["Generation"])
-        self.add_api_route("/sdapi/v1/control", self.control.post_control, methods=["POST"], response_model=control.ResControl, tags=["Generation"])
-        self.add_api_route("/sdapi/v1/video", self.video.post_video, methods=["POST"], response_model=video.ResVideo, tags=["Generation"])
-        self.add_api_route("/sdapi/v1/process", self.process.extras_single_image_api, methods=["POST"], response_model=models.ResProcessImage, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/extra-single-image", self.process.extras_single_image_api, methods=["POST"], response_model=models.ResProcessImage, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/process-batch", self.process.extras_batch_images_api, methods=["POST"], response_model=models.ResProcessBatch, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/extra-batch-images", self.process.extras_batch_images_api, methods=["POST"], response_model=models.ResProcessBatch, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/preprocess", self.process.post_preprocess, methods=["POST"], response_model=models.ResPreprocess, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/mask", self.process.post_mask, methods=["POST"], response_model=process.ResMask, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/detect", self.process.post_detect, methods=["POST"], response_model=process.ResFace, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/detail", self.process.post_detail, methods=["POST"], response_model=models.ResDetail, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/txt2img", self.generate.post_text2img, queued=True, methods=["POST"], response_model=models.ResTxt2Img, tags=["Generation"])
+        self.add_api_route("/sdapi/v1/img2img", self.generate.post_img2img, queued=True, methods=["POST"], response_model=models.ResImg2Img, tags=["Generation"])
+        self.add_api_route("/sdapi/v1/control", self.control.post_control, queued=True, methods=["POST"], response_model=control.ResControl, tags=["Generation"])
+        self.add_api_route("/sdapi/v1/video", self.video.post_video, queued=True, methods=["POST"], response_model=video.ResVideo, tags=["Generation"])
+        self.add_api_route("/sdapi/v1/process", self.process.extras_single_image_api, queued=True, methods=["POST"], response_model=models.ResProcessImage, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/extra-single-image", self.process.extras_single_image_api, queued=True, methods=["POST"], response_model=models.ResProcessImage, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/process-batch", self.process.extras_batch_images_api, queued=True, methods=["POST"], response_model=models.ResProcessBatch, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/extra-batch-images", self.process.extras_batch_images_api, queued=True, methods=["POST"], response_model=models.ResProcessBatch, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/preprocess", self.process.post_preprocess, queued=True, methods=["POST"], response_model=models.ResPreprocess, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/mask", self.process.post_mask, queued=True, methods=["POST"], response_model=process.ResMask, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/detect", self.process.post_detect, queued=True, methods=["POST"], response_model=process.ResFace, tags=["Processing"])
+        self.add_api_route("/sdapi/v1/detail", self.process.post_detail, queued=True, methods=["POST"], response_model=models.ResDetail, tags=["Processing"])
         self.add_api_route("/sdapi/v1/prompt-enhance", self.process.post_prompt_enhance, methods=["POST"], response_model=models.ResPromptEnhance, tags=["Generation"])
 
         # api dealing with optional scripts
@@ -121,10 +124,10 @@ class Api:
         self.add_api_route("/sdapi/v1/png-info", endpoints.get_pnginfo, methods=["GET"], response_model=models.ResImageInfo, tags=["Functional"])
         self.add_api_route("/sdapi/v1/png-info", endpoints.post_pnginfo, methods=["POST"], response_model=models.ResImageInfo, tags=["Functional"])
         self.add_api_route("/sdapi/v1/checkpoint", endpoints.get_checkpoint, methods=["GET"], tags=["Functional"])
-        self.add_api_route("/sdapi/v1/checkpoint", endpoints.set_checkpoint, methods=["POST"], tags=["Functional"])
+        self.add_api_route("/sdapi/v1/checkpoint", endpoints.set_checkpoint, queued=True, methods=["POST"], tags=["Functional"])
         self.add_api_route("/sdapi/v1/refresh-checkpoints", endpoints.post_refresh_checkpoints, methods=["POST"], status_code=204, tags=["Functional"])
-        self.add_api_route("/sdapi/v1/unload-checkpoint", endpoints.post_unload_checkpoint, methods=["POST"], status_code=204, tags=["Functional"])
-        self.add_api_route("/sdapi/v1/reload-checkpoint", endpoints.post_reload_checkpoint, methods=["POST"], status_code=204, tags=["Functional"])
+        self.add_api_route("/sdapi/v1/unload-checkpoint", endpoints.post_unload_checkpoint, queued=True, methods=["POST"], status_code=204, tags=["Functional"])
+        self.add_api_route("/sdapi/v1/reload-checkpoint", endpoints.post_reload_checkpoint, queued=True, methods=["POST"], status_code=204, tags=["Functional"])
         self.add_api_route("/sdapi/v1/lock-checkpoint", endpoints.post_lock_checkpoint, methods=["POST"], status_code=204, tags=["Functional"])
         self.add_api_route("/sdapi/v1/refresh-vae", endpoints.post_refresh_vae, methods=["POST"], status_code=204, tags=["Functional"])
         self.add_api_route("/sdapi/v1/refresh-unets", endpoints.post_refresh_unets, methods=["POST"], status_code=204, tags=["Functional"])
@@ -199,14 +202,25 @@ class Api:
         init_limiter()
 
 
-    def add_api_route(self, path: str, fn, auth: bool = True, **kwargs):
+    def add_api_route(self, path: str, fn, auth: bool = True, queued: bool = False, **kwargs):
         if auth and self.credentials:
             deps = list(kwargs.get('dependencies', []))
             deps.append(Depends(self.auth, use_cache=True))
             kwargs['dependencies'] = deps
+        if queued:
+            fn = self.run_queued(fn)
         if shared.opts.subpath is not None and len(shared.opts.subpath) > 0:
             self.app.add_api_route(f'{shared.opts.subpath}{path}', endpoint=fn, **kwargs)
         self.app.add_api_route(path, endpoint=fn, **kwargs)
+
+    def run_queued(self, fn):
+        """Run a sync endpoint that waits for the generation queue in its own thread pool: queued requests would otherwise hold every worker of the pool that all other sync endpoints and file responses share"""
+        @functools.wraps(fn)
+        async def queued_endpoint(*args, **kwargs):
+            if self.queued_limiter is None: # created inside the event loop: older anyio cannot create one outside it
+                self.queued_limiter = anyio.CapacityLimiter(40) # the size of the shared pool these requests ran in before
+            return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs), limiter=self.queued_limiter)
+        return queued_endpoint
 
     def add_auth(self, host: str, user: str, method: str):
         msg = f"ip={host} user={user} method={method}"
