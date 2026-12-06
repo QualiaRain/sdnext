@@ -209,7 +209,7 @@ def settings_args(opts, args):
 
     for d in ['lora_dir', 'embeddings_dir', 'hypernetwork_dir', 'vae_dir', 'ckpt_dir', 'temp_dir', 'diffusers_dir', 'hfcache_dir', 'tunable_dir', 'unet_dir', 'te_dir', 'styles_dir', 'wildcards_dir', 'control_dir', 'yolo_dir', 'no_half', 'no_half_vae', 'precision', 'upcast_sampling', 'esrgan_models_path', 'bsrgan_models_path', 'realesrgan_models_path', 'scunet_models_path', 'swinir_models_path', 'ldsr_models_path', 'clip_models_path', 'onnx_cached_models_path']:
         if hasattr(opts, d):
-            if getattr(args, d, None) is None:
+            if getattr(args, d, None) in (None, ''): # an empty flag or variable (SD_LORADIR=) counts as not given, as in shared.get_folder
                 setattr(args, d, getattr(opts, d))
             opts.onchange(d, lambda d=d: setattr(args, d, getattr(opts, d)), call=False)
 
