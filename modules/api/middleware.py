@@ -22,7 +22,7 @@ from modules.api.validate import validate_request, validate_log
 errors.install()
 
 
-def validate_subpath(endpoint: str, subpath: str | None):
+def validate_subpath(endpoint: str, subpath: str | None, query: str = ''):
     if (subpath is not None) and (len(subpath) > 0) and (not endpoint.startswith(subpath)):
         if not subpath.endswith('/'):
             subpath = f'{subpath}/'
@@ -31,6 +31,8 @@ def validate_subpath(endpoint: str, subpath: str | None):
         else:
             url = f'{subpath}{endpoint}'
         log.trace(f'API: redirect subpath={subpath} url="{endpoint}" redirect="{url}"')
+        if query: # the redirect is the only run of the request, so it keeps its parameters; added after the log line, a query string can carry credentials
+            url = f'{url}?{query}'
         return RedirectResponse(url=url, status_code=308)
     return None
 
@@ -115,17 +117,15 @@ def setup_middleware(app: FastAPI, cmd_opts):
         try:
             endpoint = req.scope.get('path', 'err')
             client = req.scope.get('client', ('0:0.0.0', 0))[0]
-            redirect = validate_subpath(endpoint, cmd_opts.subpath)
-            if not redirect:
-                validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
+            redirect = validate_subpath(endpoint, cmd_opts.subpath, req.scope.get('query_string', b'').decode('latin-1'))
+            if redirect: # before call_next: the client repeats the request at the new url, so running it here as well would run it twice
+                return redirect
+            validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
             ts = time.time()
             res: Response = await call_next(req)
             duration = str(round(time.time() - ts, 4))
             res.headers["X-Process-Time"] = duration
             token = req.cookies.get("access-token") or req.cookies.get("access-token-unsecure")
-
-            if redirect:
-                return redirect
 
             route = getattr(req.scope.get('route'), 'path', None)
             if cmd_opts.api_log:
