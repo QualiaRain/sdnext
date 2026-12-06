@@ -4,7 +4,7 @@ import torch
 import numpy as np
 from PIL import Image
 from modules.upscaler import Upscaler, UpscalerData
-from modules import devices, paths, errors
+from modules import devices, paths, errors, shared
 from modules.logger import log
 
 
@@ -101,3 +101,17 @@ class UpscalerSpandrel(Upscaler):
             log.error(f'Spandrel: {e}')
             errors.display(e, "Spandrel")
             return img
+
+    def unload(self):
+        if self.model is None:
+            return
+        log.debug(f'Upscaler unloaded: type={self.name} model={self.selected}')
+        self.model = None
+        self.selected = None
+        devices.torch_gc(force=True)
+
+    def upscale(self, img: Image.Image | torch.Tensor, scale, selected_model: str | None = None):
+        img = super().upscale(img, scale, selected_model)
+        if shared.opts.upscaler_unload: # once per upscale, not per pass of a model smaller than the requested scale
+            self.unload()
+        return img

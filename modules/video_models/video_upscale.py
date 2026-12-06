@@ -65,6 +65,8 @@ def upscale_video(pixels: torch.Tensor, scale: float = 1.0, upscaler_name: str =
                 frame = torch.nn.functional.interpolate(frame, size=(h, w), mode='lanczos', align_corners=False, antialias=True)
             outputs.append(frame)
         pbar.remove_task(task)
+    if shared.opts.upscaler_unload and hasattr(model.scaler, 'unload'): # once per video, not per frame
+        model.scaler.unload()
     outputs = torch.stack(outputs, dim=2)
     t1 = time.time()
     frames = outputs.shape[2]
