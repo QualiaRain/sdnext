@@ -197,6 +197,9 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
         if p.height is not None:
             p.height = vae_scale_factor * int(p.height / vae_scale_factor)
 
+        embedding_db = getattr(shared.sd_model, 'embedding_db', None)
+        if embedding_db is not None: # the infotext lists what this job's encode records; parsers and pipelines that encode elsewhere record nothing
+            embedding_db.embeddings_used.clear()
         script_callbacks.before_process_callback(p)
         timer.process.record('pre')
         attention_context.begin(shared.sd_model, p.steps)
