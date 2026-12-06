@@ -256,11 +256,12 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             sd_model.loaded_loras.clear()
         log.info(f'Network unload: type=LoRA method={previous} next={method} reason="method changed"')
 
-    def signature(self, names: list[str], te_multipliers: list, unet_multipliers: list, block_specs: list | None = None, components: list | None = None):
+    def signature(self, names: list[str], te_multipliers: list, unet_multipliers: list, block_specs: list | None = None, components: list | None = None, dyn_dims: list | None = None):
         specs = block_specs if block_specs else [None] * len(names)
         components = components if components else [None] * len(names)
-        return [f'{name}:{te}:{unet}' + (f':lbw={str(spec).strip().lower()}' if spec else '') + (f':module={",".join(given)}' if given else '')
-                for name, te, unet, spec, given in zip(names, te_multipliers, unet_multipliers, specs, components, strict=False)]
+        dyn_dims = dyn_dims if dyn_dims else [None] * len(names)
+        return [f'{name}:{te}:{unet}' + (f':lbw={str(spec).strip().lower()}' if spec else '') + (f':module={",".join(given)}' if given else '') + (f':dyn={dyn}' if dyn is not None else '')
+                for name, te, unet, spec, given, dyn in zip(names, te_multipliers, unet_multipliers, specs, components, dyn_dims, strict=False)]
 
     def changed(self, requested: list[str], include: list[str] | None = None, exclude: list[str] | None = None) -> tuple[bool, str]:
         from modules.lora import lora_sdnq, lora_stack
@@ -306,7 +307,7 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             self.active = True
             self.model = shared.opts.sd_model_checkpoint
         names, te_multipliers, unet_multipliers, dyn_dims, lora_modules, block_specs, components = parse(p, params_list, step)
-        requested = self.signature(names, te_multipliers, unet_multipliers, block_specs, components)
+        requested = self.signature(names, te_multipliers, unet_multipliers, block_specs, components, dyn_dims)
         reason = ''
 
         load_method, load_reason = lora_overrides.get_method()
