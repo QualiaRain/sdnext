@@ -132,6 +132,33 @@ def insert_tokens(embeddings: list, tokenizers: list):
         tokenizer.add_tokens(added)
 
 
+def grow_input_embeddings(text_encoder, num_tokens: int) -> bool:
+    """
+    Grow the input embedding table of a text encoder to num_tokens rows, each new row set to the mean of the existing rows.
+    Gives the same table as resize_token_embeddings(mean_resizing=False) followed by that mean fill, without the two random
+    initialisations of the whole new table (nn.Embedding and _init_weights) which the copy and the fill then overwrite.
+    Returns False and changes nothing when it does not apply: shrinking, embedding subclasses such as quantized layers, tensor subclasses, other dtypes,
+    and models with an output embedding (lm head), which resize_token_embeddings resizes from the random generator after the input table.
+    """
+    embeddings = text_encoder.get_input_embeddings()
+    weight = embeddings.weight.data
+    num_old = weight.shape[0]
+    if type(embeddings) is not torch.nn.Embedding or type(weight) is not torch.Tensor or weight.dtype not in (torch.float32, torch.float16, torch.bfloat16) or weight.is_meta or num_tokens <= num_old:
+        return False
+    get_output_embeddings = getattr(text_encoder, 'get_output_embeddings', None)
+    if get_output_embeddings is None or get_output_embeddings() is not None:
+        return False
+    mean = None
+    if weight.dtype != torch.float32: # take the fp32 copy for the mean before the new table exists, so peak memory stays that of resize_token_embeddings
+        mean = torch.mean(weight.to(torch.float32, memory_format=torch.contiguous_format), dim=0).to(weight.dtype)
+    table = torch.empty((num_tokens, weight.shape[1]), dtype=weight.dtype, device=weight.device)
+    table[:num_old] = weight
+    table[num_old:] = mean if mean is not None else torch.mean(table[:num_old], dim=0)
+    embeddings.weight.data = table
+    embeddings.num_embeddings = num_tokens
+    return True
+
+
 def insert_vectors(embedding, tokenizers, text_encoders, hiddensizes):
     """
     Insert embeddings into the input embedding layer of a list of text encoders, matched based on embedding size,
@@ -152,9 +179,10 @@ def insert_vectors(embedding, tokenizers, text_encoders, hiddensizes):
                     # rows no loaded vector fills (embeddings that fail to load) get the mean, which that sampling yields to within its 1e-9 scaled covariance
                     # meta weights (sequential offload) keep the default call, which fails there as before instead of growing a table the offload hook cannot fill
                     num_tokens = text_encoders[idx].get_input_embeddings().weight.data.shape[0]
-                    resize(len(tokenizers[idx]), mean_resizing=False)
+                    grown = grow_input_embeddings(text_encoders[idx], len(tokenizers[idx]))
+                    resize(len(tokenizers[idx]), mean_resizing=False) # after grow_input_embeddings the size already matches and this only updates config.vocab_size and tied weights
                     weight = text_encoders[idx].get_input_embeddings().weight.data
-                    if weight.shape[0] > num_tokens:
+                    if not grown and weight.shape[0] > num_tokens:
                         weight[num_tokens:] = torch.mean(weight[:num_tokens].to(torch.float32), dim=0).to(weight.dtype)
                 else:
                     resize(len(tokenizers[idx]))
