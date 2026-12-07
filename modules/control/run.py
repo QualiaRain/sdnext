@@ -459,6 +459,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     if inputs is None or (type(inputs) is list and len(inputs) == 0):
         inputs = [None]
     output_images: list[Image.Image] = [] # output images
+    video_images: list[Image.Image] = [] # generated frames only, without the grid or the masks include_mask adds
     processed_image: Image.Image = None # last processed image
     if mask is not None and input_type == 0:
         input_type = 1 # inpaint always requires control_image
@@ -805,6 +806,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                     # pipeline
                     output = None
                     script_run = False
+                    first_image = 0
                     if pipe is None: # blend all processed images and return
                         output = processed_image
                     else: # run new pipeline
@@ -815,6 +817,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                                                                 input_image,
                                                                 )
                         output, info_txt = processed.images, processed.infotexts
+                        first_image = getattr(processed, 'index_of_first_image', 0) # a grid returned ahead of the images is not a video frame
                         del processed
 
                     # outputs
@@ -822,6 +825,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                     for _i, output_image in enumerate(output):
                         if output_image is not None:
                             output_images.append(output_image)
+                            if _i >= first_image:
+                                video_images.append(output_image)
                             _inc_mask = getattr(p, 'include_mask', None)
                             if (_inc_mask if _inc_mask is not None else shared.opts.include_mask) and not script_run:
                                 if processed_image is not None and isinstance(processed_image, Image.Image):
@@ -854,12 +859,12 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
         image_txt = ''
         p.init_images = output_images # may be used for hires
 
-    if video_type != 'None' and isinstance(output_images, list) and 'video' in p.ops and not getattr(p, 'video_saved', False):
+    if video_type != 'None' and len(video_images) > 0 and ('video' in p.ops or video_frames is not None) and not getattr(p, 'video_saved', False): # a video script that left the save to control, or a video input
         p.do_not_save_grid = True # pylint: disable=attribute-defined-outside-init
-        output_filename = video_module.save_video(p, filename=None, images=output_images, video_type=video_type, duration=video_duration, loop=video_loop, pad=video_pad, interpolate=video_interpolate, sync=True)
+        output_filename = video_module.save_video(p, filename=None, images=video_images, video_type=video_type, duration=video_duration, loop=video_loop, pad=video_pad, interpolate=video_interpolate, sync=True)
         if shared.opts.gradio_skip_video:
             output_filename = ''
-        image_txt = f'| Frames {len(output_images)} | Size {output_images[0].width}x{output_images[0].height}'
+        image_txt = f'| Frames {len(video_images)} | Size {video_images[0].width}x{video_images[0].height}'
 
     p.close()
     restore_pipeline()
