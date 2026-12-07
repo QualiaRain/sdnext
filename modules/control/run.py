@@ -1,5 +1,6 @@
 import os
 import sys
+import html
 from PIL import Image
 from modules.logger import log
 from modules import devices, shared, errors, processing, sd_models, sd_vae, scripts_manager, masking
@@ -732,6 +733,10 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                         continue
                     if shared.state.interrupted:
                         shared.state.interrupted = False
+                        if shared.state.error: # a failed pass, not a user stop: end the run with the outputs so far and report the error
+                            log.error(f'Control: ended after a failed pass outputs={len(output_images)} error="{shared.state.error}"')
+                            frame = None
+                            break
                         if is_generator:
                             yield terminate('Interrupted')
                         return terminate('Interrupted')
@@ -846,6 +851,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
             debug_log(f'Control: pipeline units={len(active_model)} process={len(active_process)} outputs={len(output_images)}')
     except Exception as e:
+        if not shared.state.interrupted: # a user stop or an earlier failed pass already ended the run
+            shared.state.error = str(e) or type(e).__name__ # reported with the outputs so far, as a failed pass is; the run has ended, so no stop flag is left for code outside the job
         log.error(f'Generate: {e}')
         errors.display(e, 'Generate')
     finally:
@@ -870,7 +877,10 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     restore_pipeline()
     debug_log(f'Ready: {image_txt}')
 
-    html_txt = f'<p>Ready {image_txt}</p>' if image_txt != '' else ''
+    if shared.state.error: # set by a failed pass of this run: each job begins with it cleared
+        html_txt = f'<p>Error: {html.escape(shared.state.error)} {image_txt}'.rstrip() + '</p>'
+    else:
+        html_txt = f'<p>Ready {image_txt}</p>' if image_txt != '' else ''
     if (info_txt is not None) and (len(info_txt) > 0):
         html_txt = html_txt + infotext_to_html(info_txt[0])
     result = (output_images, blended_image, html_txt, output_filename, info_txt or [])
