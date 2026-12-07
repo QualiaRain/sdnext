@@ -51,9 +51,10 @@ def load_unet(model, repo_id: str | None = None):
 
     if shared.opts.sd_unet == 'Default' or shared.opts.sd_unet == 'None':
         # Switching back to Default reverts a previously-loaded custom transformer.
-        if loaded_unet in (None, 'Default', 'None'):
+        applied = getattr(getattr(model, 'unet', None), 'sd_unet_override', None) # a custom unet swapped in below, which loaded_unet does not record
+        if loaded_unet in (None, 'Default', 'None') and applied is None:
             return
-        log.info(f'Load module: type=UNet name="Default" (was="{loaded_unet}") reverting to base transformer')
+        log.info(f'Load module: type=UNet name="Default" (was="{applied or loaded_unet}") reverting to base transformer')
         loaded_unet = shared.opts.sd_unet
         sd_models.reload_model_weights(force=True)
         return
@@ -96,6 +97,7 @@ def load_unet(model, repo_id: str | None = None):
             state_dict = load_file(unet_dict[shared.opts.sd_unet])
             unet.load_state_dict(state_dict)
             model.unet = unet.to(devices.device, devices.dtype_unet)
+            model.unet.sd_unet_override = shared.opts.sd_unet
     except Exception as e:
         log.error(f'Failed to load UNet model: {e}')
         if debug:
