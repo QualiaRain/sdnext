@@ -526,6 +526,9 @@ def set_pipeline_args(p, model, prompts:list, negative_prompts:list, prompts_2:l
         if sd_models.get_diffusers_task(model) != sd_models.DiffusersTaskType.MODULAR:
             debug_log('Process: set control image')
             args['control_image'] = args['image']
+            nets = getattr(getattr(model, 'controlnet', None), 'nets', None)
+            if getattr(p, 'skip_processing', False) and nets is not None and isinstance(args['control_image'], list) and len(args['control_image']) > len(nets): # a multi-controlnet takes one control image per controlnet, not one per input or batch image
+                args['control_image'] = args['control_image'][:len(nets)]
 
     sd_hijack_hypertile.hypertile_set(p, hr=len(getattr(p, 'init_images', [])) > 0)
 
