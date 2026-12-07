@@ -119,7 +119,7 @@ def load_vae(pipe: diffusers.StableDiffusionXLPipeline, override: str | None = N
         return
     fn = override or recipe.vae
     if not os.path.isabs(fn):
-        fn = os.path.join(shared.opts.vae_dir, fn)
+        fn = os.path.join(shared.get_folder('vae_dir'), fn) # the folder the VAE list reads: --vae-dir when given
     if not fn.endswith('.safetensors'):
         fn += '.safetensors'
     try:
@@ -188,7 +188,7 @@ def load_lora(pipe: diffusers.StableDiffusionXLPipeline, override: dict | None =
         try:
             fn = lora
             if not os.path.isabs(fn):
-                fn = os.path.join(shared.opts.lora_dir, fn)
+                fn = os.path.join(shared.get_folder('lora_dir'), fn) # the folder the LoRA list reads: --lora-dir when given
             if not fn.endswith('.safetensors'):
                 fn += '.safetensors'
             yield msg(f'lora={fn} weight={weight} fuse={fuse or recipe.fuse}')

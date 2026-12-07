@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from modules import paths
 from modules.logger import log
-from modules.shared import opts, max_workers
+from modules.shared import opts, max_workers, get_folder
 from modules.modelstats import stat
 
 
@@ -53,12 +53,12 @@ def get_all_locations(types: list[str] | None = []) -> list[Location]:
         locations.append(Location('SD Models', opts.ckpt_dir, 'Models'))
         locations.append(Location('Diffusers Models', opts.diffusers_dir, 'Models'))
         locations.append(Location('Huggingface Modules', opts.hfcache_dir, 'Models'))
-        locations.append(Location('VAE', [opts.vae_dir, os.path.join(paths.models_path, "Preview")], 'Models'))
+        locations.append(Location('VAE', [get_folder('vae_dir'), os.path.join(paths.models_path, "Preview")], 'Models')) # get_folder: the --vae-dir/--lora-dir/--embeddings-dir folder the loaders use when given
         locations.append(Location('UNet', opts.unet_dir, 'Models'))
         locations.append(Location('TextEncoder', opts.te_dir, 'Models'))
-        locations.append(Location('LoRA', opts.lora_dir, 'Models'))
+        locations.append(Location('LoRA', get_folder('lora_dir'), 'Models'))
         locations.append(Location('ControlNets', opts.control_dir, 'Models'))
-        locations.append(Location('Embeddings', opts.embeddings_dir, 'Models'))
+        locations.append(Location('Embeddings', get_folder('embeddings_dir'), 'Models'))
         locations.append(Location('Detailers', [opts.yolo_dir, os.path.join(paths.models_path, 'Ultralytics')], 'Models'))
         locations.append(Location('Upscalers', [opts.esrgan_models_path, opts.bsrgan_models_path, opts.realesrgan_models_path, opts.scunet_models_path, opts.swinir_models_path, os.path.join(paths.models_path, 'chaiNNer'), os.path.join(paths.models_path, 'GFPGAN'), os.path.join(paths.models_path, 'Spandrel'), os.path.join(paths.models_path, 'SeedVR2')], 'Models')) # chainners extension has late opts init
         locations.append(Location('CLiP', opts.clip_models_path, 'Models'))
