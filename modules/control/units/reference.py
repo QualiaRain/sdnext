@@ -14,6 +14,26 @@ def list_models():
     return ['Reference']
 
 
+def unhack(unet):
+    """Undo the forward overrides the reference pipeline puts on the shared unet, which would otherwise stay active in every later generation."""
+    if unet is None or not hasattr(unet, 'modules'):
+        return
+    for module in unet.modules():
+        for saved, bank, extra in (('_original_inner_forward', 'bank', ('attn_weight',)), ('original_forward', 'mean_bank', ('var_bank', 'gn_weight'))):
+            if saved not in module.__dict__ or bank not in module.__dict__:
+                continue
+            current = module.__dict__.get('forward', None)
+            if getattr(current, '__self__', None) is not module or not getattr(getattr(current, '__func__', None), '__name__', '').startswith('hack'):
+                continue # forward was replaced again after the hack, for example when DeepCache restores its blocks first: leave the module as it is
+            forward = module.__dict__.pop(saved)
+            if getattr(forward, '__self__', None) is module: # a method of the module itself: the class forward applies again
+                module.__dict__.pop('forward', None)
+            else:
+                module.forward = forward
+            for attr in (bank, *extra):
+                module.__dict__.pop(attr, None)
+
+
 class ReferencePipeline():
     def __init__(self, pipeline: Union[StableDiffusionXLPipeline, StableDiffusionPipeline], dtype = None):
         t0 = time.time()
@@ -62,5 +82,6 @@ class ReferencePipeline():
             log.error(f'Control {what} pipeline: not initialized')
 
     def restore(self):
+        unhack(getattr(self.orig_pipeline, 'unet', None))
         self.pipeline = None
         return self.orig_pipeline
