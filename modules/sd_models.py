@@ -343,7 +343,9 @@ def load_diffuser_initial(diffusers_load_config: dict, op='model'):
     checkpoint_info = None
     if shared.opts.offline_mode:
         diffusers_load_config["local_files_only"] = True
-    ckpt_basename = os.path.basename(shared.cmd_opts.ckpt)
+    ckpt_basename = os.path.basename(os.path.normpath(shared.cmd_opts.ckpt)) # normpath drops a trailing separator, whose empty basename would match any hub repo
+    if not ckpt_basename:
+        return sd_model, checkpoint_info
     model_name = modelloader.find_diffuser(ckpt_basename)
     if isinstance(model_name, list): # matched a local diffusers folder by name, nothing to download: the regular load path loads the --ckpt folder
         return sd_model, checkpoint_info
