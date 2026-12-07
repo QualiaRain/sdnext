@@ -109,14 +109,14 @@ def create_setting_component(key, is_quicksettings=False):
 
     return res
 
-def create_dirty_indicator(key, keys_to_reset, **kwargs):
+def create_dirty_indicator(key, keys_to_reset, elem_id=None, **kwargs):
     def get_default_values():
         values = [shared.opts.get_default(key) for key in keys_to_reset]
         log.debug(f'Settings restore: section={key} keys={keys_to_reset} values={values}')
         return values
 
     elements_to_reset = [shared.settings_components[_key] for _key in keys_to_reset if shared.settings_components[_key] is not None]
-    indicator = gr.Button('', elem_classes="modification-indicator", elem_id=f"modification_indicator_{key}", **kwargs)
+    indicator = gr.Button('', elem_classes="modification-indicator", elem_id=elem_id or f"modification_indicator_{key}", **kwargs)
     indicator.click(fn=get_default_values, _js=f'() => resetLoadedSettings({json.dumps(keys_to_reset)})', outputs=elements_to_reset, show_progress='full')
     return indicator
 
@@ -319,7 +319,7 @@ def create_ui(disabled_tabs=None):
                                         current_items.append(key)
                                         components.append(component)
                                         settings_keys.append(key)
-                        create_dirty_indicator(section_id, current_items)
+                        create_dirty_indicator(section_id, current_items, elem_id=f"settings_section_indicator_{section_id}") # own prefix: a section id can equal an option key (extra_networks), whose per-key indicator is modification_indicator_{key}
                 components_count = len(components)
                 option_keys = set(shared.opts.data_labels)
                 if components_count != options_count or len(settings_keys) != options_count or set(settings_keys) != option_keys:

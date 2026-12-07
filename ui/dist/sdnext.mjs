@@ -12555,7 +12555,7 @@ function updateModifiedIndicator(setting_name, value) {
   else changed_items.delete(setting_name);
   const unsaved = opts_tabs[tab_name].unsaved_keys;
   const saved = opts_tabs[tab_name].saved_keys;
-  const tab_nav_indicator = gradioApp().getElementById(`modification_indicator_${tab_name}`);
+  const tab_nav_indicator = gradioApp().getElementById(`settings_section_indicator_${tab_name}`);
   tab_nav_indicator.disabled = changed_items.size === 0 && unsaved.size === 0;
   tab_nav_indicator.title = "";
   tab_nav_indicator.classList.toggle("changed", changed_items.size > 0);
@@ -12731,7 +12731,7 @@ async function initSettings() {
   tabNavElements.parentElement.insertBefore(tabContentWrapper, tabNavElements.nextSibling);
   tabElements.forEach((elem, index) => {
     const tabName = elem.id.replace("settings_section_tab_", "");
-    const indicator = gradioApp().getElementById(`modification_indicator_${tabName}`);
+    const indicator = gradioApp().getElementById(`settings_section_indicator_${tabName}`);
     if (indicator) {
       tabNavElements.insertBefore(document.createElement("br"), tabNavButtons[index]);
       tabNavElements.insertBefore(indicator, tabNavButtons[index]);
