@@ -386,7 +386,8 @@ def load_diffuser_force(detected_model_type: str, checkpoint_info: CheckpointInf
     sd_model = None
     global allow_post_quant # pylint: disable=global-statement
     unload_model_weights(op=op)
-    shared.sd_model = None
+    if op != 'refiner': # a refiner load keeps the loaded model
+        shared.sd_model = None
     model_type = detected_model_type.removesuffix('SDNQ').strip()
     repo_id = path_to_repo(checkpoint_info)
     modelloader.check_mirror(repo_id)
@@ -1078,14 +1079,15 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
         else:
             model_data.sd_model = sd_model
 
-        reload_text_encoder(initial=True) # must be before embeddings
+        if op != 'refiner': # the text encoder and modular steps below act on shared.sd_model, which a refiner load keeps as it is
+            reload_text_encoder(initial=True) # must be before embeddings
         timer.load.record("te")
 
         if debug_load:
             log.trace(f'Model components: {list(get_signature(sd_model).values())}')
 
         from modules import modular
-        if modular.is_compatible(shared.sd_model):
+        if op != 'refiner' and modular.is_compatible(shared.sd_model):
             modular_pipe = modular.convert_to_modular(shared.sd_model)
             if modular_pipe is not None:
                 shared.sd_model = modular_pipe
@@ -1163,7 +1165,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
     timer.load.record('post')
 
     log.info(f'Model capabilities: {shared.sd_model_capabilities}')
-    log.info(f"Load {op}: type={shared.sd_model_type} time={timer.load.dct()} memory={memory_stats()}")
+    log.info(f"Load {op}: type={shared.sd_refiner_type if op == 'refiner' else shared.sd_model_type} time={timer.load.dct()} memory={memory_stats()}")
 
     shared.opts.save(silent=True)
 

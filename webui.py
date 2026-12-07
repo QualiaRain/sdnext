@@ -200,9 +200,9 @@ def load_model():
         jobid = shared.state.begin('Load model')
         thread_model = Thread(target=lambda: shared.sd_model)
         thread_model.start()
+        thread_model.join() # refiner after the model: loads are serialized anyway, and started together the one that found model_data.lock taken was skipped until first use
         thread_refiner = Thread(target=lambda: shared.sd_refiner)
         thread_refiner.start()
-        thread_model.join()
         thread_refiner.join()
         shared.state.end(jobid)
     timer.startup.record("checkpoint")
