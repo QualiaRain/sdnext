@@ -345,6 +345,8 @@ def load_diffuser_initial(diffusers_load_config: dict, op='model'):
         diffusers_load_config["local_files_only"] = True
     ckpt_basename = os.path.basename(shared.cmd_opts.ckpt)
     model_name = modelloader.find_diffuser(ckpt_basename)
+    if isinstance(model_name, list): # matched a local diffusers folder by name, nothing to download: the regular load path loads the --ckpt folder
+        return sd_model, checkpoint_info
     if model_name is not None:
         log.info(f'Load model {op}: path="{model_name}"')
         model_file = modelloader.download_diffusers_model(hub_id=model_name, variant=diffusers_load_config.get('variant', None))
