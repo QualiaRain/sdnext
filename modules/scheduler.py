@@ -373,7 +373,12 @@ def _execute_task(task):
     if task.get('mode', 'control') == 'video':
         _execute_video_task(task)
         return
-    _execute_control_task(task)
+    from modules import shared
+    jobid = shared.state.begin('Control', task_id=f'task(scheduler-{task["id"]})') # as the ui and api jobs do: control checks the interrupt flag before any pass begins, so a flag left by a failed or stopped job would end the task
+    try:
+        _execute_control_task(task)
+    finally:
+        shared.state.end(jobid)
 
 
 def _execute_control_task(task):
