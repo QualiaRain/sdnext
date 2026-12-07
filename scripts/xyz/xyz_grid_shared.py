@@ -259,13 +259,17 @@ def apply_checkpoint(p, x, xs):
 def apply_refiner(p, x, xs):
     if x == shared.opts.sd_model_refiner:
         return
-    if x == 'None':
+    if x == 'None': # drop the refiner a previous cell or the settings selected, which would otherwise load on first use
+        shared.opts.data['sd_model_refiner'] = 'None'
+        sd_models.unload_model_weights(op='refiner')
+        p.override_settings['sd_model_refiner'] = 'None' # the cells share this dict: replace a previous cell's entry
+        log.debug(f'XYZ grid apply refiner: "{x}"')
         return
     info = sd_models.get_closest_checkpoint_match(x)
     if info is None:
         log.warning(f"XYZ grid: apply refiner unknown checkpoint: {x}")
     else:
-        sd_models.reload_model_weights(shared.sd_refiner, info)
+        sd_models.reload_model_weights(info=info, op='refiner') # replaces the loaded refiner, if any, and keeps the main model
         p.override_settings['sd_model_refiner'] = info.name
     log.debug(f'XYZ grid apply refiner: "{x}"')
 
