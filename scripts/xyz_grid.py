@@ -514,3 +514,10 @@ class XYZGridScript(scripts_manager.Script):
             # p.scripts = None
             return xyz_results_cache
         return None
+
+    def postprocess(self, p, processed, *args): # pylint: disable=W0221, W0613
+        if xyz_results_cache is None:
+            return
+        for image, infotext in zip(xyz_results_cache.images, xyz_results_cache.infotexts, strict=False): # processing wrote the request's infotext into every image the grid returned
+            if isinstance(image, Image.Image) and isinstance(infotext, str):
+                image.info['parameters'] = infotext
