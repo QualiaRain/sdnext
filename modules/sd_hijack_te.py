@@ -1,5 +1,6 @@
 import os
 import time
+import types
 import contextlib
 import collections
 from functools import wraps
@@ -58,10 +59,16 @@ class PromptCache:
         self.id = None
 
     @staticmethod
-    def key(args, kwargs):
-        """Key over every argument of the encode call; None when one is not a plain value, which leaves the call uncached."""
+    def owner(pipe):
+        """Identity of what encodes for a pipeline: its checkpoint and text encoders, which the task variants of one loaded model share."""
+        info = getattr(pipe, 'sd_checkpoint_info', None)
+        return (id(pipe) if info is None else id(info), *(id(getattr(pipe, name, None)) for name in ('text_encoder', 'text_encoder_2', 'text_encoder_3')))
+
+    @staticmethod
+    def key(args, kwargs, pipe=None):
+        """Key over the encoding pipeline and every argument of the encode call; None when one is not a plain value, which leaves the call uncached."""
         try:
-            return freeze(args), freeze(kwargs)
+            return PromptCache.owner(pipe), freeze(args), freeze(kwargs)
         except TypeError:
             return None
 
@@ -115,7 +122,8 @@ def with_compile_stance(target='TE'):
     return decorate
 
 
-def hijack_encode_prompt(*args, **kwargs):
+def hijack_encode_prompt(pipe, *args, **kwargs):
+    # pipe is the pipeline whose encode_prompt was called: a refiner encodes with its own text encoders, not with those of the loaded model
     jobid = shared.state.begin('TE Encode')
     t0 = time.time()
     if 'max_sequence_length' in kwargs and kwargs['max_sequence_length'] is not None:
@@ -130,13 +138,13 @@ def hijack_encode_prompt(*args, **kwargs):
             patch_prompt = True
         prompt = [p.strip(", \n") if isinstance(p, str) else p for p in prompt] if isinstance(prompt, list) else prompt
 
-        if hasattr(shared.sd_model, 'before_prompt_encode'):
+        if hasattr(pipe, 'before_prompt_encode'):
             log.debug('Encode: op=before')
-            prompt = shared.sd_model.before_prompt_encode(prompt)
+            prompt = pipe.before_prompt_encode(prompt)
             if patch_prompt:
                 args_copy[0] = prompt
 
-        key = prompt_cache.key(args_copy, kwargs) # pipelines pass size, image and guidance arguments that change the result
+        key = prompt_cache.key(args_copy, kwargs, pipe) # pipelines pass size, image and guidance arguments that change the result
         cached = prompt_cache.get(key, prompt)
         if cached is not None:
             res = cached
@@ -148,15 +156,12 @@ def hijack_encode_prompt(*args, **kwargs):
                 length = len(prompt) if isinstance(prompt, str) else 0
                 log.debug(f'Encode: length={length} prompt="{prompt}" hijack=True')
             with attention_context.role('te'), compile_stance():
-                if hasattr(shared.sd_model, 'orig_encode_prompt'):
-                    res = shared.sd_model.orig_encode_prompt(*args_copy, **kwargs)
-                else:
-                    res = shared.sd_model.encode_prompt(*args_copy, **kwargs)
+                res = pipe.orig_encode_prompt(*args_copy, **kwargs)
             prompt_cache.set(key, res)
 
-        if hasattr(shared.sd_model, 'after_prompt_encode'):
+        if hasattr(pipe, 'after_prompt_encode'):
             log.debug('Encode: op=after')
-            res = shared.sd_model.after_prompt_encode(res)
+            res = pipe.after_prompt_encode(res)
     finally: # an encode failure propagates: the pipeline has no embeddings to continue with
         t1 = time.time()
         timer.process.add('te', t1-t0)
@@ -172,4 +177,4 @@ def hijack_encode_prompt(*args, **kwargs):
 def init_hijack(pipe):
     if (pipe is not None) and not hasattr(pipe, 'orig_encode_prompt') and hasattr(pipe, 'encode_prompt'):
         pipe.orig_encode_prompt = pipe.encode_prompt
-        pipe.encode_prompt = hijack_encode_prompt
+        pipe.encode_prompt = types.MethodType(hijack_encode_prompt, pipe)

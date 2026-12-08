@@ -16,6 +16,8 @@ Covers:
 - the prompt cache's storage: sized by *Text encoder cache size* (0 off), least recently used evicted first, entries
   in host memory as copies, results it cannot copy left uncached; the gpu case skips without cuda
 - Ideogram 4's ``encode_prompt``: a text encoder move to the gpu that fails ends with the encoder moved back to cpu
+- a second hijacked pipeline beside the loaded model (a refiner): it encodes with its own ``encode_prompt`` and hooks, with its
+  own signature, and the cache keeps its entries apart from the loaded model's; task variants of one model share entries
 
 The pipeline is a stub installed as ``shared.sd_model``. No model, no running server.
 
@@ -160,6 +162,84 @@ def test_encode_success_returns_embeddings():
     outcome, job_before, job_after = run_hijacked(pipe, lambda: pipe.encode_prompt(prompt=['a cat']))
     assert outcome is pipe.embeds, f'caller got {outcome!r}'
     assert job_after == job_before, f'TE Encode job left open: job={job_after!r}, before {job_before!r}'
+    return True
+
+
+class NamedPipe:
+    """A pipeline whose embeddings tell which pipeline encoded; ``encoder`` stands for its text encoder weights."""
+
+    def __init__(self, value, encoder=None, info=None):
+        self.value = value
+        self.calls = 0
+        self.text_encoder = encoder if encoder is not None else object()
+        if info is not None:
+            self.sd_checkpoint_info = info
+
+    def encode_prompt(self, prompt, **kwargs):  # pylint: disable=unused-argument
+        self.calls += 1
+        return (torch.full((1, 4), self.value),)
+
+
+class ThreePromptPipe(NamedPipe):
+    """Another family's signature (SD3): arguments the loaded model's ``encode_prompt`` does not take."""
+
+    def encode_prompt(self, prompt, prompt_2, prompt_3, **kwargs):  # pylint: disable=unused-argument,arguments-differ
+        self.calls += 1
+        return (torch.full((1, 4), self.value),)
+
+
+def test_second_pipeline_encodes_with_its_own_encoders():
+    """Red before the fix: the hijack called the loaded model's encode_prompt, whichever pipeline it was installed on."""
+    main, refiner = NamedPipe(1.0), NamedPipe(2.0)
+    refiner.after_prompt_encode = lambda res: (res[0] + 0.5,) # a hook of the called pipeline, not of the loaded model
+    sd_hijack_te.init_hijack(refiner)
+
+    def call():
+        return main.encode_prompt(prompt=['a cat'], device='cpu'), refiner.encode_prompt(prompt=['a cat'], device='cpu'), refiner.encode_prompt(prompt=['a dog'], device='cpu')
+
+    outcome, job_before, job_after = run_hijacked(main, call)
+    assert isinstance(outcome, tuple), f'caller got {outcome!r}'
+    values = [float(res[0][0, 0]) for res in outcome]
+    assert values == [1.0, 2.5, 2.5], f'main, refiner, refiner encoded as {values}, expected [1.0, 2.5, 2.5]'
+    assert (main.calls, refiner.calls) == (1, 2), f'encode calls main={main.calls} refiner={refiner.calls}'
+    assert job_after == job_before, f'TE Encode job left open: job={job_after!r}, before {job_before!r}'
+    return True
+
+
+def test_second_pipeline_of_another_family():
+    """Red before the fix: an SD3 refiner on an SD 1.5 model failed with an unexpected keyword argument 'prompt_2'."""
+    main, refiner = PositionalPipe(), ThreePromptPipe(3.0)
+    sd_hijack_te.init_hijack(refiner)
+    saved_model = model_data.sd_model
+    model_data.sd_model = main # the loaded model is not hijacked, as an SD 1.5 or SDXL model is
+    try:
+        outcome = refiner.encode_prompt(prompt=['a cat'], prompt_2=['a cat'], prompt_3=['a cat'], device='cpu')
+    except Exception as e:  # pylint: disable=broad-except
+        outcome = e
+    finally:
+        model_data.sd_model = saved_model
+        sd_hijack_te.prompt_cache.cache.clear()
+    assert isinstance(outcome, tuple) and float(outcome[0][0, 0]) == 3.0, f'caller got {outcome!r}'
+    return True
+
+
+def test_cache_keeps_pipelines_apart():
+    """The same arguments on two models are two entries; the task variants of one model (same checkpoint, same encoders) share one."""
+    info, encoder = object(), object()
+    main, variant, refiner = NamedPipe(1.0, encoder, info), NamedPipe(1.0, encoder, info), NamedPipe(2.0, info=info) # the refiner is the same checkpoint loaded a second time
+    for pipe in (variant, refiner):
+        sd_hijack_te.init_hijack(pipe)
+
+    def call():
+        out = [pipe.encode_prompt(prompt=['a cat'], device='cpu') for pipe in (main, refiner, main, refiner, variant)]
+        return [float(res[0][0, 0]) for res in out], len(sd_hijack_te.prompt_cache.cache)
+
+    outcome, _, _ = run_hijacked(main, call)
+    assert isinstance(outcome, tuple), f'caller got {outcome!r}'
+    values, held = outcome
+    assert values == [1.0, 2.0, 1.0, 2.0, 1.0], f'encoded as {values}'
+    assert (main.calls, refiner.calls, variant.calls) == (1, 1, 0), f'encode calls main={main.calls} refiner={refiner.calls} variant={variant.calls}, expected 1, 1 and 0 (served from the cache)'
+    assert held == 2, f'cache holds {held} entries, expected 2'
     return True
 
 
@@ -402,6 +482,8 @@ def run_all():
         test_encode_failure_reaches_caller,
         test_encode_success_returns_embeddings,
         test_pad_signature_probe_reaches_caller,
+        test_second_pipeline_encodes_with_its_own_encoders,
+        test_second_pipeline_of_another_family,
     ]:
         run_test(cat, fn)
     cat = category('cache')
@@ -414,6 +496,7 @@ def run_all():
         test_cache_returns_independent_copy,
         test_cache_skips_results_it_cannot_copy,
         test_cache_holds_no_gpu_memory,
+        test_cache_keeps_pipelines_apart,
     ]:
         run_test(cat, fn)
     cat = category('pipelines')
