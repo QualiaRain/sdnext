@@ -1037,6 +1037,25 @@ def build_component_prequantized(
     return component
 
 
+def is_diffusers_layout(state_dict: dict, cls: type, config: dict, **kwargs) -> bool:
+    """True when ``state_dict`` already has the keys and tensor shapes of ``cls``
+    built from ``config``, as a file written by ``save_pretrained`` does.
+
+    Same key test diffusers' ``from_single_file`` uses to skip its checkpoint
+    conversion: the converters expect the original layout and reject or mangle
+    keys that are already converted. The module is built without weights, so
+    nothing is allocated for its parameters.
+    """
+    try:
+        from accelerate import init_empty_weights
+        with init_empty_weights(include_buffers=False):
+            expected = cls.from_config(config, **kwargs).state_dict()
+    except Exception as e:
+        log.debug(f'Load model: transformer=native layout check failed: cls={cls.__name__} {type(e).__name__}: {e}')
+        return False
+    return expected.keys() == state_dict.keys() and all(getattr(value, 'shape', None) == expected[key].shape for key, value in state_dict.items())
+
+
 def apply_converter(converter: Callable[[dict], dict], state_dict: dict, cls: type, component_name: str) -> dict:
     """Run a spec converter, wrapping any failure as
     :class:`OverrideArchMismatch` (with the original chained) so a wrong-arch
@@ -1074,6 +1093,9 @@ def build_component(
     """Convert (if needed), instantiate, load weights, dtype-cast, quantize,
     and offload-place a single component. Raises on any hard failure.
 
+    The converter is skipped for a state dict that is already in the
+    diffusers layout of ``cls`` (see :func:`is_diffusers_layout`).
+
     Transformer state dicts carrying ``comfy_quant`` markers dispatch
     to :func:`build_component_prequantized` (``quant_args`` are bypassed: the
     file is already quantized). ``metadata_layers`` (header-metadata quant
@@ -1096,6 +1118,10 @@ def build_component(
         quant_source = "markers"
         if component_name == "transformer" and metadata_layers:
             state_dict, quant_source = transcode_quant_metadata(state_dict, metadata_layers)
+
+        if converter is not None and is_diffusers_layout(state_dict, cls, config, **kwargs):
+            log.debug(f'Load model: transformer=native {component_name} keys already in diffusers layout: converter={converter.__name__} skipped')
+            converter = None
 
         if converter is not None and converter_handles_quant and component_name == "transformer":
             state_dict = apply_converter(converter, state_dict, cls, component_name)

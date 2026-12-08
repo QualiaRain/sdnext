@@ -12,6 +12,7 @@ Covers the pure helpers that own per-arch knob handling:
 - ``remap_comfy_quant`` for comfy_quant -> SDNQ key translation
 - ``is_noop_converter`` for diffusers no-op lambda detection
 - ``validate_state_dict_load`` for unexpected / missing key handling
+- ``is_diffusers_layout`` for skipping the converter on a file already in the diffusers layout
 - ``make_default_spec`` default-spec synthesis with diffusers converter pickup
 - ``auto_pickup_converter`` for diffusers ``SINGLE_FILE_LOADABLE_CLASSES`` integration
 - ``TransformerSpec`` / ``SiblingSpec`` defaults
@@ -1352,6 +1353,107 @@ def test_load_converter_crash_raises_mismatch():
             nt.fetch_component_config = orig_fetch
             model_quant.get_dit_args = orig_get_dit
             model_quant.get_quant_type = orig_get_qtype
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+
+
+# ============================================================
+# Diffusers-layout override with a converter-carrying spec
+# ============================================================
+
+def mini_diffusers_layout(dim: int = 8) -> dict:
+    """State dict as ``save_pretrained`` would write it for MockMiniTransformer:
+    exactly the module's own keys, with weights that differ from a fresh init."""
+    return {k: torch.randn_like(v) for k, v in MockMiniTransformer(dim=dim).state_dict().items()}
+
+
+def original_layout_converter(sd):
+    """Stand-in for a diffusers single-file converter: renames the original
+    ``first.*`` / ``last.*`` keys and crashes on anything else, as the Flux and
+    SD3 converters do when the block family they count is absent."""
+    if not any(k.startswith('first.') for k in sd):
+        return crashing_converter(sd)
+    names = {'first.': 'in_proj.', 'last.': 'out_proj.'}
+    return {next((new + k[len(old):] for old, new in names.items() if k.startswith(old)), k): v for k, v in sd.items()}
+
+
+def build_mini(state_dict: dict, converter, dim: int = 8):
+    return nt.build_component(
+        component_name='transformer', state_dict=state_dict, config={'dim': dim},
+        cls=MockMiniTransformer, converter=converter, acceptable_missing=(),
+        quant_args={}, quant_type=None, dtype=torch.float32,
+    )
+
+
+def test_is_diffusers_layout_needs_same_keys_and_shapes():
+    sd = mini_diffusers_layout()
+    assert nt.is_diffusers_layout(sd, MockMiniTransformer, {'dim': 8}), 'the module\'s own keys are the diffusers layout'
+    assert not nt.is_diffusers_layout({k: v for k, v in sd.items() if k != 'out_proj.bias'}, MockMiniTransformer, {'dim': 8}), 'a missing key is not the diffusers layout'
+    assert not nt.is_diffusers_layout({**sd, 'extra.weight': torch.zeros(1)}, MockMiniTransformer, {'dim': 8}), 'an extra key is not the diffusers layout'
+    assert not nt.is_diffusers_layout({f'model.diffusion_model.{k}': v for k, v in sd.items()}, MockMiniTransformer, {'dim': 8}), 'prefixed keys are stripped by the caller first'
+    assert not nt.is_diffusers_layout(mini_diffusers_layout(dim=4), MockMiniTransformer, {'dim': 8}), 'same keys with other shapes must not skip the converter'
+    assert not nt.is_diffusers_layout(sd, MockMiniTransformer, {}), 'a module that cannot be built from the config leaves the converter in charge'
+
+
+def test_build_component_diffusers_layout_skips_converter():
+    """A file already in the diffusers layout loads as is: the converter, which
+    only knows the original layout, is not run on it."""
+    sd = mini_diffusers_layout()
+    component = build_mini(dict(sd), original_layout_converter)
+    loaded = component.state_dict()
+    assert all(torch.equal(loaded[k], sd[k]) for k in sd), 'loaded weights must be the file\'s weights'
+
+
+def test_build_component_original_layout_still_converted():
+    """An original-layout file takes the converter exactly as before."""
+    sd = mini_diffusers_layout()
+    original = {k.replace('in_proj.', 'first.').replace('out_proj.', 'last.'): v for k, v in sd.items()}
+    calls = []
+
+    def counting_converter(state_dict):
+        calls.append(sorted(state_dict))
+        return original_layout_converter(state_dict)
+
+    component = build_mini(original, counting_converter)
+    assert calls == [sorted(original)], f'converter must run once on the original keys: {calls}'
+    loaded = component.state_dict()
+    assert all(torch.equal(loaded[k], sd[k]) for k in sd)
+
+
+def test_build_component_diffusers_keys_other_shapes_still_mismatch():
+    """Diffusers keys of another size are not skipped past the converter, so
+    such a file keeps the mismatch fallback it had."""
+    try:
+        build_mini(mini_diffusers_layout(dim=4), original_layout_converter)
+        raise AssertionError('expected OverrideArchMismatch')
+    except nt.OverrideArchMismatch as e:
+        assert isinstance(e.__cause__, IndexError)
+
+
+def test_load_diffusers_layout_with_converter_spec():
+    """End-to-end: a prefixed diffusers-layout file loads through a spec whose
+    converter rejects that layout."""
+    fd, path = tempfile.mkstemp(suffix='.safetensors')
+    try:
+        sd = mini_diffusers_layout()
+        write_fixture({f'model.diffusion_model.{k}': v for k, v in sd.items()}, fd, path)
+        orig_fetch = nt.fetch_component_config
+        nt.fetch_component_config = lambda repo, sub: {'dim': 8}
+        from modules import model_quant
+        orig_get_dit = model_quant.get_dit_args
+        orig_get_qtype = model_quant.get_quant_type
+        model_quant.get_dit_args = lambda *a, **k: ({}, {})
+        model_quant.get_quant_type = lambda *a, **k: None
+        try:
+            spec = nt.TransformerSpec(cls=MockMiniTransformer, converter=original_layout_converter)
+            transformer, _siblings = nt.load(local_file=path, repo_id='fake/repo', spec=spec, diffusers_cfg={}, dtype=torch.float32)
+        finally:
+            nt.fetch_component_config = orig_fetch
+            model_quant.get_dit_args = orig_get_dit
+            model_quant.get_quant_type = orig_get_qtype
+        loaded = transformer.state_dict()
+        assert all(torch.equal(loaded[k], sd[k]) for k in sd)
     finally:
         if os.path.exists(path):
             os.unlink(path)
@@ -2879,6 +2981,11 @@ def run_all():
         test_build_component_converter_crash_raises_mismatch,
         test_build_component_shape_mismatch_is_hard_error,
         test_load_converter_crash_raises_mismatch,
+        test_is_diffusers_layout_needs_same_keys_and_shapes,
+        test_build_component_diffusers_layout_skips_converter,
+        test_build_component_original_layout_still_converted,
+        test_build_component_diffusers_keys_other_shapes_still_mismatch,
+        test_load_diffusers_layout_with_converter_spec,
     ]:
         run_test(cat, fn)
 
