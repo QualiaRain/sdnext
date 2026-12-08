@@ -159,6 +159,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             p.override_settings.pop(k, None)
     for k in p.override_settings.keys():
         stored_opts[k] = getattr(shared.opts, k, None)
+    save_requests = shared.opts.save_requests
     results = None
     try:
         # if no checkpoint override or the override checkpoint can't be found, remove override entry and load opts checkpoint
@@ -252,6 +253,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
                     sd_models.reload_model_weights(op='refiner')
                 if k == 'sd_vae':
                     sd_vae.reload_vae_weights()
+            if len(stored_opts) > 0 and shared.opts.save_requests != save_requests: # a model load or a settings change saved the options while they held the overrides
+                shared.opts.save_atomic(silent=True) # written before the request ends: a save thread could take its values after the next request in the queue has applied its overrides
         timer.process.record('post')
 
     if os.environ.get('SD_UNLOAD_MODEL', None) is not None:

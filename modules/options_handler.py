@@ -23,6 +23,7 @@ removed_values = { # a stored choice that no longer exists is kept by validate, 
     'cross_attention_optimization': (['Batch matrix-matrix', 'Dynamic Attention BMM'], 'Scaled-Dot-Product'),
 }
 secrets_pattern = ['_version', '_token', '_key', '_secret', '_password']
+save_lock = threading.RLock()
 
 
 def migrate_removed_values(data: dict) -> list:
@@ -43,6 +44,7 @@ class Options:
     debug = os.environ.get('SD_CONFIG_DEBUG', None) is not None
     secrets_debug = os.environ.get("SD_SECRETS_DEBUG", None) is not None
     save_requests = 0 # calls to save so far: code that holds temporary values in data compares it to learn whether they were written
+    save_written = 0 # save_requests when the newest write took its values: a save asked for before that has nothing left to write
 
     def __init__(self, options_templates: dict[str, OptionInfo | LegacyOption] | None = None, restricted: builtins.set[str] | None = None, *, filename = '', secrets = ''):
         if options_templates is None:
@@ -148,7 +150,15 @@ class Options:
         components = [k for k, v in self.data_labels.items() if v.visible]
         return components
 
-    def save_atomic(self, silent=False):
+    def save_atomic(self, silent=False, request=None):
+        with save_lock: # one save at a time, each from the values at its turn: the file ends with the newest values whichever save thread finishes last
+            if request is not None and request <= self.save_written: # a save thread that runs after a newer write: its values are on disk, and taking them again later could catch another request's overrides
+                return
+            written = self.save_requests
+            self.save_data(silent)
+            super().__setattr__('save_written', written)
+
+    def save_data(self, silent=False):
         if self.debug:
             log.debug(f'Settings: save settings="{self.filename}" secrets="{self.secretsfn}" cmd="{cmd_opts.config}" cwd="{os.getcwd()}"')
         filename = os.path.abspath(self.filename)
@@ -202,7 +212,7 @@ class Options:
 
     def save(self, silent=False):
         super().__setattr__('save_requests', self.save_requests + 1) # not through __setattr__, which would store it as an option if a stored key had this name
-        threading.Thread(target=self.save_atomic, args=(silent,)).start()
+        threading.Thread(target=self.save_atomic, args=(silent, self.save_requests)).start()
 
     def same_type(self, x, y):
         if x is None or y is None:
