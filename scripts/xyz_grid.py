@@ -256,8 +256,9 @@ class XYZGridScript(scripts_manager.Script):
                 x_opt = [o for o in self.current_axis_options if o.label.lower() == x_type.lower()]
                 if len(x_opt) == 0:
                     x_opt = [o for o in self.current_axis_options if x_type.lower() in o.label.lower()]
-                if len(x_opt) > 0:
-                    x_opt = x_opt[0]
+                if len(x_opt) == 0:
+                    raise ValueError(f'unknown axis type "{x_type}"')
+                x_opt = x_opt[0]
             else:
                 x_opt = self.current_axis_options[x_type]
             if x_opt:
