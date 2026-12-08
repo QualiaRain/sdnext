@@ -395,7 +395,7 @@ def vae_encode(image, model):
 def reprocess(gallery):
     import gradio as gr
     from PIL import Image
-    from modules import images, call_queue
+    from modules import images, call_queue, infotext
     latent, index = shared.history.selected
     if latent is None or gallery is None:
         log.warning(f'Reprocessing: nothing to decode: latent={None if latent is None else list(latent.shape)} gallery={None if gallery is None else len(gallery)}') # the last run left no latent, or there is no image to pair it with
@@ -403,24 +403,58 @@ def reprocess(gallery):
     with call_queue.queue_lock: # wait for a running job, beginning a job resets its state
         jobid = shared.state.begin('Reprocess') # a stopped or failed run leaves its stop flags set and vae_decode returns nothing while they are
         try:
-            log.info(f'Reprocessing: latent={list(latent.shape)}')
-            reprocessed = vae_decode(latent, shared.sd_model, output_type='pil')
+            entries = [] # per gallery image: image, file name, infotext and its place in the run as (batch, image) when the infotext has one
+            for item in gallery:
+                fn = item['name']
+                try:
+                    i0 = Image.open(fn)
+                    i0.load() # wait for info to be populated
+                except Exception as e:
+                    log.warning(f'Reprocessing: image="{fn}" {e}')
+                    continue
+                info, _params = images.read_info_from_image(i0)
+                params = infotext.parse(info) if index == -1 else {} # a selected latent need not be of the run in the gallery
+                place = (params.get('Index-1', None), params.get('Index-2', None))
+                entries.append((i0, fn, info, place if isinstance(place[0], int) and isinstance(place[1], int) else None))
+            numbers = {place[0] for _i0, _fn, _info, place in entries if place is not None}
+            placed = len(numbers) > 0 # a run with several images numbers them, its grid has no number
+            latents = shared.history.batches if placed and max(numbers) > 1 else {1: latent} # each batch stored its own latent
+            decoded = {}
+            for number in sorted(latents):
+                if not placed or number in numbers:
+                    suffix = f' batch={number}' if len(latents) > 1 else ''
+                    log.info(f'Reprocessing: latent={list(latents[number].shape)}{suffix}')
+                    decoded[number] = vae_decode(latents[number].to(devices.device), shared.sd_model, output_type='pil')
+            if len(decoded) == 0:
+                log.warning(f'Reprocessing: nothing to decode: batches={sorted(latents)} gallery={len(entries)}') # the gallery is not of the last run, or its batches left no latent
             outputs = []
-            for i0, i1 in zip(gallery, reprocessed, strict=False):
+            seen = set()
+            count = 0
+            for position, (i0, fn, info, place) in enumerate(entries):
+                if not placed:
+                    place = (1, position + 1) # by position, as the images of a single batch come
+                elif place is None or place in seen: # the grid stays as it is, an earlier decode of an image makes way for the new one
+                    if place is None:
+                        outputs.append(i0)
+                    continue
+                seen.add(place)
+                batch = decoded.get(place[0], [])
+                i1 = batch[place[1] - 1] if 0 < place[1] <= len(batch) else None
+                if i1 is None:
+                    if placed:
+                        outputs.append(i0) # nothing was decoded for this image
+                    continue
                 if isinstance(i1, np.ndarray):
                     i1 = Image.fromarray(i1)
-                fn = i0['name']
-                i0 = Image.open(fn)
                 fn = os.path.splitext(os.path.basename(fn))[0] + '-re'
-                i0.load() # wait for info to be populated
                 i1.info = i0.info
-                info, _params = images.read_info_from_image(i0)
                 if shared.opts.samples_save:
                     images.save_image(i1, info=info, forced_filename=fn)
                     i1.already_saved_as = fn
                 if index == -1:
                     outputs.append(i0)
                 outputs.append(i1)
+                count += 1
         finally:
             shared.state.end(jobid)
-    return outputs if len(outputs) > 0 else gr.update() # a failed decode keeps the gallery
+    return outputs if count > 0 else gr.update() # a failed decode keeps the gallery

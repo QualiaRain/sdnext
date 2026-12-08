@@ -752,7 +752,7 @@ def process_diffusers(p: processing.StableDiffusionProcessing):
 
     shared.sd_model = orig_pipeline
 
-    if p.state == '':
+    if p.state == '' and not shared.history.nested: # a detail pass on a crop is not the run that reprocess restores
         global last_p # pylint: disable=global-statement
         last_p = p
     return results

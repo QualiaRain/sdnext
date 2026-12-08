@@ -92,6 +92,30 @@ class History:
         return None, -1
 
     @property
+    def batches(self):
+        """Last latent of each batch of the last run, by the batch number in its infotext (Index: batch x image)."""
+        from modules import infotext
+        found = {}
+        if shared.opts.latent_history == 0: # as in selected
+            return found
+        taken = False # the newest latent of a batch is the one of its last pass
+        for index, item in enumerate(self.latents): # index 0 is the newest entry
+            if item.nested:
+                continue
+            if item.result and index > 0: # an older batch begins at its result entry
+                taken = False
+            if item.latent is None or taken:
+                continue
+            taken = True
+            number = infotext.parse(item.info).get('Index-1', None) if isinstance(item.info, str) else None
+            if not isinstance(number, int) or (len(found) > 0 and number >= min(found)): # batch numbers fall towards older entries until an earlier run begins
+                break
+            found[number] = item.latent
+            if number == 1:
+                break
+        return found
+
+    @property
     def last_item(self):
         return self.latents[0] if self.count > 0 else None
 
@@ -109,7 +133,7 @@ class History:
         if self.count == 0:
             return None
         for item in self.latents:
-            if item.latent is not None:
+            if item.latent is not None and not item.nested: # a detail pass stores the latent of its crop
                 return item.latent
         return None
 
