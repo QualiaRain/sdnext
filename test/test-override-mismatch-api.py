@@ -83,7 +83,7 @@ class OverrideMismatchAPITest:
 
     def reload(self, force=True):
         r = self._post('/sdapi/v1/reload-checkpoint', params={'force': str(force).lower()}, timeout=self.load_timeout)
-        return r.status_code == 200, (r.text[:200] if r.status_code != 200 else '')
+        return r.status_code == 204, (f'http {r.status_code}: {r.text[:200]}' if r.status_code != 204 else '') # the route answers 204 No Content
 
     def get_sd_unet(self):
         return self._get('/sdapi/v1/options').get('sd_unet')
