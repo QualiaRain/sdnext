@@ -245,6 +245,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
         script_callbacks.after_process_callback(p)
 
         if p.override_settings_restore_afterwards: # restore opts to original state
+            error, interrupted = shared.state.error, shared.state.interrupted # how the generation ended: callers read both after this returns
             for k, v in stored_opts.items():
                 setattr(shared.opts, k, v)
                 if k == 'sd_model_checkpoint':
@@ -253,6 +254,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
                     sd_models.reload_model_weights(op='refiner')
                 if k == 'sd_vae':
                     sd_vae.reload_vae_weights()
+            if error and not shared.state.error: # a model reload begins a job of its own, which clears the error and the stop flag
+                shared.state.error, shared.state.interrupted = error, interrupted
             if len(stored_opts) > 0 and shared.opts.save_requests != save_requests: # a model load or a settings change saved the options while they held the overrides
                 shared.opts.save_atomic(silent=True) # written before the request ends: a save thread could take its values after the next request in the queue has applied its overrides
         timer.process.record('post')
