@@ -1106,7 +1106,8 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
         timer.load.record("embeddings")
 
         from modules import prompt_parser_diffusers
-        prompt_parser_diffusers.insert_parser_highjack(sd_model.__class__.__name__)
+        if op != 'refiner': # the parser hijack is process-wide and only prompts of shared.sd_model go through it: the refiner pass runs with the fixed parser
+            prompt_parser_diffusers.insert_parser_highjack(sd_model.__class__.__name__)
         prompt_parser_diffusers.cache.clear()
 
         set_diffuser_options(sd_model, vae, op, offload=False)
