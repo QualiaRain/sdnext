@@ -215,6 +215,7 @@ class XYZGridScript(scripts_manager.Script):
              continue_on_error,
             ):
         global active, xyz_results_cache # pylint: disable=W0603
+        interrupt_requests = shared.state.interrupt_requests
 
         def process_axis(opt, vals, vals_dropdown):
             if opt.label == 'Nothing':
@@ -368,12 +369,20 @@ class XYZGridScript(scripts_manager.Script):
             else:
                 second_axes_processed = 'y'
         grid_infotext = []
+        stopped = False # an interrupt or a failed cell ended the grid before its last cell
+
+        def interrupt_requested(): # by the user since the grid began: the flag alone misses a request made while a cell was starting, as every job a cell begins clears it
+            if shared.state.interrupt_requests != interrupt_requests:
+                shared.state.interrupted = True # as when the flag survived: the unfinished grid is not saved
+                return True
+            return False
 
         def cell(x, y, z, ix, iy, iz):
-            if shared.state.interrupted:
-                if not continue_on_error:
-                    log.warning('XYZ grid: Interrupted')
-                    return processing.Processed(p, [], p.seed, ""), 0
+            nonlocal stopped
+            if interrupt_requested() or (shared.state.interrupted and not continue_on_error): # continue on error is for a cell that failed, an interrupt stops the grid
+                stopped = True
+                log.warning('XYZ grid: Interrupted')
+                return processing.Processed(p, [], p.seed, ""), 0
             p.xyz = True
             pc = copy(p)
             pc.network_data = None
@@ -389,6 +398,10 @@ class XYZGridScript(scripts_manager.Script):
             x_opt.apply(pc, x, xs)
             y_opt.apply(pc, y, ys)
             z_opt.apply(pc, z, zs)
+            if interrupt_requested(): # while an axis value was applied, such as a model load
+                stopped = True
+                log.warning('XYZ grid: Interrupted')
+                return processing.Processed(p, [], p.seed, ""), 0
 
             t0 = time.time()
             try:
@@ -448,6 +461,8 @@ class XYZGridScript(scripts_manager.Script):
                 include_time=include_time,
                 include_text=include_text,
             )
+        if stopped:
+            shared.state.interrupted = True # the settings helper may have loaded the earlier model again, and that job cleared the flag: the unfinished grid is not saved
 
         if hasattr(shared.sd_model, 'restore_pipeline') and (shared.sd_model.restore_pipeline is not None):
             shared.sd_model.restore_pipeline()
@@ -459,7 +474,8 @@ class XYZGridScript(scripts_manager.Script):
         have_grid = 1 if include_grid else 0
         have_subgrids = len(zs) if len(zs) > 1 and (include_grid or include_subgrids) else 0 # sub-grids are created whenever the main grid is, see draw_xyz_grid
         have_images = processed.images[have_grid+have_subgrids:]
-        processed.infotexts[:have_grid+have_subgrids] = grid_infotext[:have_grid+have_subgrids] # update infotexts with grid and subgrid info
+        for i, info in enumerate(grid_infotext[:have_grid+have_subgrids]): # update infotexts with grid and subgrid info; an interrupted grid has none for the sub-grids it did not start, and a shorter list would shift every image's text
+            processed.infotexts[i] = info
         log.debug(f'XYZ grid: grid={have_grid} subgrids={have_subgrids} images={len(have_images)} total={len(processed.images)}')
 
         if not include_images: # dont need images anymore, drop from list:

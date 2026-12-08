@@ -53,6 +53,7 @@ class State:
     need_restart = False
     server_start = time.time()
     oom = False
+    interrupt_requests = 0 # interrupt() calls so far, never reset: begin() clears the flag for every nested job, so a job that runs several passes compares this to see a request
 
     def __init__(self):
         log.debug(f'State initialized: id={id(self)}')
@@ -86,6 +87,7 @@ class State:
     def interrupt(self):
         log.debug('State: interrupt requested')
         self.interrupted = True
+        self.interrupt_requests += 1
 
     def fail(self, e: Exception | str):
         """Stop the job on an error; error tells a failed pass from a user interrupt."""
