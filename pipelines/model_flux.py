@@ -51,7 +51,7 @@ def load_flux(checkpoint_info, diffusers_load_config=None):
         from pipelines.native_transformer import make_default_spec
         transformer = generic.load_transformer(repo_id, cls_name=diffusers.FluxTransformer2DModel, load_config=diffusers_load_config, native_spec=make_default_spec(diffusers.FluxTransformer2DModel))
     if text_encoder_2 is None:
-        text_encoder_2 = generic.load_text_encoder(repo_id, cls_name=transformers.T5EncoderModel, load_config=diffusers_load_config)
+        text_encoder_2 = generic.load_text_encoder(repo_id, cls_name=transformers.T5EncoderModel, load_config=diffusers_load_config, subfolder="text_encoder_2") # T5 of a flux repo; the default subfolder holds clip
 
     if repo_id is None or repo_id.lower() == 'none':
         return None
