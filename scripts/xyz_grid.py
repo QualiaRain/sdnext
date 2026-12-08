@@ -498,6 +498,7 @@ class XYZGridScript(scripts_manager.Script):
         p.do_not_save_grid = True
         p.do_not_save_samples = True
         p.disable_extra_networks = True
+        p.n_iter = 1 # the cells ran every batch: the request's own batch loop would return the finished grid once per batch
         active = False
         xyz_results_cache = processed
         p.xyz_results = processed # marks the request this result belongs to
