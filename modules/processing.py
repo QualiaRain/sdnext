@@ -601,6 +601,9 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             timer.process.record('post')
             if shared.state.interrupted:
                 break
+            if shared.state.skipped and n + 1 < p.n_iter: # a skip ends the batch it was set in; left set, the next batch would be skipped as well. the last batch keeps it for the caller
+                log.debug(f'Process: batch={n+1}/{p.n_iter} skipped')
+                shared.state.skipped = False
 
         if getattr(p, 'video_interpolate', 0) > 0 and len(output_images) > 1:
             from modules.processing_video import apply_video_interpolation, expand_infotexts
