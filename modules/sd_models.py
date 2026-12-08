@@ -343,6 +343,8 @@ def load_diffuser_initial(diffusers_load_config: dict, op='model'):
     checkpoint_info = None
     if shared.opts.offline_mode:
         diffusers_load_config["local_files_only"] = True
+    if any(os.path.isfile(os.path.join(shared.cmd_opts.ckpt, f)) for f in ('model_index.json', 'modular_model_index.json')): # a diffusers folder: the regular load path loads it, a lookup by name could replace it with a hub repo that starts with the same name
+        return sd_model, checkpoint_info
     ckpt_basename = os.path.basename(os.path.normpath(shared.cmd_opts.ckpt)) # normpath drops a trailing separator, whose empty basename would match any hub repo
     if not ckpt_basename:
         return sd_model, checkpoint_info
