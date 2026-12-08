@@ -1794,8 +1794,11 @@ def hf_auth_check(checkpoint_info: CheckpointInfo | str, force:bool=False):
                 return True
         except Exception:
             pass
+    fn = checkpoint_info.path if isinstance(checkpoint_info, CheckpointInfo) else checkpoint_info
+    if isinstance(fn, str) and 'models--' not in fn and (os.path.isabs(fn) or os.path.exists(fn)): # a local file or folder has no repo to check, with or without force, and its path must not go to the hub; a hub cache folder resolves to its repo id below
+        return True
     repo_id = path_to_repo(checkpoint_info) # already handles str or CheckpointInfo
-    if repo_id is None or '/' not in repo_id:
+    if repo_id is None or repo_id.count('/') != 1: # a repo id is owner/name: anything else is a name or what is left of a path
         # log.warning(f'Auth: repo="{repo_id}" invalid repo id')
         return False
     auth_ok = False

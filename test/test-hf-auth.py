@@ -10,8 +10,9 @@ Covers:
 - a token stored by ``hf auth login`` reaching the access check, with no ERROR logged
 - ``HF_TOKEN`` taking precedence over the stored token, for the check and for downloads alike
 - no token anywhere: the request carries none and the denial is logged
+- a local model file or folder: no request at all, with or without ``force``; a repo id beside it is still checked
 
-The hub request is answered by a stub session; the token file is a temp file. No network, no running server.
+The hub request is answered by a stub session; the token file and the local models are temp files. No network, no running server.
 
 Usage:
     python test/test-hf-auth.py
@@ -45,7 +46,7 @@ modules.cmd_args.parsed, _ = modules.cmd_args.parser.parse_known_args([])
 
 import httpx2                                                               # pylint: disable=wrong-import-position
 from huggingface_hub import constants, file_download, hf_api                # pylint: disable=wrong-import-position
-from modules import shared, sd_models, modelloader, sd_hijack_hfhub         # pylint: disable=wrong-import-position
+from modules import shared, sd_models, sd_checkpoint, modelloader, sd_hijack_hfhub # pylint: disable=wrong-import-position
 from modules.errors import log                                              # pylint: disable=wrong-import-position
 
 results: dict[str, dict] = {}
@@ -216,6 +217,32 @@ def test_no_token_is_denied_and_logged():
     return True
 
 
+def test_local_model_path_is_not_sent():
+    """Red before the fix: a local folder or file checked with ``force`` (the Flux loader), and any local file other
+    than ``.safetensors``, had its path sent to the hub as a repo id and logged ``Auth: ... 404``."""
+    folder = os.path.join(work_dir, 'models', 'local-flux')
+    os.makedirs(os.path.join(folder, 'transformer'))
+    local = [folder, os.path.join(work_dir, 'models', 'flux.safetensors'), os.path.join(work_dir, 'models', 'old.ckpt')]
+    for fn in [os.path.join(folder, 'model_index.json')] + local[1:]:
+        with open(fn, 'w', encoding='utf8') as f:
+            f.write('{}')
+    for path in local + [os.path.join(work_dir, 'models', 'removed.safetensors')]: # the last one does not exist
+        for info in (path, sd_checkpoint.CheckpointInfo(path)):
+            for force in (False, True):
+                with hub(stored=stored_token) as session, capture_log() as cap:
+                    ok = sd_models.hf_auth_check(info, force=force)
+                what = f'{os.path.basename(path)} as {type(info).__name__} force={force}'
+                assert session.requests == [], f'{what}: sent {[url for url, _headers in session.requests]}'
+                assert ok is True, f'{what}: returned {ok!r}'
+                errors = [m for m in cap.messages(logging.ERROR) if m.startswith('Auth:')]
+                assert not errors, f'{what}: logged {errors}'
+    with hub(stored=stored_token) as session: # a repo id is still checked
+        ok = sd_models.hf_auth_check(sd_checkpoint.CheckpointInfo(repo_id), force=True)
+        sent = sent_authorization(session)
+    assert ok is True and sent == f'Bearer {stored_token}', f'repo id: returned {ok!r} sent {sent!r}'
+    return True
+
+
 def run_all():
     sd_hijack_hfhub.init_hijack()
     log.warning('=== HF auth check ===')
@@ -226,6 +253,8 @@ def run_all():
         test_no_token_is_denied_and_logged,
     ]:
         run_test(cat, fn)
+    cat = category('local')
+    run_test(cat, test_local_model_path_is_not_sent)
 
     log.warning('=== Results ===')
     total = {'passed': 0, 'failed': 0, 'skipped': 0}
