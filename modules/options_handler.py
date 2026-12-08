@@ -42,6 +42,7 @@ class Options:
     typemap = {int: float}
     debug = os.environ.get('SD_CONFIG_DEBUG', None) is not None
     secrets_debug = os.environ.get("SD_SECRETS_DEBUG", None) is not None
+    save_requests = 0 # calls to save so far: code that holds temporary values in data compares it to learn whether they were written
 
     def __init__(self, options_templates: dict[str, OptionInfo | LegacyOption] | None = None, restricted: builtins.set[str] | None = None, *, filename = '', secrets = ''):
         if options_templates is None:
@@ -200,6 +201,7 @@ class Options:
             log.error(f'Settings: config="{filename}" secrets="{secretsfn}" {err}')
 
     def save(self, silent=False):
+        super().__setattr__('save_requests', self.save_requests + 1) # not through __setattr__, which would store it as an option if a stored key had this name
         threading.Thread(target=self.save_atomic, args=(silent,)).start()
 
     def same_type(self, x, y):

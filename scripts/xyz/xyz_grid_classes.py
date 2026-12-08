@@ -122,6 +122,7 @@ class SharedSettingsStackHelper():
     sdnq_quant_mode = None
     attention_settings = None
     samples_format = None
+    save_requests = 0
 
     def __enter__(self):
         # Save overridden settings so they can be restored later
@@ -162,10 +163,18 @@ class SharedSettingsStackHelper():
         self.sdnq_quant_mode = shared.opts.sdnq_quantize_weights_mode
         self.samples_format = shared.opts.samples_format
         self.attention_settings = save_attention()
+        self.save_requests = shared.opts.save_requests
         shared.opts.data["disable_apply_metadata"] = []
         shared.opts.data["disable_apply_params"] = ''
 
     def __exit__(self, exc_type, exc_value, tb):
+        try:
+            self.restore()
+        finally:
+            if shared.opts.save_requests != self.save_requests: # a model load or a settings change saved the options while they held the grid's values
+                shared.opts.save(silent=True)
+
+    def restore(self):
         # Restore overridden settings after plot generation
         shared.opts.data["disable_apply_metadata"] = self.disable_apply_metadata
         shared.opts.data["disable_apply_params"] = self.disable_apply_params
