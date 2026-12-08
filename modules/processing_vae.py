@@ -393,27 +393,34 @@ def vae_encode(image, model):
 
 
 def reprocess(gallery):
+    import gradio as gr
     from PIL import Image
-    from modules import images
+    from modules import images, call_queue
     latent, index = shared.history.selected
     if latent is None or gallery is None:
-        return None
-    log.info(f'Reprocessing: latent={list(latent.shape)}')
-    reprocessed = vae_decode(latent, shared.sd_model, output_type='pil')
-    outputs = []
-    for i0, i1 in zip(gallery, reprocessed, strict=False):
-        if isinstance(i1, np.ndarray):
-            i1 = Image.fromarray(i1)
-        fn = i0['name']
-        i0 = Image.open(fn)
-        fn = os.path.splitext(os.path.basename(fn))[0] + '-re'
-        i0.load() # wait for info to be populated
-        i1.info = i0.info
-        info, _params = images.read_info_from_image(i0)
-        if shared.opts.samples_save:
-            images.save_image(i1, info=info, forced_filename=fn)
-            i1.already_saved_as = fn
-        if index == -1:
-            outputs.append(i0)
-        outputs.append(i1)
-    return outputs
+        log.warning(f'Reprocessing: nothing to decode: latent={None if latent is None else list(latent.shape)} gallery={None if gallery is None else len(gallery)}') # the last run left no latent, or there is no image to pair it with
+        return gr.update() # keep the gallery
+    with call_queue.queue_lock: # wait for a running job, beginning a job resets its state
+        jobid = shared.state.begin('Reprocess') # a stopped or failed run leaves its stop flags set and vae_decode returns nothing while they are
+        try:
+            log.info(f'Reprocessing: latent={list(latent.shape)}')
+            reprocessed = vae_decode(latent, shared.sd_model, output_type='pil')
+            outputs = []
+            for i0, i1 in zip(gallery, reprocessed, strict=False):
+                if isinstance(i1, np.ndarray):
+                    i1 = Image.fromarray(i1)
+                fn = i0['name']
+                i0 = Image.open(fn)
+                fn = os.path.splitext(os.path.basename(fn))[0] + '-re'
+                i0.load() # wait for info to be populated
+                i1.info = i0.info
+                info, _params = images.read_info_from_image(i0)
+                if shared.opts.samples_save:
+                    images.save_image(i1, info=info, forced_filename=fn)
+                    i1.already_saved_as = fn
+                if index == -1:
+                    outputs.append(i0)
+                outputs.append(i1)
+        finally:
+            shared.state.end(jobid)
+    return outputs if len(outputs) > 0 else gr.update() # a failed decode keeps the gallery
