@@ -84,7 +84,9 @@ def path_to_repo(checkpoint_info: CheckpointInfo | str):
     debug(f'Path sanitize: prefixes={remove_prefix}')
     for prefix in remove_prefix:
         if repo_id.startswith(prefix):
-            repo_id = repo_id.lstrip(prefix)
+            repo_id = repo_id[len(prefix):].lstrip('/') # remove the prefix itself: str.lstrip(prefix) strips every leading character that occurs in the prefix
+            if prefix != 'models--':
+                repo_id = repo_id.removeprefix('models--') # hub cache folder inside one of the model folders
             break
 
     repo_id = repo_id.lstrip('/')
