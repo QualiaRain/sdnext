@@ -254,8 +254,13 @@ def restore_pristine(module, device):
 
 
 def should_skip(module, network_layer_name, wanted, stack_sig):
-    """True when the pass has nothing to do here: no weight, interrupted, unnamed, or already carrying this set under these settings."""
-    if getattr(module, 'weight', None) is None or shared.state.interrupted or network_layer_name is None:
+    """True when the pass has nothing to do here: no weight, unnamed, or already carrying this set under these settings.
+
+    A stop request does not end the walk: the caller has already recorded the
+    set as applied, so a walk cut short would leave part of the model on the
+    previous set for every later job that asks for the same one.
+    """
+    if getattr(module, 'weight', None) is None or network_layer_name is None:
         return True
     return getattr(module, 'network_current_names', ()) == wanted and getattr(module, 'network_current_stack', 'sum') == stack_sig
 
@@ -482,7 +487,7 @@ def network_deactivate(include=None, exclude=None):
                 device = getattr(sd_model, component, None).device
                 for _, module in modules[component]:
                     network_layer_name = getattr(module, 'network_layer_name', None)
-                    if shared.state.interrupted or network_layer_name is None:
+                    if network_layer_name is None: # a stop request does not end the removal: the layers it skipped would keep the set with no record left to subtract it by
                         if task is not None:
                             pbar.update(task, advance=1)
                         continue
