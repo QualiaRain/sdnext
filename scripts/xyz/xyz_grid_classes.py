@@ -3,6 +3,9 @@ from scripts.xyz.xyz_grid_shared import ( # pylint: disable=no-name-in-module, u
     apply_task_arg,
     apply_task_args,
     apply_setting,
+    attention_options,
+    option_changes,
+    option_absent,
     apply_attention,
     apply_attention_dispatcher,
     save_attention,
@@ -164,6 +167,7 @@ class SharedSettingsStackHelper():
         self.samples_format = shared.opts.samples_format
         self.attention_settings = save_attention()
         self.save_requests = shared.opts.save_requests
+        option_changes.clear()
         shared.opts.data["disable_apply_metadata"] = []
         shared.opts.data["disable_apply_params"] = ''
 
@@ -176,6 +180,15 @@ class SharedSettingsStackHelper():
 
     def restore(self):
         # Restore overridden settings after plot generation
+        reloaded = {'sd_model_checkpoint', 'sd_model_refiner', 'sd_vae', 'sd_unet', 'sd_text_encoder', 'sdnq_quantize_weights_mode', *attention_options()} # compared and restored below, each with the reload it needs
+        for key, value in option_changes.items(): # every other option an axis wrote, such as the server options axis with any key
+            if key in reloaded:
+                continue
+            if value is option_absent:
+                shared.opts.data.pop(key, None)
+            else:
+                shared.opts.data[key] = value
+        option_changes.clear()
         shared.opts.data["disable_apply_metadata"] = self.disable_apply_metadata
         shared.opts.data["disable_apply_params"] = self.disable_apply_params
         shared.opts.data["extra_networks_default_multiplier"] = self.extra_networks_default_multiplier

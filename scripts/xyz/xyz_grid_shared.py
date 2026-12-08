@@ -59,6 +59,20 @@ def apply_processing(p, x, xs):
         log.debug(f'XYZ grid apply processing-arg: type={found} {k}={type(v)}:{v} ')
 
 
+option_changes = {} # option -> value before the running grid first wrote it, filled by set_option and put back by the settings helper
+option_absent = object()
+
+
+def remember_option(key):
+    option_changes.setdefault(key, shared.opts.data.get(key, option_absent))
+
+
+def set_option(key, value):
+    """Write an option for the cells of a grid; the settings helper restores every option written this way, whatever the axis."""
+    remember_option(key)
+    shared.opts.data[key] = value
+
+
 def apply_options(p, x, xs):
     for section in x.split(';'):
         k, v = section.split('=')
@@ -66,7 +80,7 @@ def apply_options(p, x, xs):
         if v.replace('.','',1).isdigit():
             v = float(v) if '.' in v else int(v)
         found = 'existing' if v in shared.opts.data else 'new'
-        shared.opts.data[k] = v
+        set_option(k, v)
         log.debug(f'XYZ grid apply options: type={found} {k}={type(v)}:{v} ')
 
 
@@ -89,7 +103,7 @@ def apply_setting(field):
         elif t == str:
             x = str(x)
         log.debug(f'XYZ grid apply setting: {field}={t}:{x}')
-        shared.opts.data[field] = x
+        set_option(field, x)
     return fun
 
 
@@ -238,6 +252,7 @@ def apply_sdnq_quant(p, x, xs):
 
 
 def apply_sdnq_quant_te(p, x, xs):
+    remember_option('sdnq_quantize_weights_mode_te')
     shared.opts.sdnq_quantize_weights_mode_te = x
     sd_models.unload_model_weights(op='model')
     sd_models.reload_model_weights()
@@ -458,6 +473,7 @@ def apply_control(field):
 
 def apply_override(field):
     def fun(p, x, xs):
+        remember_option(field) # the cell's processing writes the override into the options and a cell does not restore them
         p.override_settings[field] = x
         log.debug(f'XYZ grid apply override: "{field}"="{x}"')
     return fun
