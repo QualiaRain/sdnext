@@ -17,6 +17,8 @@ class Item:
     info: str | None = None
     ops: list = []
     images: list | None = None
+    result: bool = False
+    nested: bool = False
 
     def __init__(self, latent, preview=None, info=None, ops=None, images=None):
         if ops is None:
@@ -29,6 +31,7 @@ class Item:
         self.preview = preview
         self.info = info
         self.ops = ops.copy()
+        self.result = images is not None # the entry processing adds when a batch is finished, after the latents of its passes
         if 'video' in ops:
             self.images = None
         else:
@@ -46,6 +49,7 @@ class Item:
 class History:
     def __init__(self):
         self.index = -1
+        self.nested = False # set while a pass runs inside another run, such as a detail pass on a crop
         self.latents = deque(maxlen=1024)
 
     def __str__(self):
@@ -69,20 +73,23 @@ class History:
 
     @property
     def selected(self):
-        if self.index >= 0 and self.index < self.count:
-            current_index = self.index
-            self.index = -1
-        else:
-            current_index = 0
-        while abs(current_index) <= self.count:
-            item = self.latents[current_index]
-            if item.latent is not None:
-                break
-            current_index -= 1
-        if item.latent is None:
+        items = list(self.latents) # index 0 is the newest entry
+        explicit = 0 <= self.index < len(items)
+        start = self.index if explicit else 0
+        self.index = -1
+        if not explicit and shared.opts.latent_history == 0: # nothing is stored now, what is left is older than the option
             return None, -1
-        log.debug(f'History get: index={current_index} time={item.ts} shape={list(item.latent.shape)} dtype={item.latent.dtype} count={self.count}')
-        return item.latent.to(devices.device), current_index
+        nested = explicit and items[start].nested # the entries of a detail pass are only reached by selecting one
+        for current_index in range(start, len(items)):
+            item = items[current_index]
+            if item.nested and not nested:
+                continue
+            if item.latent is not None:
+                log.debug(f'History get: index={current_index} time={item.ts} shape={list(item.latent.shape)} dtype={item.latent.dtype} count={self.count}')
+                return item.latent.to(devices.device), current_index if explicit else -1 # -1: nothing was selected, this is the last run
+            if item.result and current_index > start: # reached an older batch: the one we started from left no latent
+                break
+        return None, -1
 
     @property
     def last_item(self):
@@ -120,6 +127,7 @@ class History:
         if shared.opts.latent_history == 0:
             return
         item = Item(latent, preview, info, ops, images)
+        item.nested = self.nested
         self.latents.appendleft(item)
         if item.images is not None: # last_image only returns the newest item with images, so images of older items would only hold memory
             for older in self.latents:
