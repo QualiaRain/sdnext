@@ -464,8 +464,12 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
         sd_models_compile.openvino_recompile_model(p, hires=False, refiner=True)
         shared.sd_model = sd_models.set_diffuser_pipe(shared.sd_model, sd_models.DiffusersTaskType.TEXT_2_IMAGE)
         shared.sd_refiner = sd_models.set_diffuser_pipe(shared.sd_refiner, sd_models.DiffusersTaskType.IMAGE_2_IMAGE)
-        for i in range(len(output.images)):
-            image = output.images[i]
+        images = output.images # each image takes its own call, the pass replaces the output only once every image is refined
+        outputs = []
+        for i in range(len(images)):
+            if i > 0 and (shared.state.interrupted or shared.state.skipped):
+                break
+            image = images[i]
             noise_level = round(350 * p.denoising_strength)
             refiner_output_type = output_type
             if 'Upscale' in shared.sd_refiner.__class__.__name__ or 'Flux' in shared.sd_refiner.__class__.__name__ or 'Kandinsky' in shared.sd_refiner.__class__.__name__:
@@ -474,35 +478,35 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
                 refiner_output_type = 'np'
             update_sampler(p, shared.sd_refiner, second_pass=True)
             sched_eta = p.scheduler_eta if p.scheduler_eta is not None else shared.opts.scheduler_eta
-            refiner_args = set_pipeline_args(
-                p=p,
-                model=shared.sd_refiner,
-                prompts=[p.refiner_prompt] if len(p.refiner_prompt) > 0 else p.prompts[i],
-                negative_prompts=[p.refiner_negative] if len(p.refiner_negative) > 0 else p.negative_prompts[i],
-                num_inference_steps=calculate_refiner_steps(p),
-                eta=sched_eta,
-                noise_level=noise_level, # StableDiffusionUpscalePipeline only
-                guidance_scale=p.cfg_image if p.cfg_image is not None and p.cfg_image > -1 else p.cfg_scale,
-                guidance_rescale=p.cfg_rescale if p.cfg_rescale is not None and p.cfg_rescale > -1 else None,
-                true_cfg_scale=p.cfg_true if p.cfg_true is not None and p.cfg_true > -1 else None,
-                denoising_start=p.refiner_start if p.refiner_start > 0 and p.refiner_start < 1 else None,
-                denoising_end=1 if p.refiner_start > 0 and p.refiner_start < 1 else None,
-                image=image,
-                output_type=refiner_output_type,
-                clip_skip=p.clip_skip,
-                prompt_attention='fixed',
-                desc='Refiner',
-            )
+            with sample_scope(p, i if len(images) > 1 else None): # one prompt, seed and generator for the one image of this call
+                refiner_args = set_pipeline_args(
+                    p=p,
+                    model=shared.sd_refiner,
+                    prompts=[p.refiner_prompt] if len(p.refiner_prompt) > 0 else [p.prompts[i]],
+                    negative_prompts=[p.refiner_negative] if len(p.refiner_negative) > 0 else [p.negative_prompts[i]],
+                    num_inference_steps=calculate_refiner_steps(p),
+                    eta=sched_eta,
+                    noise_level=noise_level, # StableDiffusionUpscalePipeline only
+                    guidance_scale=p.cfg_image if p.cfg_image is not None and p.cfg_image > -1 else p.cfg_scale,
+                    guidance_rescale=p.cfg_rescale if p.cfg_rescale is not None and p.cfg_rescale > -1 else None,
+                    true_cfg_scale=p.cfg_true if p.cfg_true is not None and p.cfg_true > -1 else None,
+                    denoising_start=p.refiner_start if p.refiner_start > 0 and p.refiner_start < 1 else None,
+                    denoising_end=1 if p.refiner_start > 0 and p.refiner_start < 1 else None,
+                    image=image,
+                    output_type=refiner_output_type,
+                    clip_skip=p.clip_skip,
+                    prompt_attention='fixed',
+                    desc='Refiner',
+                )
             refiner_steps = refiner_args.get('prior_num_inference_steps', None) or p.steps or refiner_args.get('num_inference_steps', None)
             shared.state.update(get_job_name(p, shared.sd_refiner), refiner_steps, 1)
             try:
                 if 'requires_aesthetics_score' in shared.sd_refiner.config: # sdxl-model needs false and sdxl-refiner needs true
                     shared.sd_refiner.register_to_config(requires_aesthetics_score = getattr(shared.sd_refiner, 'tokenizer', None) is None)
-                output = shared.sd_refiner(**refiner_args) # pylint: disable=not-callable
-                if isinstance(output, dict):
-                    output = SimpleNamespace(**output)
-                if hasattr(output, 'images'):
-                    shared.history.add(output.images, info=processing.create_infotext(p), ops=p.ops)
+                result = shared.sd_refiner(**refiner_args) # pylint: disable=not-callable
+                if isinstance(result, dict):
+                    result = SimpleNamespace(**result)
+                outputs.append(result)
                 sd_models_compile.openvino_post_compile(op="refiner")
             except AssertionError as e:
                 log.info(e)
@@ -511,6 +515,10 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
                 log.error(f'Processing step=refine: args={refiner_args} {e}')
                 errors.display(e, 'Processing')
                 modelstats.analyze()
+        if len(outputs) == len(images) and len(outputs) > 0:
+            output = outputs[0] if len(outputs) == 1 else join_outputs(outputs)
+            if hasattr(output, 'images'):
+                shared.history.add(output.images, info=processing.create_infotext(p), ops=p.ops)
 
         if shared.opts.diffusers_offload_mode == "balanced":
             shared.sd_refiner = sd_models.apply_balanced_offload(shared.sd_refiner)
