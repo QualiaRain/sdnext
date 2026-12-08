@@ -189,12 +189,32 @@ class XYZGridScript(scripts_manager.Script):
         xyz_results_cache = None
         if not enabled or active:
             return None
-        active = True
         if not no_fixed_seeds:
             processing.fix_seed(p)
         if not shared.opts.return_grid:
             p.batch_size = 1
         jobid = shared.state.begin('XYZ Grid')
+        active = True
+        try:
+            return self.grid(p, jobid, enabled, x_type, x_values, x_values_dropdown, y_type, y_values, y_values_dropdown, z_type, z_values, z_values_dropdown, csv_mode, draw_legend, no_fixed_seeds, include_grid, include_subgrids, include_images, include_time, include_text, margin_size, create_video, video_type, video_duration, video_loop, video_pad, video_interpolate, continue_on_error)
+        finally: # an exception or an early return in the grid must not leave the flag set, which skips every later grid, or its job open
+            active = False
+            job = shared.state.find(jobid)
+            if job is not None and job['op'] != 'end':
+                shared.state.end(jobid)
+
+    def grid(self, p, jobid,
+             enabled,
+             x_type, x_values, x_values_dropdown,
+             y_type, y_values, y_values_dropdown,
+             z_type, z_values, z_values_dropdown,
+             csv_mode, draw_legend, no_fixed_seeds,
+             include_grid, include_subgrids, include_images,
+             include_time, include_text, margin_size,
+             create_video, video_type, video_duration, video_loop, video_pad, video_interpolate,
+             continue_on_error,
+            ):
+        global active, xyz_results_cache # pylint: disable=W0603
 
         def process_axis(opt, vals, vals_dropdown):
             if opt.label == 'Nothing':
