@@ -166,7 +166,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             log.warning(f"Override not found: checkpoint={p.override_settings.get('sd_model_checkpoint', None)}")
             p.override_settings.pop('sd_model_checkpoint', None)
             sd_models.reload_model_weights()
-        if p.override_settings.get('sd_model_refiner', None) is not None and sd_checkpoint.checkpoint_aliases.get(p.override_settings.get('sd_model_refiner')) is None:
+        if p.override_settings.get('sd_model_refiner', None) not in (None, 'None') and sd_checkpoint.checkpoint_aliases.get(p.override_settings.get('sd_model_refiner')) is None: # 'None' selects no refiner
             log.warning(f"Override not found: refiner={p.override_settings.get('sd_model_refiner', None)}")
             p.override_settings.pop('sd_model_refiner', None)
             sd_models.reload_model_weights()
@@ -185,6 +185,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             setattr(shared.opts, k, v)
             if k == 'sd_model_checkpoint':
                 sd_models.reload_model_weights()
+            if k == 'sd_model_refiner' and sd_models.model_data.sd_refiner is not None: # a loaded refiner is used as is: replace or unload it; with none loaded, the selected one loads on first use
+                sd_models.reload_model_weights(op='refiner')
             if k == 'sd_vae':
                 sd_vae.reload_vae_weights()
 
@@ -246,8 +248,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
                 setattr(shared.opts, k, v)
                 if k == 'sd_model_checkpoint':
                     sd_models.reload_model_weights()
-                if k == 'sd_model_refiner':
-                    sd_models.reload_model_weights()
+                if k == 'sd_model_refiner' and sd_models.model_data.sd_refiner is not None: # as above: the refiner this request loaded or replaced follows the restored selection
+                    sd_models.reload_model_weights(op='refiner')
                 if k == 'sd_vae':
                     sd_vae.reload_vae_weights()
         timer.process.record('post')
