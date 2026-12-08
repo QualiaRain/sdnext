@@ -33,7 +33,7 @@ class ItemControl(BaseModel):
 
 
 class ItemXYZ(BaseModel):
-    x_type: str = Field(title="X axis type", default='', description="Parameter name for X axis variation (e.g. 'Seed', 'Steps', 'CFG Scale')")
+    x_type: str = Field(title="X axis type", default='', description="Axis label for X axis variation, or a part of it (e.g. 'Seed', 'Steps', '[Guidance] Scale'). Use /sdapi/v1/xyz-grid to list available axes.")
     x_values: str = Field(title="X axis values", default='', description="Comma-separated values for X axis")
     y_type: str = Field(title="Y axis type", default='', description="Parameter name for Y axis variation")
     y_values: str = Field(title="Y axis values", default='', description="Comma-separated values for Y axis")
@@ -159,17 +159,21 @@ class APIControl:
 
     def prepare_xyz_grid(self, req):
         if hasattr(req, "xyz") and req.xyz:
-            req.script_name = "xyz grid"
-            req.script_args = [
-                req.xyz.x_type, req.xyz.x_values, '',
-                req.xyz.y_type, req.xyz.y_values, '',
-                req.xyz.z_type, req.xyz.z_values, '',
-                False, # csv_mode
-                req.xyz.draw_legend,
-                False, # no_fixed_seeds
-                req.xyz.include_grid, req.xyz.include_subgrids, req.xyz.include_images,
-                req.xyz.include_time, req.xyz.include_text,
-            ]
+            if not any(name.lower() == "xyz grid" for name in (req.alwayson_scripts or {})): # the grid is an always-on script: its args go in by name, in the order of its ui
+                req.alwayson_scripts = {**(req.alwayson_scripts or {}), "xyz grid": {"args": [
+                    True, # enabled
+                    req.xyz.x_type, req.xyz.x_values, [],
+                    req.xyz.y_type, req.xyz.y_values, [],
+                    req.xyz.z_type, req.xyz.z_values, [],
+                    True, # csv_mode: the values are text for every axis, dropdown axes included
+                    req.xyz.draw_legend,
+                    False, # no_fixed_seeds
+                    req.xyz.include_grid, req.xyz.include_subgrids, req.xyz.include_images,
+                    req.xyz.include_time, req.xyz.include_text,
+                    0, # margin_size
+                    False, 'None', 2.0, True, 1, 0, # create_video, video_type, video_duration, video_loop, video_pad, video_interpolate
+                    False, # continue_on_error
+                ]}}
             del req.xyz
 
     def prepare_ip_adapter(self, request):

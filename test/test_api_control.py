@@ -77,6 +77,41 @@ class TestAPIControlScripts(unittest.TestCase):
                     api.prepare_scripts(request)
                 self.assertEqual(error.exception.status_code, 422)
 
+    def test_xyz_field_becomes_alwayson_args_in_the_grid_ui_order(self):
+        import inspect
+        from scripts import xyz_grid
+        api = control_api.APIControl(threading.Lock())
+        request = control_api.ReqControl(script_name='selectable', script_args=[42], xyz={'x_type': 'Seed', 'x_values': '1,2', 'y_type': 'Steps', 'y_values': '3', 'include_images': True, 'draw_legend': False})
+
+        api.prepare_xyz_grid(request)
+
+        args = request.alwayson_scripts['xyz grid']['args']
+        names = list(inspect.signature(xyz_grid.XYZGridScript.process).parameters)[2:] # after self and p
+        self.assertEqual(len(args), len(names))
+        named = dict(zip(names, args))
+        self.assertEqual(
+            {name: named[name] for name in ('enabled', 'x_type', 'x_values', 'y_type', 'y_values', 'z_type', 'z_values', 'csv_mode', 'draw_legend', 'no_fixed_seeds', 'include_grid', 'include_subgrids', 'include_images', 'create_video')},
+            {'enabled': True, 'x_type': 'Seed', 'x_values': '1,2', 'y_type': 'Steps', 'y_values': '3', 'z_type': '', 'z_values': '', 'csv_mode': True, 'draw_legend': False, 'no_fixed_seeds': False, 'include_grid': True, 'include_subgrids': False, 'include_images': True, 'create_video': False},
+        )
+        self.assertEqual((request.script_name, request.script_args), ('selectable', [42]))
+        self.assertFalse(hasattr(request, 'xyz'))
+
+    def test_xyz_field_keeps_explicit_alwayson_grid_args(self):
+        api = control_api.APIControl(threading.Lock())
+        request = control_api.ReqControl(xyz={'x_type': 'Seed', 'x_values': '1,2'}, alwayson_scripts={'XYZ Grid': {'args': [True, 'Steps']}, 'NudeNet': {'args': [True]}})
+
+        api.prepare_xyz_grid(request)
+
+        self.assertEqual(request.alwayson_scripts, {'XYZ Grid': {'args': [True, 'Steps']}, 'NudeNet': {'args': [True]}})
+
+    def test_request_without_xyz_is_left_alone(self):
+        api = control_api.APIControl(threading.Lock())
+        request = control_api.ReqControl(alwayson_scripts={'NudeNet': {'args': [True]}})
+
+        api.prepare_xyz_grid(request)
+
+        self.assertEqual(request.alwayson_scripts, {'NudeNet': {'args': [True]}})
+
 
 if __name__ == '__main__':
     unittest.main()
