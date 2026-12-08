@@ -320,6 +320,7 @@ def find_vae(name: str):
 
 
 def apply_vae(p, x, xs):
+    remember_option('sd_vae') # the file is loaded onto the model while the option stays as it was: this tells the settings helper to load the VAE the option names again
     sd_vae.reload_vae_weights(shared.sd_model, vae_file=find_vae(x))
     log.debug(f'XYZ grid apply VAE: "{x}"')
 
