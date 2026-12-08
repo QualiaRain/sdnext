@@ -298,6 +298,8 @@ class StoryScript(scripts_manager.Script):
             all_infotexts = []
             seed = p.story_mode_seed
             slide_error = None
+            if p.story_mode_reference is not None and 'strength' not in p.task_args: # slides run from the reference at the strength set below, unless a mask or control unit set the one the pipeline takes
+                p.denoising_strength = 0.80 # the returned and saved slides carry the request's infotext
             # loops over slides
             for index in range(len(p.story_mode_prompts)):
                 if shared.state.interrupted:
