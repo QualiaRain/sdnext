@@ -98,7 +98,7 @@ def load_transformer(
             override_opt, tracker_attr = 'sd_unet_secondary', 'loaded_unet_secondary'
         else:
             raise ValueError(f'load_transformer: unknown override_slot={override_slot}')
-        selected = getattr(shared.opts, override_opt, None)
+        selected = sd_unet.get_override(override_slot)
         if selected is not None and selected != 'Default':
             if selected not in list(sd_unet.unet_dict):
                 log.error(f'Load module: type=transformer slot={override_slot} file="{selected}" not found')

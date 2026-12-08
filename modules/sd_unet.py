@@ -1,4 +1,5 @@
 import os
+import contextvars
 from modules import shared, devices, files_cache, sd_models, model_quant, hashes
 from modules.logger import log
 
@@ -7,12 +8,23 @@ unet_dict = {}
 loaded_unet = None
 loaded_unet_secondary = None
 failed_unet = []
+load_op = contextvars.ContextVar('sd_unet_load_op', default='model') # op of the model load running in this thread: load_diffuser sets it for its duration, as the family loaders are not passed op
 debug = os.environ.get('SD_LOAD_DEBUG', None) is not None
 
 
 dit_models = ['Flux', 'StableDiffusion3', 'HiDream', 'Lumina2', 'Chroma', 'Wan', 'Qwen', 'Anima']
 # model types (shared.sd_model_type keyspace) the secondary UNET override applies to
 DUAL_TRANSFORMER_TYPES = ('ideogram4', 'wanai')
+
+
+def get_override(slot: str = 'primary'):
+    """UNET override selected for the model being loaded: the option of the
+    slot for the main model, ``'Default'`` for a refiner, which keeps the
+    unet/transformer of its own checkpoint.
+    """
+    if load_op.get() == 'refiner':
+        return 'Default'
+    return getattr(shared.opts, 'sd_unet_secondary' if slot == 'secondary' else 'sd_unet', None)
 
 
 def load_unet_sdxl_nunchaku(repo_id):
@@ -48,6 +60,9 @@ def load_unet(model, repo_id: str | None = None):
             if unet is not None:
                 model.unet = unet
                 return
+
+    if load_op.get() == 'refiner': # the selection belongs to the main model
+        return
 
     if shared.opts.sd_unet == 'Default' or shared.opts.sd_unet == 'None':
         # Switching back to Default reverts a previously-loaded custom transformer.

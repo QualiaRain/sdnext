@@ -994,6 +994,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
 
     sd_model = None
     handled = False
+    unet_scope = sd_unet.load_op.set(op) # a refiner load does not take the unet overrides
     try:
         # initial load only
         if sd_model is None:
@@ -1124,6 +1125,8 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
     except Exception as e:
         log.error(f"Load {op}: {e}")
         errors.display(e, "Model")
+    finally:
+        sd_unet.load_op.reset(unet_scope)
 
     try:
         if shared.opts.ipex_optimize:

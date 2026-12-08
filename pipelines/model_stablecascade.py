@@ -88,7 +88,8 @@ def init_prior(path, config_file="default"):
 def load_cascade_combined(checkpoint_info, diffusers_load_config=None):
     from diffusers import StableCascadeDecoderPipeline, StableCascadePriorPipeline, StableCascadeCombinedPipeline
     from diffusers.models.unets import StableCascadeUNet
-    from modules.sd_unet import unet_dict
+    from modules import sd_unet
+    selected_unet = sd_unet.get_override()
 
     if diffusers_load_config is None:
         diffusers_load_config = {}
@@ -106,7 +107,7 @@ def load_cascade_combined(checkpoint_info, diffusers_load_config=None):
     if repo_id is None or repo_id.lower() == 'none':
         return None
 
-    if shared.opts.sd_unet != "Default" or 'stabilityai' in checkpoint_info.name.lower():
+    if selected_unet != "Default" or 'stabilityai' in checkpoint_info.name.lower():
         if 'cascade' in checkpoint_info.name and ('lite' in checkpoint_info.name or (checkpoint_info.hash is not None and 'abc818bb0d' in checkpoint_info.hash)):
             decoder_folder = 'decoder_lite'
             prior_folder = 'prior_lite'
@@ -120,8 +121,8 @@ def load_cascade_combined(checkpoint_info, diffusers_load_config=None):
             decoder = StableCascadeDecoderPipeline.from_pretrained(checkpoint_info.path, cache_dir=shared.opts.diffusers_dir, text_encoder=None, **diffusers_load_config)
         # log.debug(f'StableCascade {decoder_folder}: scale={decoder.latent_dim_scale}')
         prior_text_encoder = None
-        if shared.opts.sd_unet != "Default":
-            prior_unet, prior_text_encoder = init_prior(unet_dict[shared.opts.sd_unet])
+        if selected_unet != "Default":
+            prior_unet, prior_text_encoder = init_prior(sd_unet.unet_dict[selected_unet])
         else:
             prior_unet = StableCascadeUNet.from_pretrained("stabilityai/stable-cascade-prior", subfolder=prior_folder, cache_dir=shared.opts.hfcache_dir, **diffusers_load_config)
         if prior_text_encoder is not None:

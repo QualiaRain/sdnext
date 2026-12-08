@@ -216,10 +216,10 @@ def resolve_path() -> str | None:
     """Return the absolute path of the UNET dropdown selection, or None if
     no selection is active or the file is unresolvable.
     """
-    sel = shared.opts.sd_unet
+    from modules import sd_unet
+    sel = sd_unet.get_override()
     if sel is None or sel in ("Default", "None"):
         return None
-    from modules import sd_unet
     if sel not in list(sd_unet.unet_dict):
         log.error(f'Load module: type=transformer file="{sel}" not found')
         return None
