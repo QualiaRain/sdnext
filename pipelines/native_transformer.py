@@ -722,8 +722,14 @@ def partition_siblings(
 
 
 def fetch_component_config(repo_id: str, subfolder: str) -> dict:
-    """Download and parse ``<subfolder>/config.json`` from the base repo."""
+    """Parse ``<subfolder>/config.json`` of the base model: read from the folder when the base model is a local diffusers folder, downloaded from the base repo otherwise."""
     relative_path = f"{subfolder}/config.json"
+    if os.path.isdir(repo_id): # local model: path_to_repo returns the folder, which is not a repo id
+        local = os.path.join(repo_id, subfolder, 'config.json')
+        if not os.path.isfile(local):
+            log.error(f' path="{relative_path}" repo="{repo_id}" not found in local model folder')
+            raise RuntimeError('')
+        return shared.readfile(local, as_type="dict")
     offline_args = {'local_files_only': True} if shared.opts.offline_mode else {}
     try:
         local = hf.hf_hub_download(repo_id, filename=relative_path, cache_dir=shared.opts.diffusers_dir, **offline_args)
