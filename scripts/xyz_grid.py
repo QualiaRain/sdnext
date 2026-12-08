@@ -500,11 +500,14 @@ class XYZGridScript(scripts_manager.Script):
         p.disable_extra_networks = True
         active = False
         xyz_results_cache = processed
+        p.xyz_results = processed # marks the request this result belongs to
         shared.state.end(jobid)
         return processed
 
 
     def process_images(self, p, *args): # pylint: disable=W0221, W0613
+        if getattr(p, 'xyz_results', None) is not xyz_results_cache: # the cached grid is not this request's: its own process hook failed or did not run
+            return None
         if xyz_results_cache is not None and len(xyz_results_cache.images) > 0:
             p.detailer_enabled = False
             p.color_corrections = None
