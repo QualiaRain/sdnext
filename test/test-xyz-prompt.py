@@ -1,27 +1,27 @@
 #!/usr/bin/env python
 """
-Offline tests for how the xyz grids parse axis values and build each cell's prompt.
+Offline tests for how the xyz grid parses axis values and builds each cell's prompt.
 
 Covers:
 
-- blank entries in a values list (a trailing comma and space) add no cell, in the Script grid,
-  the always-on grid and the dropdown restore; escaped commas and inner spaces are kept
+- blank entries in a values list (a trailing comma and space) add no cell, in the grid and in
+  the dropdown restore; escaped commas and inner spaces are kept
 - a Search & replace axis whose values occur in none of the fields it targets logs one warning
   naming those fields; a value found in any targeted field, prompt or negative, logs none
 - Search & replace replaces one anchor per cell, the first value or else the longest value found
   in the fields the axis targets, so no value matches inside another value or inside a cell's
   replacement; any value can still anchor, including one found only in the negative prompt
-- a dropdown axis writes its selection to the infotext and each grid's dropdown restore reads it
-  back from that grid's own keys; the Script grid's keys, Fixed seed keys included, stay apart
-  from the always-on grid's; a text axis records the values as typed
-- in the always-on grid, which runs after process_init has built the prompt lists, axes that edit
-  the prompt or styles (Search & replace all, Prompt order, Styles) reach the prompts each cell
-  encodes, the base styles and negative prompt still apply once, and a write into one cell's
-  prompt list does not reach the next cell
+- a dropdown axis writes its selection to the infotext and the dropdown restore reads it back;
+  a text axis records the values as typed, and seed axes record the seeds they fixed
+- the grid runs after process_init has built the prompt lists: axes that edit the prompt or
+  styles (Search & replace all, Prompt order, Styles) reach the prompts each cell encodes, the
+  base styles and negative prompt still apply once, and a write into one cell's prompt list or
+  metadata does not reach the next cell
 
-Both grids run their real run and process code. Image generation is replaced by a recorder that
-runs process_init on the cell and keeps the prompts the pipeline would encode, and the grid
-drawing by a loop that calls every cell. No model is loaded.
+The grid is the always-on script in scripts/xyz_grid.py (the selectable Script grid was removed)
+and runs its real process code. Image generation is replaced by a recorder that runs process_init
+on the cell and keeps the prompts the pipeline would encode, and the grid drawing by a loop that
+calls every cell. No model is loaded.
 
 Usage:
     python test/test-xyz-prompt.py
@@ -54,8 +54,7 @@ modules.cmd_args.parsed, _ = modules.cmd_args.parser.parse_known_args([])
 import gradio as gr                                               # pylint: disable=wrong-import-position
 from modules.errors import log                                    # pylint: disable=wrong-import-position
 from modules import processing                                    # pylint: disable=wrong-import-position
-from scripts import xyz_grid as grid_script                       # pylint: disable=wrong-import-position
-from scripts import xyz_grid_on as grid_on                        # pylint: disable=wrong-import-position
+from scripts import xyz_grid as grid_on                           # pylint: disable=wrong-import-position
 
 
 results: dict[str, dict] = {}
@@ -121,15 +120,14 @@ class GridRecorder:
 @contextmanager
 def recorded_grid():
     recorder = GridRecorder()
-    saved = (processing.process_images, processing.create_infotext, grid_script.draw_xyz_grid, grid_on.draw_xyz_grid)
+    saved = (processing.process_images, processing.create_infotext, grid_on.draw_xyz_grid)
     processing.process_images = recorder.process_images
     processing.create_infotext = recorder.create_infotext
-    grid_script.draw_xyz_grid = recorder.draw
     grid_on.draw_xyz_grid = recorder.draw
     try:
         yield recorder
     finally:
-        processing.process_images, processing.create_infotext, grid_script.draw_xyz_grid, grid_on.draw_xyz_grid = saved
+        processing.process_images, processing.create_infotext, grid_on.draw_xyz_grid = saved
 
 
 class Capture(logging.Handler):
@@ -172,7 +170,6 @@ def make_script(module):
     return script
 
 
-script_grid = None
 always_on_grid = None
 
 
@@ -188,12 +185,6 @@ def grid_args(x_label: str, x_values: str = '', x_dropdown=None, z_label: str = 
     ]
 
 
-def run_script_grid(p, *args, **kwargs) -> GridRecorder:
-    with recorded_grid() as recorder:
-        script_grid.run(p, *grid_args(*args, **kwargs))
-    return recorder
-
-
 def run_always_on_grid(p, *args, **kwargs) -> GridRecorder:
     processing.process_init(p) # process_images_inner fills the prompt lists before the process hook
     grid_on.active = False
@@ -207,11 +198,6 @@ def dropdown_restore(script, axis: str, params: dict) -> list:
     return restores['XYZ'.index(axis)](params)['value']
 
 
-def test_trailing_comma_adds_no_cell_in_script_grid():
-    prompts = run_script_grid(make_p('a cat'), '[Prompt] Search & replace', 'cat, dog, ').prompts()
-    assert prompts == ['a cat', 'a dog'], f'prompts={prompts}'
-
-
 def test_trailing_comma_adds_no_cell_in_always_on_grid():
     prompts = run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace', 'cat, dog, ').prompts()
     assert prompts == ['a cat', 'a dog'], f'prompts={prompts}'
@@ -223,42 +209,35 @@ def test_blank_entry_left_out_of_dropdown_restore():
 
 
 def test_escaped_comma_and_inner_spaces_kept():
-    prompts = run_script_grid(make_p('a cat'), '[Prompt] Search & replace', r'a cat ,  a dog\, sleeping ').prompts()
+    prompts = run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace', r'a cat ,  a dog\, sleeping ').prompts()
     assert prompts == ['a cat', 'a dog, sleeping'], f'prompts={prompts}'
 
 
 def test_unmatched_values_warn():
     with captured_warnings() as handler:
-        run_script_grid(make_p('a cat'), '[Prompt] Search & replace', 'horse, cow')
+        run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace', 'horse, cow')
     warnings = search_warnings(handler)
     assert len(warnings) == 1 and "'prompt'" in warnings[0] and "'horse'" in warnings[0], f'warnings={warnings}'
 
 
-def test_unmatched_values_warn_in_always_on_grid():
-    with captured_warnings() as handler:
-        run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace', 'horse, cow')
-    warnings = search_warnings(handler)
-    assert len(warnings) == 1, f'warnings={warnings}'
-
-
 def test_refine_variant_names_the_empty_refine_field():
     with captured_warnings() as handler:
-        run_script_grid(make_p('a cat'), '[Prompt] Search & replace refine', 'cat, dog')
+        run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace refine', 'cat, dog')
     warnings = search_warnings(handler)
     assert len(warnings) == 1 and "'refiner_prompt'" in warnings[0] and "'prompt'" not in warnings[0], f'warnings={warnings}'
 
 
 def test_any_matching_value_does_not_warn():
     with captured_warnings() as handler:
-        run_script_grid(make_p('a lazy dog'), '[Prompt] Search & replace', 'cat, dog, monkey')
-        run_script_grid(make_p('a cat', negative='blurry'), '[Prompt] Search & replace', 'blurry, sharp')
-        run_script_grid(make_p('a dog', detailer_prompt='a cat face'), '[Prompt] Search & replace all', 'cat, fox')
+        run_always_on_grid(make_p('a lazy dog'), '[Prompt] Search & replace', 'cat, dog, monkey')
+        run_always_on_grid(make_p('a cat', negative='blurry'), '[Prompt] Search & replace', 'blurry, sharp')
+        run_always_on_grid(make_p('a dog', detailer_prompt='a cat face'), '[Prompt] Search & replace all', 'cat, fox')
     warnings = search_warnings(handler)
     assert warnings == [], f'warnings={warnings}'
 
 
 def search_replace(prompt: str, values: str, negative: str = '') -> list[tuple[str, str]]:
-    recorder = run_script_grid(make_p(prompt, negative=negative), '[Prompt] Search & replace', values)
+    recorder = run_always_on_grid(make_p(prompt, negative=negative), '[Prompt] Search & replace', values)
     return [(cell['prompts'][0], cell['negative_prompts'][0]) for cell in recorder.cells]
 
 
@@ -297,7 +276,7 @@ def test_any_value_can_anchor():
 
 
 def test_search_and_replace_all_uses_one_anchor():
-    recorder = run_script_grid(make_p('photo of a woman', detailer_prompt='face of a woman'), '[Prompt] Search & replace all', 'woman, man')
+    recorder = run_always_on_grid(make_p('photo of a woman', detailer_prompt='face of a woman'), '[Prompt] Search & replace all', 'woman, man')
     cells = [(cell['prompts'][0], cell['detailer_prompt']) for cell in recorder.cells]
     assert cells == [('photo of a woman', 'face of a woman'), ('photo of a man', 'face of a man')], f'cells={cells}'
 
@@ -309,19 +288,6 @@ def infotext_params(recorder: GridRecorder) -> dict:
     return params
 
 
-def test_script_grid_dropdown_restores_its_own_values():
-    recorder = run_script_grid(make_p('a cat'), '[Sampler] Name', x_dropdown=['Euler a', 'UniPC'])
-    params = infotext_params(recorder)
-    assert dropdown_restore(script_grid, 'X', params) == ['Euler a', 'UniPC'], f'params={params}'
-
-
-def test_script_grid_dropdown_ignores_always_on_values():
-    recorder = run_script_grid(make_p('a cat'), '[Sampler] Name', x_dropdown=['Euler a', 'UniPC'])
-    params = {**infotext_params(recorder), 'X Type': '[Sampler] Name', 'X Values': 'DPM++ 2M'}
-    values = dropdown_restore(script_grid, 'X', params)
-    assert values == ['Euler a', 'UniPC'], f'values={values}'
-
-
 def test_always_on_dropdown_restores_its_own_values():
     p = make_p('a cat')
     recorder = run_always_on_grid(p, '[Sampler] Name', x_dropdown=['Euler a', 'UniPC'])
@@ -331,14 +297,14 @@ def test_always_on_dropdown_restores_its_own_values():
 
 
 def test_text_axis_records_the_typed_values():
-    params = infotext_params(run_script_grid(make_p('a cat'), '[Prompt] Search & replace', r'cat, a dog\, sleeping'))
-    assert params.get('X Script Values') == r'cat, a dog\, sleeping', f'params={params}'
+    params = infotext_params(run_always_on_grid(make_p('a cat'), '[Prompt] Search & replace', r'cat, a dog\, sleeping'))
+    assert params.get('X Values') == r'cat, a dog\, sleeping', f'params={params}'
 
 
-def test_script_grid_fixed_seed_keys_are_its_own():
-    recorder = run_script_grid(make_p('a cat'), '[Param] Seed', '1, 2', z_label='[Param] Seed', z_values='3, 4')
-    fixed = sorted(key for key in infotext_params(recorder) if key.startswith('Fixed'))
-    assert fixed == ['Fixed X Script Values', 'Fixed Z Script Values'], f'fixed={fixed}'
+def test_seed_axes_record_their_fixed_values():
+    recorder = run_always_on_grid(make_p('a cat'), '[Param] Seed', '1, 2', z_label='[Param] Seed', z_values='3, 4')
+    fixed = {key: value for key, value in infotext_params(recorder).items() if key.startswith('Fixed')}
+    assert fixed == {'Fixed X Values': '1, 2', 'Fixed Z Values': '3, 4'}, f'fixed={fixed}'
 
 
 def test_always_on_search_and_replace_all_reaches_the_encode():
@@ -410,13 +376,6 @@ def lora_metadata_by_cell(run_grid) -> tuple[list[dict], dict]:
     return seen, dict(p.extra_generation_params)
 
 
-def test_script_grid_cell_metadata_stays_in_its_cell():
-    seen, grid = lora_metadata_by_cell(lambda p: script_grid.run(p, *grid_args('[Prompt] Search & replace', 'lora, plain')))
-    assert len(seen) == 2, f'cells={len(seen)}'
-    assert 'LoRA networks' not in seen[1], f'the second cell starts with the first cell\'s keys: {seen[1]}'
-    assert 'LoRA networks' not in grid, f'a cell wrote into the grid\'s own metadata: {grid}'
-
-
 def test_always_on_cell_metadata_stays_in_its_cell():
     def run_grid(p):
         processing.process_init(p)
@@ -429,14 +388,12 @@ def test_always_on_cell_metadata_stays_in_its_cell():
 
 
 def run_all():
-    global script_grid, always_on_grid # pylint: disable=global-statement
-    script_grid = make_script(grid_script)
+    global always_on_grid # pylint: disable=global-statement
     always_on_grid = make_script(grid_on)
 
     log.warning('=== xyz values ===')
     cat = category('values')
     for fn in [
-        test_trailing_comma_adds_no_cell_in_script_grid,
         test_trailing_comma_adds_no_cell_in_always_on_grid,
         test_blank_entry_left_out_of_dropdown_restore,
         test_escaped_comma_and_inner_spaces_kept,
@@ -447,7 +404,6 @@ def run_all():
     cat = category('search')
     for fn in [
         test_unmatched_values_warn,
-        test_unmatched_values_warn_in_always_on_grid,
         test_refine_variant_names_the_empty_refine_field,
         test_any_matching_value_does_not_warn,
     ]:
@@ -469,11 +425,9 @@ def run_all():
     log.warning('=== xyz infotext restore ===')
     cat = category('restore')
     for fn in [
-        test_script_grid_dropdown_restores_its_own_values,
-        test_script_grid_dropdown_ignores_always_on_values,
         test_always_on_dropdown_restores_its_own_values,
         test_text_axis_records_the_typed_values,
-        test_script_grid_fixed_seed_keys_are_its_own,
+        test_seed_axes_record_their_fixed_values,
     ]:
         run_test(cat, fn)
 
@@ -485,7 +439,6 @@ def run_all():
         test_always_on_styles_axis_reaches_the_encode,
         test_always_on_cells_keep_the_base_negative_and_styles,
         test_lora_tag_write_stays_in_its_cell,
-        test_script_grid_cell_metadata_stays_in_its_cell,
         test_always_on_cell_metadata_stays_in_its_cell,
     ]:
         run_test(cat, fn)
