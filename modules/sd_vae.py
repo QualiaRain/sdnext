@@ -145,6 +145,9 @@ def resolve_vae(checkpoint_file: str):
         basename = os.path.splitext(os.path.basename(checkpoint_file))[0]
         if vae_dict.get(basename, None) is not None:
             return vae_dict[basename], 'automatic'
+        vae_automatic = vae_dict.get(f'{basename}.safetensors', None) # the vae list names a vae folder by the folder and a vae file with its extension
+        if vae_automatic is not None and os.path.normcase(os.path.realpath(vae_automatic)) != os.path.normcase(os.path.realpath(checkpoint_file)): # not the model itself, which is listed when the vae folder holds the models or links to them
+            return vae_automatic, 'automatic'
     else:
         vae_from_options = vae_dict.get(shared.opts.sd_vae, None) # 5th
         if vae_from_options is not None:
