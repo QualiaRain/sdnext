@@ -89,7 +89,7 @@ def encode_pil_to_base64(image, ext: str | None = None):
     buffered = io.BytesIO()
     from modules.image.save import save_image_to_file
     extension = ext or shared.opts.samples_format
-    image_format = Image.registered_extensions()[f'.{extension.lower()}']
+    image_format = Image.registered_extensions()[f'.{extension.lower()}'] if ext else Image.registered_extensions().get(f'.{extension.lower()}', 'PNG') # the file format option can name a format pillow cannot write, such as exr: sent as png like the ui gallery shows it
     save_image_to_file(image, buffered, image_format, exifinfo=image.info.get('parameters', ''), pnginfo=image.info)
     b64 = base64.b64encode(buffered.getvalue())
     return b64
