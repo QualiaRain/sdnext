@@ -1,6 +1,6 @@
 import os
 import gradio as gr
-from modules import processing, scripts_manager, scripts_postprocessing, ui_common
+from modules import processing, scripts_manager, scripts_postprocessing, ui_common, shared
 from modules.dlss import NR_PROFILES, VSR_PROFILES, FG_PROFILES
 from scripts.dlss.dlss_run import dlss_run # pylint: disable=no-name-in-module
 
@@ -140,6 +140,10 @@ class DLSSScript(scripts_manager.Script):
         if isinstance(dlss_enabled, list) and len(dlss_enabled) > 0:
             p.dlss_do_not_save = p.do_not_save_samples
             p.do_not_save_samples = True
+
+    def postprocess_batch(self, p: processing.StableDiffusionProcessing, *args, **kwargs): # pylint: disable=unused-argument
+        if shared.state.interrupted and hasattr(p, 'dlss_do_not_save'): # postprocess does not run for an interrupted job: its preview is saved as the request asked
+            p.do_not_save_samples = p.dlss_do_not_save
 
     def postprocess(self, p: processing.StableDiffusionProcessing, pp: processing.Processed, *args, **kwargs): # pylint: disable=arguments-differ,unused-argument
         if p.xyz: # do not postprocessing when running in xyz mode

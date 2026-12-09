@@ -568,7 +568,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             if shared.state.interrupted:
                 log.debug(f'Process: batch={n+1}/{p.n_iter} interrupted')
                 _keep = get_opt(p, 'keep_incomplete')
-                p.do_not_save_samples = not _keep
+                p.do_not_save_samples = p.do_not_save_samples or not _keep # the preview is saved only when this request saves its images
                 if shared.state.job_no > 0 and shared.opts.show_progress_type != 'Full': # a pass ended and no job began or ended since: decode its last latent now, state.nextjob() decodes only full vae previews
                     shared.state.preview_job, shared.state.current_image_sampling_step = -1, -1 # a live preview poll may be decoding right now, do not wait for its image
                     shared.state.do_set_current_image()

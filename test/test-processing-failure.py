@@ -11,7 +11,8 @@ interrupts during its call.
 Covers:
 
 - ``State.fail``: error text, the stop flag, the reported status, cleared by ``begin`` only
-- ``process_images`` with a failing and an interrupted pipeline
+- ``process_images`` with a failing and an interrupted pipeline; an interrupted job's preview is saved only
+  when the request saves its images and interrupted media is kept
 - v1 ``txt2img``, ``img2img`` and ``control`` route handlers with a failing, a succeeding and an interrupted
   pipeline, and a later batch that fails after the first: 200 with the first batch and the error
 - ``video_run.run`` with a failing and an interrupted pipeline
@@ -173,7 +174,7 @@ def files() -> set:
     return {os.path.relpath(os.path.join(d, f), work_dir) for d, _, fs in os.walk(work_dir) for f in fs}
 
 
-def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None = None) -> dict:
+def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None = None, save: bool = True, keep: bool | None = None) -> dict:
     """One txt2img job on the stub; what it returned, saved and reported."""
     from modules.processing import StableDiffusionProcessingTxt2Img, process_images
     pipe = StubPipeline(mode, preview)
@@ -182,10 +183,10 @@ def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None =
         pipe.sdnext_ondemand_modules = ['audio_vae']
     shared.sd_model = pipe
     before = files()
-    p = StableDiffusionProcessingTxt2Img(prompt='stub', steps=4, width=64, height=64, n_iter=1, batch_size=1, seed=1)
+    p = StableDiffusionProcessingTxt2Img(prompt='stub', steps=4, width=64, height=64, n_iter=1, batch_size=1, seed=1, keep_incomplete=keep)
     p.scripts = None
     p.outpath_samples = work_dir
-    p.do_not_save_samples = False
+    p.do_not_save_samples = not save
     jobid = state.begin('API-TXT', api=True)
     try:
         processed = process_images(p)
@@ -318,6 +319,20 @@ def test_user_interrupt_keeps_the_preview():
     return True
 
 
+def test_user_interrupt_saves_no_preview_when_saving_is_off():
+    out = generate('interrupt', save=False)
+    assert out['images'] == [PREVIEW], f'interrupted job should return its last preview: {out}'
+    assert out['saved'] == [], f'a request that does not save its images saved its preview: {out}'
+    return True
+
+
+def test_user_interrupt_drops_the_preview_when_not_kept():
+    out = generate('interrupt', keep=False)
+    assert out['status'] == 'interrupted', out
+    assert out['images'] == [] and out['saved'] == [], f'keep_incomplete off should return and save nothing: {out}'
+    return True
+
+
 def test_failed_decode_returns_the_ondemand_component():
     if not torch.cuda.is_available():
         return 'no accelerator for the on-demand onload'
@@ -429,6 +444,8 @@ def run_all():
         test_failed_pass_reports_failed_with_the_message,
         test_failed_pass_returns_and_saves_no_preview,
         test_user_interrupt_keeps_the_preview,
+        test_user_interrupt_saves_no_preview_when_saving_is_off,
+        test_user_interrupt_drops_the_preview_when_not_kept,
         test_failed_decode_returns_the_ondemand_component,
     ]:
         run_test(cat, fn)
