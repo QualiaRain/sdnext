@@ -704,6 +704,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                     return terminate(f'Video open failed: path={inputs} {e}')
 
             condition_set = video_frames is None and isinstance(inputs, list) and len(inputs) > 1 and all(isinstance(image, Image.Image) for image in inputs) and sd_models.takes_condition_set(pipe) # a multi-image pipeline takes every input in one run
+            inputs_consumed = False # skip processing hands every input to one generation
             while status:
                 processed_image = None
                 if frame is not None:
@@ -714,8 +715,10 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                     if pipe is not None and i > 0 and video_frames is None and isinstance(input_image, Image.Image) and p.override_settings.get('sd_model_checkpoint') is not None and getattr(shared.sd_model, 'restore_pipeline', None) is not restore_pipeline:
                         break # a list of images (api inputs, kanvas stages) runs its first input, as it does without an override: the override reloaded the model during the previous pass, so the end of that pass could not reset this pipeline. a list of files (batch and folder tabs) still runs every file
                     if pipe is None: # pipe may have been reset externally
+                        if video_frames is None and (inputs_consumed or not isinstance(input_image, str) or shared.state.interrupted):
+                            break # a list of images (api inputs, kanvas stages) runs its first input. a list of files (batch and folder tabs) runs every file, each with the pipeline rebuilt as for a video frame, unless skip processing gave every file to one generation or a stop ended the run with the files done so far
                         if video_frames is None:
-                            break # non-video: pipeline was consumed, no need to re-process remaining inputs
+                            shared.state.skipped = False # a skip ends the file it was pressed in, not the next one
                         pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
                         if pipe is None:
                             frame = None # ends the run: a pipeline that could not be built for this input will not build for the next
@@ -745,6 +748,9 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
                     # get input
                     if isinstance(input_image, str) and os.path.exists(input_image):
+                        if i > 0: # each file reports its own init image hash and size in the infotext, not the first file's
+                            for attr in ('init_img_hash', 'init_img_width', 'init_img_height'):
+                                vars(p).pop(attr, None)
                         try:
                             input_image = Image.open(input_image)
                         except Exception as e:
@@ -776,6 +782,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
                     if (getattr(pipe, 'skip_processing', False) or getattr(p, 'skip_processing', False)) and mask is None:
                         p.init_images = inputs
+                        inputs_consumed = True
                         p.extra_generation_params['Process'] = False
                     else:
                         processed_image, blended_image = preprocess_image(p,
