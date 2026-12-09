@@ -1445,6 +1445,7 @@ def backup_pipe_components(pipe):
         'max_condition_images': getattr(pipe, "max_condition_images", None),
         'single_prompt': getattr(pipe, "single_prompt", None),
         'condition_image_rule': getattr(pipe, "condition_image_rule", None),
+        'original_vae': getattr(pipe, "original_vae", None), # the vae the model had before a vae file was put on it, which Default puts back
         'hijack_prompt': hasattr(pipe, "orig_encode_prompt"),
         'hijack_vae': hasattr(pipe, "vae") and hasattr(pipe.vae, "orig_decode")
     }
@@ -1480,6 +1481,8 @@ def restore_pipe_components(pipe, components):
         pipe.single_prompt = components['single_prompt']
     if components['condition_image_rule'] is not None:
         pipe.condition_image_rule = components['condition_image_rule']
+    if components.get('original_vae', None) is not None:
+        pipe.original_vae = components['original_vae']
     if components['hijack_prompt']:
         sd_hijack_te.init_hijack(pipe)
     if components['hijack_vae']:
