@@ -711,6 +711,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                 for i, input_image in enumerate(inputs): # loop per-input, but with early-break
                     if condition_set and i > 0: # the set ran with the first input
                         break
+                    if pipe is not None and i > 0 and video_frames is None and isinstance(input_image, Image.Image) and p.override_settings.get('sd_model_checkpoint') is not None and getattr(shared.sd_model, 'restore_pipeline', None) is not restore_pipeline:
+                        break # a list of images (api inputs, kanvas stages) runs its first input, as it does without an override: the override reloaded the model during the previous pass, so the end of that pass could not reset this pipeline. a list of files (batch and folder tabs) still runs every file
                     if pipe is None: # pipe may have been reset externally
                         if video_frames is None:
                             break # non-video: pipeline was consumed, no need to re-process remaining inputs
