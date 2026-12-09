@@ -4,6 +4,7 @@ import math
 import time
 import inspect
 import torch
+import diffusers
 import numpy as np
 from PIL import Image
 from modules import shared, sd_models, processing, processing_vae, processing_helpers, sd_hijack_hypertile, sd_vae
@@ -19,6 +20,17 @@ from modules.api import helpers
 debug_enabled = os.environ.get('SD_DIFFUSERS_DEBUG', None)
 debug_log = log.trace if debug_enabled else lambda *args, **kwargs: None
 disable_pbar = os.environ.get('SD_DISABLE_PBAR', None) is not None
+
+
+def drop_aesthetics_score(model):
+    """With an SDXL model loaded, img2img and inpaint run without the aesthetic-score conditioning of the SDXL refiner.
+    A pipeline class that does not take the key, such as a refiner of another family, is left alone: the unknown config key fails its components check in every later call and in its unload.
+    The class decides, not the config: a task switch to txt2img removes the key from the config of a pipeline that reads it."""
+    if (shared.sd_model_type != 'sdxl') or not hasattr(model, 'register_to_config') or (model.__class__.__name__ in sd_models.i2i_pipes):
+        return
+    if isinstance(model, diffusers.DiffusionPipeline) and ('requires_aesthetics_score' not in sd_models.get_signature(model.__class__)):
+        return
+    model.register_to_config(requires_aesthetics_score = False)
 
 
 def task_modular_kwargs(p, model):
@@ -38,8 +50,7 @@ def task_modular_kwargs(p, model):
         task_args['image'] = p.init_images
         if model_cls != 'MingImageModularPipeline':
             task_args['strength'] = p.denoising_strength
-        if (shared.sd_model_type == 'sdxl') and hasattr(model, 'register_to_config') and (model_cls not in sd_models.i2i_pipes):
-            model.register_to_config(requires_aesthetics_score = False)
+        drop_aesthetics_score(model)
 
     mask_image = p.task_args.get('image_mask', None) or getattr(p, 'image_mask', None) or getattr(p, 'mask', None)
     if mask_image is not None:
@@ -80,11 +91,7 @@ def task_specific_kwargs(p, model):
                 'height': height,
             }
     elif (task_type == sd_models.DiffusersTaskType.IMAGE_2_IMAGE or task_type == sd_models.DiffusersTaskType.MODULAR or is_img2img_model) and (len(getattr(p, 'init_images', [])) > 0):
-        if (shared.sd_model_type == 'sdxl') and hasattr(model, 'register_to_config'):
-            if model_cls in sd_models.i2i_pipes:
-                pass
-            else:
-                model.register_to_config(requires_aesthetics_score = False)
+        drop_aesthetics_score(model)
         if 'hires' not in p.ops:
             p.ops.append('img2img')
         if p.vae_type == 'Remote':
@@ -128,11 +135,7 @@ def task_specific_kwargs(p, model):
             'strength': p.denoising_strength,
         }
     elif (task_type == sd_models.DiffusersTaskType.INPAINTING or task_type == sd_models.DiffusersTaskType.MODULAR or is_img2img_model) and len(getattr(p, 'init_images', [])) > 0:
-        if shared.sd_model_type == 'sdxl' and hasattr(model, 'register_to_config'):
-            if model_cls in [sd_models.i2i_pipes]:
-                pass
-            else:
-                model.register_to_config(requires_aesthetics_score = False)
+        drop_aesthetics_score(model)
         if p.detailer_enabled:
             p.ops.append('detailer')
         else:

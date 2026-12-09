@@ -8,6 +8,7 @@ Covers:
 - a negative prompt the pipeline takes no input for, warned once per job, through process_images on stub pipelines
 - ``get_guidance_params`` on standard and modular pipelines, with and without a guider, and ``set_guider`` building the same guider
 - the FLUX.3 live-preview unpack and the standard preview callback sized for the pass that runs, hires or base
+- the SDXL ``requires_aesthetics_score`` key, set on SDXL img2img, inpaint and modular pipelines, also after a switch to txt2img removed it, and never on a pipeline of another family
 
 No running server required.
 
@@ -321,6 +322,113 @@ def test_preview_callback_at_pass_size():
     assert pipe.sizes == [(768, 768), (512, 512)], f'unpacked at {pipe.sizes}'
 
 
+# ============================================================
+# aesthetics
+# ============================================================
+
+class StableDiffusionXLImg2ImgStub(diffusers.DiffusionPipeline):
+    """Declares requires_aesthetics_score, as the SDXL img2img and inpaint pipelines do; True as an SDXL refiner checkpoint ships it."""
+
+    def __init__(self, requires_aesthetics_score: bool = True):
+        super().__init__()
+        self.register_to_config(requires_aesthetics_score=requires_aesthetics_score)
+
+
+class StableDiffusionImg2ImgStub(diffusers.DiffusionPipeline):
+    """An img2img pipeline of another family, such as an SD 1.5 refiner: it does not declare the key."""
+
+    def __init__(self):
+        super().__init__()
+        self.register_to_config(_name_or_path='stub')
+
+
+class UnconfiguredPipeline(diffusers.DiffusionPipeline):
+    """A pipeline that never registered a config: reading its config raises."""
+
+
+def i2i_p():
+    return SimpleNamespace(ops=[], task_args={}, width=64, height=64, denoising_strength=0.5, is_hr_pass=False, hr_resize_mode=0, vae_type='Full', detailer_enabled=False, extra_generation_params={}, init_images=[Image.new('RGB', (64, 64))])
+
+
+def build_task_args(pipe, task):
+    from modules import processing_args, sd_models
+    pipe.sdnext_task_type = task
+    build = processing_args.task_modular_kwargs if task == sd_models.DiffusersTaskType.MODULAR else processing_args.task_specific_kwargs
+    return build(i2i_p(), pipe)
+
+
+def aesthetics_tasks():
+    from modules import sd_models
+    return (sd_models.DiffusersTaskType.IMAGE_2_IMAGE, sd_models.DiffusersTaskType.INPAINTING, sd_models.DiffusersTaskType.MODULAR)
+
+
+def test_aesthetics_score_off_on_sdxl_pipeline():
+    """With an SDXL model loaded, its img2img, inpaint and modular passes run without the refiner's aesthetic-score conditioning."""
+    shared.sd_model = StableDiffusionXLImg2ImgStub()
+    assert shared.sd_model_type == 'sdxl', f'model type {shared.sd_model_type}'
+    for task in aesthetics_tasks():
+        pipe = StableDiffusionXLImg2ImgStub()
+        build_task_args(pipe, task)
+        assert pipe.config['requires_aesthetics_score'] is False, f'{task.name}: {dict(pipe.config)}'
+
+
+def test_aesthetics_score_not_on_other_family():
+    """A refiner of another family next to an SDXL model gets no key its class does not declare: the components check of every later call, unload included, fails on it."""
+    shared.sd_model = StableDiffusionXLImg2ImgStub()
+    for task in aesthetics_tasks():
+        refiner = StableDiffusionImg2ImgStub()
+        build_task_args(refiner, task)
+        assert 'requires_aesthetics_score' not in refiner.config, f'{task.name}: {dict(refiner.config)}'
+        assert refiner.components == {}, f'{task.name}: components {refiner.components}'
+
+
+def test_aesthetics_score_not_on_unconfigured_pipeline():
+    """A pipeline without a config of its own is left without one."""
+    shared.sd_model = StableDiffusionXLImg2ImgStub()
+    for task in aesthetics_tasks():
+        pipe = UnconfiguredPipeline()
+        build_task_args(pipe, task)
+        assert not hasattr(pipe, '_internal_dict'), f'{task.name}: {pipe._internal_dict}' # pylint: disable=protected-access
+
+
+def test_aesthetics_score_set_after_txt2img_switch():
+    """A task switch to txt2img removes the key from the config of the pipeline it starts from; the next img2img or inpaint pass on that pipeline, such as the second iteration of a batch with a refiner, sets it again."""
+    from modules import sd_models
+    shared.sd_model = StableDiffusionXLImg2ImgStub()
+    for task in aesthetics_tasks():
+        pipe = StableDiffusionXLImg2ImgStub()
+        sd_models.clean_diffuser_pipe(pipe)
+        assert 'requires_aesthetics_score' not in pipe.config, f'{task.name}: {dict(pipe.config)}'
+        build_task_args(pipe, task)
+        assert pipe.config.get('requires_aesthetics_score', None) is False, f'{task.name}: {dict(pipe.config)}'
+
+
+class ModularConfigStub(diffusers.configuration_utils.ConfigMixin):
+    """Not a DiffusionPipeline: a modular pipeline registers the key from its blocks' expected configs, not from its signature."""
+    config_name = 'stub.json'
+
+    def __init__(self):
+        self.register_to_config(requires_aesthetics_score=False)
+
+
+def test_aesthetics_score_on_modular_pipeline():
+    from modules import sd_models
+    shared.sd_model = StableDiffusionXLImg2ImgStub()
+    pipe = ModularConfigStub()
+    pipe.register_to_config(requires_aesthetics_score=True)
+    build_task_args(pipe, sd_models.DiffusersTaskType.MODULAR)
+    assert pipe.config['requires_aesthetics_score'] is False, f'{dict(pipe.config)}'
+
+
+def test_aesthetics_score_kept_without_sdxl_model():
+    """With a main model of another family an SDXL refiner keeps its own value; the refiner pass sets it."""
+    shared.sd_model = StableDiffusionImg2ImgStub()
+    assert shared.sd_model_type == 'sd', f'model type {shared.sd_model_type}'
+    pipe = StableDiffusionXLImg2ImgStub()
+    build_task_args(pipe, aesthetics_tasks()[0])
+    assert pipe.config['requires_aesthetics_score'] is True, f'{dict(pipe.config)}'
+
+
 def run_all():
     log.warning('=== Pipeline args ===')
     cat = category('size')
@@ -346,6 +454,16 @@ def run_all():
     cat = category('preview')
     run_test(cat, test_flux3_preview_unpack_at_pass_size)
     run_test(cat, test_preview_callback_at_pass_size)
+    cat = category('aesthetics')
+    for fn in [
+        test_aesthetics_score_off_on_sdxl_pipeline,
+        test_aesthetics_score_not_on_other_family,
+        test_aesthetics_score_not_on_unconfigured_pipeline,
+        test_aesthetics_score_set_after_txt2img_switch,
+        test_aesthetics_score_on_modular_pipeline,
+        test_aesthetics_score_kept_without_sdxl_model,
+    ]:
+        run_test(cat, fn)
 
     log.warning('=== Results ===')
     total = {'passed': 0, 'failed': 0, 'skipped': 0}
