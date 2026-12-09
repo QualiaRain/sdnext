@@ -54,6 +54,7 @@ class State:
     server_start = time.time()
     oom = False
     interrupt_requests = 0 # interrupt() calls so far, never reset: begin() clears the flag for every nested job, so a job that runs several passes compares this to see a request
+    queue_requests = None # interrupt_requests when the running request took the queue, set by call_queue.Queue; None while no request holds it
 
     def __init__(self):
         log.debug(f'State initialized: id={id(self)}')
@@ -88,6 +89,13 @@ class State:
         log.debug('State: interrupt requested')
         self.interrupted = True
         self.interrupt_requests += 1
+
+    def stop_requested(self) -> bool:
+        """The stop flag, set again for an interrupt() made since the running request took the queue: a job the request began since then cleared it."""
+        if not self.interrupted and self.queue_requests is not None and self.interrupt_requests != self.queue_requests:
+            log.debug(f'State: interrupt requested during job={self.job}')
+            self.interrupted = True
+        return self.interrupted
 
     def fail(self, e: Exception | str):
         """Stop the job on an error; error tells a failed pass from a user interrupt."""

@@ -197,6 +197,8 @@ class OutpaintingScript(scripts_manager.Script):
             if initial_seed_and_info[0] is None:
                 initial_seed_and_info[0] = proc.seed
                 initial_seed_and_info[1] = proc.info
+            if len(proc.images) < count: # a stopped pass returns no image: keep what the passes before it made
+                return init
             for n in range(count):
                 output_images[n].paste(proc.images[n], (0 if is_left else output_images[n].width - proc.images[n].width, 0 if is_top else output_images[n].height - proc.images[n].height))
                 output_images[n] = output_images[n].crop((0, 0, res_w, res_h))

@@ -566,7 +566,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             if shared.state.error: # the live preview is a user interrupt's partial result, not a failed pass's
                 log.debug(f'Process: batch={n+1}/{p.n_iter} failed')
                 break
-            if shared.state.interrupted:
+            if shared.state.stop_requested(): # a stop made during the pass, also one that a job begun since cleared from the flag
                 log.debug(f'Process: batch={n+1}/{p.n_iter} interrupted')
                 _keep = get_opt(p, 'keep_incomplete')
                 p.do_not_save_samples = p.do_not_save_samples or not _keep # the preview is saved only when this request saves its images
@@ -605,7 +605,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             if shared.cmd_opts.lowvram:
                 devices.torch_gc(force=True, reason='lowvram')
             timer.process.record('post')
-            if shared.state.interrupted:
+            if shared.state.stop_requested(): # the next batch does not start, also after a stop that a job of this one cleared, such as the preview decoder load
                 break
             if shared.state.skipped and n + 1 < p.n_iter: # a skip ends the batch it was set in; left set, the next batch would be skipped as well. the last batch keeps it for the caller
                 log.debug(f'Process: batch={n+1}/{p.n_iter} skipped')

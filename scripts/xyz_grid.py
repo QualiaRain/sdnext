@@ -516,6 +516,8 @@ class XYZGridScript(scripts_manager.Script):
         p.do_not_save_samples = True
         p.disable_extra_networks = True
         p.n_iter = 1 # the cells ran every batch: the request's own batch loop would return the finished grid once per batch
+        if shared.state.queue_requests is not None:
+            shared.state.queue_requests = shared.state.interrupt_requests # the grid has dealt with the stop requests made so far: the request's own batch loop, which returns the grid, does not stop on them
         active = False
         xyz_results_cache = processed
         p.xyz_results = processed # marks the request this result belongs to

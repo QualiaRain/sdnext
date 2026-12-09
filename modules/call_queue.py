@@ -14,12 +14,14 @@ _queue_debug = os.environ.get('SD_QUEUE_DEBUG', None) is not None
 class Queue:
     def __enter__(self):
         _queue_lock.acquire()
+        shared.state.queue_requests = shared.state.interrupt_requests # a stop requested from here on is this request's: its generation steps check for one that a nested job cleared
         if _queue_debug:
             fn = f'{sys._getframe(3).f_code.co_name}:{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
             log.debug(f'Queue: lock state={_queue_lock.locked()} fn={fn}')
         return _queue_lock
 
     def __exit__(self, exc_type, exc_val, exc_tb): # pylint: disable=unused-argument
+        shared.state.queue_requests = None
         if _queue_lock.locked():
             _queue_lock.release()
         if _queue_debug:
