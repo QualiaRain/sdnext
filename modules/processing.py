@@ -510,6 +510,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
 
     jobid = shared.state.begin('Process')
     shared.state.batch_count = p.n_iter
+    samples = [] # a stop or a skip that is already set when the first batch starts ends the loop before anything is assigned
     with devices.inference_context():
         t1 = time.time()
         if not hasattr(p, 'skip_init'):
