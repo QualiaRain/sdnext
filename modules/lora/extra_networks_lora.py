@@ -345,6 +345,10 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
         else: # native
             warn_missing_components(requested_components(params_list))
             lora_load.network_load(names, te_multipliers, unet_multipliers, dyn_dims, lora_modules=components, block_specs=block_specs, activate=False) # load only, activation below honors include/exclude
+            loaded = [n.mentioned_name for n in l.loaded_networks]
+            missing = [name for name in names if name not in loaded]
+            if len(missing) > 0: # part of the applied set: a network that did not load, such as on a stop request before its file was read, is applied once a later job loads it
+                requested = requested + [f'missing={",".join(missing)}']
             has_changed, reason = self.changed(requested, include, exclude)
             if has_changed:
                 jobid = shared.state.begin('LoRA')
