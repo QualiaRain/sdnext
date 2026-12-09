@@ -12,6 +12,8 @@ Covers:
 - a model that was loaded with a VAE file: that file's name is back together with its VAE
 - a file that fails to load: VAE and name stay as they were
 - no file and nothing to put back: nothing changes
+- the file already in use: not loaded again, its name stays; a file with the same name in another folder still loads
+- a model loaded with a VAE file, that file selected again: nothing is loaded and nothing changes
 
 The pipeline and the VAE are stubs, files are empty placeholders. No model, no running server.
 
@@ -186,6 +188,32 @@ def test_nothing_to_put_back_changes_nothing():
     return with_model(run)
 
 
+def test_file_in_use_is_not_loaded_again():
+    """Red before the fix: the file already on the model was read from disk again (the stored name is a file name, the request a path)."""
+    def run(pipe):
+        path = vae_file('first.safetensors')
+        sd_vae.reload_vae_weights(pipe, vae_file=path)
+        first = pipe.vae
+        sd_vae.reload_vae_weights(pipe, vae_file=path)
+        assert pipe.vae is first, 'the file in use was loaded again'
+        assert sd_vae.loaded_vae_file == 'first.safetensors', sd_vae.loaded_vae_file
+        os.makedirs(os.path.join(work_dir, 'other'), exist_ok=True)
+        sd_vae.reload_vae_weights(pipe, vae_file=vae_file(os.path.join('other', 'first.safetensors')))
+        assert pipe.vae is not first and pipe.vae.source == 'first.safetensors', 'a file with the same name in another folder was not loaded'
+        return True
+    return with_model(run)
+
+
+def test_model_loaded_with_a_file_keeps_it_when_selected_again():
+    def run(pipe):
+        startup = pipe.vae
+        sd_vae.reload_vae_weights(pipe, vae_file=os.path.join(work_dir, 'startup.safetensors'))
+        assert pipe.vae is startup, 'the file the model was loaded with was loaded again'
+        assert not hasattr(pipe, 'original_vae') and sd_vae.loaded_vae_file == 'startup.safetensors', (hasattr(pipe, 'original_vae'), sd_vae.loaded_vae_file)
+        return True
+    return with_model(run, loaded_with='startup.safetensors')
+
+
 def run_all():
     log.warning('=== VAE name ===')
     cat = category('reload')
@@ -195,6 +223,8 @@ def run_all():
         test_model_loaded_with_a_file_gets_its_name_back,
         test_failed_load_keeps_vae_and_name,
         test_nothing_to_put_back_changes_nothing,
+        test_file_in_use_is_not_loaded_again,
+        test_model_loaded_with_a_file_keeps_it_when_selected_again,
     ]:
         run_test(cat, fn)
 
