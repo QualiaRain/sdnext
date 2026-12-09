@@ -474,7 +474,8 @@ class XYZGridScript(scripts_manager.Script):
         have_grid = 1 if include_grid else 0
         have_subgrids = len(zs) if len(zs) > 1 and (include_grid or include_subgrids) else 0 # sub-grids are created whenever the main grid is, see draw_xyz_grid
         have_images = processed.images[have_grid+have_subgrids:]
-        for i, info in enumerate(grid_infotext[:have_grid+have_subgrids]): # update infotexts with grid and subgrid info; an interrupted grid has none for the sub-grids it did not start, and a shorter list would shift every image's text
+        skip_main = 1 if len(zs) > 1 and not include_grid else 0 # with a z axis the list starts with the main grid's text, also when the main grid itself is not made
+        for i, info in enumerate(grid_infotext[skip_main:skip_main+have_grid+have_subgrids]): # update infotexts with grid and subgrid info; an interrupted grid has none for the sub-grids it did not start, and a shorter list would shift every image's text
             processed.infotexts[i] = info
         log.debug(f'XYZ grid: grid={have_grid} subgrids={have_subgrids} images={len(have_images)} total={len(processed.images)}')
 
