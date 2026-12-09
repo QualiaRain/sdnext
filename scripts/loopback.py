@@ -62,6 +62,7 @@ class LoopbackScript(scripts_manager.Script):
             p.init_images = initial_init_images
             p.denoising_strength = initial_denoising_strength
             last_image = None
+            skipped = False
 
             for i in range(loops):
                 p.n_iter = 1
@@ -74,6 +75,9 @@ class LoopbackScript(scripts_manager.Script):
                     log.error("Loopback: processing output is none")
                     return Processed(p, [], None, None)
                 if state.interrupted or state.skipped:
+                    break
+                if len(processed.images) == 0: # skipped before its first step: processing has already cleared the skip, end this chain as a skip during sampling does
+                    skipped = True
                     break
                 if initial_seed is None:
                     initial_seed = processed.seed
@@ -90,7 +94,7 @@ class LoopbackScript(scripts_manager.Script):
                     history.append(last_image)
                     all_images.append(last_image)
 
-            if (initial_batch_count > 1) and (not state.skipped) and (not state.interrupted):
+            if (initial_batch_count > 1) and (not skipped) and (not state.skipped) and (not state.interrupted):
                 history.append(last_image)
                 all_images.append(last_image)
             if state.interrupted:
