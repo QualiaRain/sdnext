@@ -28,6 +28,7 @@ Covered:
 - Every family checks its delta against the module shape, so a misfit file
   is refused whole.
 - ``SD_LORA_DUMP`` writes the key lists for native arches too.
+- A file that cannot be read is read once per load, and again on the next load.
 - ``module=`` and ``high``/``low`` tags are reported on the native method;
   ``cond``/``uncond`` name the asymmetric-CFG towers.
 
@@ -842,6 +843,29 @@ def test_unreadable_file_declines():
         os.unlink(path)
 
 
+def test_unreadable_file_read_once_per_load():
+    install(ZImagePipeline(torch.nn.Sequential(torch.nn.Linear(4, 4))))
+    path = write({'lora_transformer_0.lora_down.weight': torch.randn(2, 4), 'lora_transformer_0.lora_up.weight': torch.randn(4, 2)})
+    with open(path, 'r+b') as f:
+        f.truncate(os.path.getsize(path) - 8)
+    reads = []
+    load_file = safetensors.torch.load_file
+    def counted(filename, *args, **kwargs):
+        if filename == path:
+            reads.append(filename)
+        return load_file(filename, *args, **kwargs)
+    safetensors.torch.load_file = counted
+    try:
+        assert lora_load.load_safetensors('truncated-once', network.NetworkOnDisk('truncated-once', path)) is None
+        assert len(reads) == 1, f'one load read the unreadable file {len(reads)} times'
+        assert lora_load.load_safetensors('truncated-once', network.NetworkOnDisk('truncated-once', path)) is None
+        assert len(reads) == 2, f'the next load must try the file again: reads={len(reads)}'
+        assert not sd_models_utils.state_dict_cache.failed(path), 'a failed read is remembered only during the load that saw it'
+    finally:
+        safetensors.torch.load_file = load_file
+        os.unlink(path)
+
+
 # ============================================================
 # Runner
 # ============================================================
@@ -887,6 +911,7 @@ def run_tests():
         test_dump_covers_native_arch,
         test_chain_modules_share_the_returned_network,
         test_unreadable_file_declines,
+        test_unreadable_file_read_once_per_load,
         test_component_tags_parsed_and_missing_reported,
         test_tower_tags_parsed,
         test_native_activate_stages_each_reference_its_tags,

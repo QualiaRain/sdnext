@@ -18,6 +18,7 @@ debug = log.trace if os.environ.get('SD_LOAD_DEBUG', None) is not None else lamb
 class StateDictCache:
     _enabled: bool = False # on only inside native_adapter.try_load_chain; single-file converters pop from the dict they read
     _cache: dict[str, dict] = {}
+    _failed: set[str] = set() # files whose read raised: every family loader of the chain asks for the file, and the next attempt fails the same way
 
     def get(self, key: str):
         if not self._enabled:
@@ -29,12 +30,20 @@ class StateDictCache:
             return
         self._cache[key] = value
 
+    def failed(self, key: str) -> bool:
+        return self._enabled and key in self._failed
+
+    def set_failed(self, key: str):
+        if self._enabled:
+            self._failed.add(key)
+
     def enable(self):
         self._enabled = True
 
     def disable(self):
         self._enabled = False
         self._cache.clear()
+        self._failed.clear()
 
 state_dict_cache = StateDictCache()
 
@@ -126,6 +135,8 @@ def read_state_dict(checkpoint_file, map_location=None, what:str='model'): # pyl
     cached = state_dict_cache.get(checkpoint_file)
     if cached is not None:
         return cached
+    if state_dict_cache.failed(checkpoint_file): # already reported for this load
+        return None
     if not os.path.isfile(checkpoint_file):
         log.error(f'Load dict: file="{checkpoint_file}" not a file')
         return None
@@ -159,6 +170,7 @@ def read_state_dict(checkpoint_file, map_location=None, what:str='model'): # pyl
         del pl_sd
     except Exception as e:
         errors.display(e, f'Load model: {checkpoint_file}')
+        state_dict_cache.set_failed(checkpoint_file)
         sd = None
     return sd
 
