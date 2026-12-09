@@ -545,11 +545,13 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
                 p.scripts.process_batch(p, batch_number=n, prompts=p.prompts, seeds=p.seeds)
 
             samples = None
+            script_images = False
             timer.process.record('init')
             if p.scripts is not None and isinstance(p.scripts, scripts_manager.ScriptRunner):
                 results = p.scripts.process_images(p)
                 if results is not None:
                     samples = results.images
+                    script_images = True # finished images: each went through the per-image steps in the generation the script ran for it
                     for script_image, script_infotext in zip(results.images, results.infotexts, strict=False):
                         output_images.append(script_image)
                         infotexts.append(script_infotext)
@@ -592,7 +594,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             if hasattr(samples, 'bytes') and samples.bytes is not None:
                 output_binary = samples.bytes
             else:
-                batch_images, batch_infotexts = process_samples(p, samples)
+                batch_images, batch_infotexts = process_samples(p, samples, save_only=script_images)
                 digests = {} # keyed by id, valid while both lists hold the images
                 for batch_image, batch_infotext in zip(batch_images, batch_infotexts, strict=False):
                     if batch_image is not None and not contains_image(output_images, batch_image, digests):

@@ -341,6 +341,7 @@ class StoryScript(scripts_manager.Script):
                     all_prompts.append(slide.all_prompts[0])
                     all_negative_prompts.append(slide.all_negative_prompts[0])
                     all_seeds.append(slide.all_seeds[0])
+                    p.width_after, p.height_after = slide_p.width_after, slide_p.height_after # a resize by scale sets them in the slide's own pass; the request's infotext reads them
                     debug_log(f'Story: slide={index + 1} images={len(slide.images)} {slide}')
                 except Exception as e:
                     slide_error = f'slide {index + 1}: {e}'
