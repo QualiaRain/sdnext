@@ -211,6 +211,8 @@ class StoryScript(scripts_manager.Script):
             story_prompts = prompting.assemble_story_prompts(story_raw, is_instruct_edit)
             debug_log(f'Story: story={story_prompts}')
 
+            if not story_prompts: # a request without prompts cannot run a batch
+                raise RuntimeError('story enhancement returned no frames')
             if len(story_prompts) != slide_count:
                 log.warning(f'Story: requested={slide_count} received={len(story_prompts)} llm prompts')
 
