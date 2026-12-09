@@ -472,6 +472,25 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
             image = images[i]
             noise_level = round(350 * p.denoising_strength)
             refiner_output_type = output_type
+            if torch.is_tensor(image) and image.ndim == 2: # one image of a packed latent (tokens, channels), as flux returns: only the model that made it can unpack it, so the refiner takes its pixels
+                latent, image, sizes, failures = image.unsqueeze(0), [], [(p.width, p.height)], [] # the unpack takes a batch
+                if p.hr_resize_mode > 0 and (p.hr_upscaler != 'None' or p.hr_resize_mode == 5): # the size after an upscale first, as in process_decode; the base size is for an upscale that did not take place
+                    upscaled = (max(p.width, getattr(p, 'hr_upscale_to_x', 0)), max(p.height, getattr(p, 'hr_upscale_to_y', 0)))
+                    if upscaled != sizes[0]: # after a hires pass that upscaled, the base size is that size already
+                        sizes.insert(0, upscaled)
+                for width, height in sizes:
+                    try:
+                        image = processing_vae.vae_decode(latents=latent, model=shared.sd_model, vae_type=p.vae_type, output_type='pil', width=width, height=height)
+                    except Exception as e: # the unpack raises on a size the latent does not have
+                        image = []
+                        failures.append(f'{width}x{height}: {e}')
+                    if isinstance(image, list) and len(image) > 0 and isinstance(image[0], Image.Image):
+                        break
+                if not (isinstance(image, list) and len(image) > 0 and isinstance(image[0], Image.Image)): # nothing a refiner could take
+                    if not (shared.state.interrupted or shared.state.skipped):
+                        shared.state.fail(f'Refiner: base output of {shared.sd_model.__class__.__name__} could not be decoded')
+                        log.error(f'Processing step=refine: model={shared.sd_model.__class__.__name__} refiner={shared.sd_refiner.__class__.__name__} latent={list(latent.shape)} sizes={sizes} errors={failures} base output could not be decoded')
+                    break
             if 'Upscale' in shared.sd_refiner.__class__.__name__ or 'Flux' in shared.sd_refiner.__class__.__name__ or 'Kandinsky' in shared.sd_refiner.__class__.__name__:
                 image = processing_vae.vae_decode(latents=image, model=shared.sd_model, vae_type=p.vae_type, output_type='pil', width=p.width, height=p.height)
                 p.extra_generation_params['Noise level'] = noise_level
