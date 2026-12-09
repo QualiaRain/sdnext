@@ -1712,6 +1712,8 @@ def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='
         else:
             current_checkpoint_info = getattr(sd_model, 'sd_checkpoint_info', None)
             if current_checkpoint_info is not None and checkpoint_info is not None and current_checkpoint_info.filename == checkpoint_info.filename and not force:
+                if op in ('model', 'refiner'): # the option may name the loaded checkpoint under another spelling (name, hash, path): store the title, as a load does
+                    shared.opts.data["sd_model_checkpoint" if op == 'model' else "sd_model_refiner"] = checkpoint_info.title
                 shared.state.end(jobid)
                 return None
             else:
