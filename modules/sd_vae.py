@@ -234,6 +234,7 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
             vae = vae.to(devices.dtype_vae)
             global loaded_vae_file # pylint: disable=global-statement
             loaded_vae_file = os.path.basename(vae_file)
+            vae.sd_vae_file = loaded_vae_file # the name stays with the vae: reload_vae_weights reads it when this vae is put back
             if shared.opts.diffusers_offload_mode == 'none':
                 sd_models.move_model(vae, devices.device)
         return vae
@@ -249,7 +250,7 @@ def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = uns
         sd_model = shared.sd_model
     if sd_model is None:
         return None
-    global checkpoint_info # pylint: disable=global-statement
+    global checkpoint_info, loaded_vae_file # pylint: disable=global-statement
     checkpoint_info = sd_model.sd_checkpoint_info
     checkpoint_file = checkpoint_info.filename
     if vae_file == unspecified:
@@ -260,6 +261,7 @@ def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = uns
 
     if vae_file_path is None or vae_file_path == 'None':
         if hasattr(sd_model, 'original_vae'):
+            loaded_vae_file = getattr(sd_model.original_vae, 'sd_vae_file', None) # the name follows the vae that is back: none for the model's own, the file a model was loaded with
             sd_models.set_diffuser_options(sd_model, vae=sd_model.original_vae, op='vae')
             log.info("VAE restored")
             return None

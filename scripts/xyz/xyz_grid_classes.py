@@ -86,7 +86,6 @@ class SharedSettingsStackHelper():
     sd_model_checkpoint = None
     sd_model_refiner = None
     sd_vae = None
-    loaded_vae_file = None
     sd_unet = None
     sd_text_encoder = None
     prompt_attention = None
@@ -153,7 +152,6 @@ class SharedSettingsStackHelper():
         self.sd_model_checkpoint = shared.opts.sd_model_checkpoint
         self.sd_model_refiner = shared.opts.sd_model_refiner
         self.sd_vae = shared.opts.sd_vae
-        self.loaded_vae_file = sd_vae.loaded_vae_file # the VAE name the infotext reads
         self.sd_unet = shared.opts.sd_unet
         self.sd_text_encoder = shared.opts.sd_text_encoder
         self.extra_networks_default_multiplier = shared.opts.extra_networks_default_multiplier
@@ -233,9 +231,6 @@ class SharedSettingsStackHelper():
         if self.sd_vae != shared.opts.sd_vae or vae_applied:
             shared.opts.data["sd_vae"] = self.sd_vae
             sd_vae.reload_vae_weights()
-            model = sd_models.model_data.sd_model
-            if vae_applied and getattr(model, 'original_vae', None) is not None and model.vae is model.original_vae:
-                sd_vae.loaded_vae_file = self.loaded_vae_file # the model's own VAE is back and no file was loaded for it: the name was still the last cell's
         if self.sd_text_encoder != shared.opts.sd_text_encoder:
             shared.opts.data["sd_text_encoder"] = self.sd_text_encoder
             sd_models.reload_text_encoder()

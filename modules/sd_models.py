@@ -995,6 +995,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
     sd_model = None
     handled = False
     unet_scope = sd_unet.load_op.set(op) # a refiner load does not take the unet overrides
+    vae_file_main = sd_vae.loaded_vae_file # names the vae of the main model, which a refiner load leaves as it is
     try:
         # initial load only
         if sd_model is None:
@@ -1128,6 +1129,8 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
         errors.display(e, "Model")
     finally:
         sd_unet.load_op.reset(unet_scope)
+        if op == 'refiner':
+            sd_vae.loaded_vae_file = vae_file_main
 
     try:
         if shared.opts.ipex_optimize:
