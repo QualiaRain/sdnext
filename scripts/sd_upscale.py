@@ -54,6 +54,7 @@ class SDUpscaleScript(scripts_manager.Script):
         upscale_count = p.n_iter
         p.n_iter = 1
         p.do_not_save_grid = True
+        save_combined = not p.do_not_save_samples # the tiles are never saved, the combined image only when the request saves its images
         p.do_not_save_samples = True
         work = []
         for _y, _h, row in grid.tiles:
@@ -87,7 +88,7 @@ class SDUpscaleScript(scripts_manager.Script):
             combined_image = images.combine_grid(grid)
             result_images.append(combined_image)
 
-            if opts.samples_save:
+            if opts.samples_save and save_combined:
                 images.save_image(combined_image, p.outpath_samples, "", start_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
 
         processed = get_processed(p, result_images, seed, initial_info)
