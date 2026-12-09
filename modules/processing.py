@@ -157,6 +157,15 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
         orig = getattr(shared.opts, k, None)
         if orig == v or (type(orig) == str and os.path.splitext(orig)[0] == v):
             p.override_settings.pop(k, None)
+    for key in ('sd_model_checkpoint', 'sd_model_refiner'): # a listed checkpoint named another way the option takes (name, path, short hash, without folder, other case) is named by its title, as the option stores it
+        value = p.override_settings.get(key, None)
+        if isinstance(value, str) and len(value) >= 3 and value != 'None' and value not in sd_checkpoint.checkpoints_list:
+            info = sd_checkpoint.get_closest_checkpoint_match(value, local=True)
+            if info is not None and sd_checkpoint.checkpoints_list.get(info.title) is info:
+                if info.title == getattr(shared.opts, key, None): # the checkpoint the option already selects
+                    p.override_settings.pop(key, None)
+                else:
+                    p.override_settings[key] = info.title
     for k in p.override_settings.keys():
         stored_opts[k] = getattr(shared.opts, k, None)
     save_requests = shared.opts.save_requests

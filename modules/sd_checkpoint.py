@@ -210,16 +210,16 @@ def remove_hash(s):
     return re.sub(r'\s*\[.*?\]', '', s)
 
 
-def get_closest_checkpoint_match(s: str) -> CheckpointInfo | None:
+def get_closest_checkpoint_match(s: str, local: bool = False) -> CheckpointInfo | None:
     # direct hf url
     s = s.strip()
-    if s.startswith('https://huggingface.co/'):
+    if s.startswith('https://huggingface.co/') and not local:
         model_name = s.replace('https://huggingface.co/', '')
         checkpoint_info = CheckpointInfo(model_name) # create a virtual model info
         checkpoint_info.type = 'huggingface'
         log.debug(f'Seach model: name="{s}" matched="{checkpoint_info.path}" type=huggingface')
         return checkpoint_info
-    if s.startswith('huggingface/'):
+    if s.startswith('huggingface/') and not local:
         model_name = s.replace('huggingface/', '')
         checkpoint_info = CheckpointInfo(model_name) # create a virtual model info
         checkpoint_info.type = 'huggingface'
@@ -244,6 +244,8 @@ def get_closest_checkpoint_match(s: str) -> CheckpointInfo | None:
         checkpoint_info = found[0]
         log.debug(f'Search model: name="{s}" matched="{checkpoint_info.path}" type=model')
         return checkpoint_info
+    if local: # listed checkpoints only: no file outside the list, reference, hub or civitai lookup
+        return None
 
     # absolute path
     if s.endswith('.safetensors') and os.path.isfile(s):
