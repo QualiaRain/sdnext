@@ -282,7 +282,11 @@ def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bo
             shared.opts.cuda_dtype = dtype
             devices.set_dtype()
         shared.opts.sd_model_checkpoint = sd_model_checkpoint
+        requested = shared.opts.sd_model_checkpoint == sd_model_checkpoint # frozen settings keep the previous checkpoint
+        loaded = sd_models.model_data.sd_model
         model = sd_models.reload_model_weights()
+        if model is None and requested and loaded is not None and sd_models.model_data.sd_model is loaded: # the reload returns no model when the requested checkpoint is the one loaded
+            model = loaded
     return { 'ok': model is not None }
 
 def post_refresh_checkpoints():
