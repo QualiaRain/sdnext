@@ -355,7 +355,7 @@ def process_hires(p: processing.StableDiffusionProcessing, output):
         if p.hr_force and strength == 0:
             log.warning('Hires skip: denoising=0')
             p.hr_force = False
-        if p.hr_force:
+        if p.hr_force and not (shared.state.interrupted or shared.state.skipped): # a stop or skip made during the resize: the pass does not start, the resize may have left no image for it
             shared.sd_model = sd_models.set_diffuser_pipe(shared.sd_model, sd_models.DiffusersTaskType.IMAGE_2_IMAGE)
             if 'Upscale' in shared.sd_model.__class__.__name__ or 'Flux' in shared.sd_model.__class__.__name__ or 'Kandinsky' in shared.sd_model.__class__.__name__ or sd_models.get_max_condition_images() > 0: # condition images are read as pixels
                 output.images = processing_vae.vae_decode(latents=output.images, model=shared.sd_model, vae_type=p.vae_type, output_type='pil', width=p.width, height=p.height)

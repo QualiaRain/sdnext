@@ -331,8 +331,6 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
         if vae is not None:
             model.vae = vae
 
-    if use_job:
-        jobid = shared.state.begin('VAE Decode')
     if hasattr(model, '_unpack_latents') and hasattr(model, 'transformer_spatial_patch_size') and frames is not None: # LTX
         latent_num_frames = (frames - 1) // model.vae_temporal_compression_ratio + 1
         latents = model._unpack_latents(latents.unsqueeze(0), latent_num_frames, height // 32, width // 32, model.transformer_spatial_patch_size, model.transformer_temporal_patch_size) # pylint: disable=protected-access
@@ -342,6 +340,8 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
             latents = model._unpack_latents(latents, height, width, model.vae_scale_factor) # pylint: disable=protected-access
         except Exception:
             latents = model._unpack_latents(latents, height, width) # pylint: disable=protected-access # pythoning ask-for-forgiveness if method does not support vae_scale_factor
+    if use_job: # after the unpack: an unpack that raises leaves no job open
+        jobid = shared.state.begin('VAE Decode')
 
     if latents.ndim == 3: # lost a batch dim in hires
         latents = latents.unsqueeze(0)
@@ -376,6 +376,7 @@ def vae_encode(image, model):
     jobid = shared.state.begin('VAE Encode')
     from modules.image import convert
     if shared.state.interrupted or shared.state.skipped:
+        shared.state.end(jobid)
         return []
     if model is None:
         model = shared.sd_model
@@ -383,6 +384,7 @@ def vae_encode(image, model):
         model = model.pipe
     if not hasattr(model, 'vae'):
         log.error('VAE not found in model')
+        shared.state.end(jobid)
         return []
     tensor = convert.to_tensor(image.convert("RGB")).unsqueeze(0).to(devices.device, devices.dtype_vae)
     tensor = tensor * 2 - 1

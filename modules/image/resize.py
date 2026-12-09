@@ -30,9 +30,13 @@ def resize_image(resize_mode: int, im: Image.Image | torch.Tensor, width: int, h
         else:
             from modules.processing_vae import vae_encode, vae_decode
             latents = vae_encode(im, shared.sd_model)
+            if not torch.is_tensor(latents) and (shared.state.interrupted or shared.state.skipped): # a stop or skip during the encode: the image is resampled instead
+                return im
             latents = selected_upscaler.scaler.upscale(latents, scale, selected_upscaler.name)
-            im = vae_decode(latents, shared.sd_model, output_type='pil')[0]
-            return im
+            decoded = vae_decode(latents, shared.sd_model, output_type='pil')
+            if len(decoded) == 0 and (shared.state.interrupted or shared.state.skipped): # a stop or skip during the upscale: nothing is decoded and the image is resampled instead
+                return im
+            return decoded[0]
 
     def resize(im: Image.Image | torch.Tensor, w, h):
         w, h = int(w), int(h)
