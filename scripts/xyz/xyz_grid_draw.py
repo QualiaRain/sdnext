@@ -107,8 +107,9 @@ def draw_xyz_grid(p, xs, ys, zs, x_labels, y_labels, z_labels, cell, draw_legend
 
     t1 = time.time()
     grid = None
+    inserted = 0 # sub-grids inserted so far, all ahead of the cells still to grid: none when neither the grid nor the sub-grids are included
     for i in range(len(zs)): # create grid
-        idx0 = (i * len(xs) * len(ys)) + i # starting index of images in subgrid
+        idx0 = (i * len(xs) * len(ys)) + inserted # starting index of images in subgrid
         idx1 = (len(xs) * len(ys)) + idx0  # ending index of images in subgrid
         to_process = processed_result.images[idx0:idx1]
         w, h = max(i.width for i in to_process if i is not None), max(i.height for i in to_process if i is not None)
@@ -124,6 +125,7 @@ def draw_xyz_grid(p, xs, ys, zs, x_labels, y_labels, z_labels, cell, draw_legend
             processed_result.all_prompts.insert(i, processed_result.all_prompts[idx0])
             processed_result.all_seeds.insert(i, processed_result.all_seeds[idx0])
             processed_result.infotexts.insert(i, processed_result.infotexts[idx0])
+            inserted += 1
     if len(zs) > 1 and not no_grid and images.check_grid_size(processed_result.images[:len(zs)]): # create grid-of-grids
         p.is_grid = True
         grid = images.image_grid(processed_result.images[:len(zs)], rows=1)
