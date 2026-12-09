@@ -3,7 +3,7 @@ import sys
 import html
 from PIL import Image
 from modules.logger import log
-from modules import devices, shared, errors, processing, sd_models, sd_vae, scripts_manager, masking
+from modules import devices, shared, errors, processing, sd_models, sd_checkpoint, sd_vae, scripts_manager, masking
 from modules.control import unit # control units
 from modules.control import processors # image preprocessors
 from modules.control import tile # tiling module
@@ -43,6 +43,39 @@ def restore_pipeline():
     pipe = None
     instance = None
     devices.torch_gc()
+
+
+def load_checkpoint_override(p):
+    """Load the checkpoint a request overrides before the Control pipeline is built on the loaded model, and return what restore_checkpoint needs to put the selection back.
+    Loaded by the generation instead, the override replaced the Control pipeline: the image came from the new model without the units, and the unload left the units' models on meta tensors."""
+    global original_pipeline # pylint: disable=global-statement
+    name = p.override_settings.get('sd_model_checkpoint', None)
+    info = sd_checkpoint.checkpoint_aliases.get(name, None) if isinstance(name, str) else None # the names the generation takes: for any other it warns and keeps the loaded model
+    loaded = getattr(shared.sd_model, 'sd_checkpoint_info', None)
+    if info is None or (loaded is not None and loaded.filename == info.filename):
+        return None
+    selected = (shared.opts.sd_model_checkpoint, shared.opts.save_requests)
+    original_pipeline = None # kept from an earlier request: the load unloads that model, so no restore may bring it back
+    shared.opts.sd_model_checkpoint = name
+    sd_models.reload_model_weights()
+    return selected
+
+
+def restore_checkpoint(p, selected):
+    """Put back the checkpoint selected before load_checkpoint_override, as the generation does for the overrides it applies."""
+    global original_pipeline # pylint: disable=global-statement
+    if selected is None or not p.override_settings_restore_afterwards:
+        return
+    restore_pipeline() # the model to unload is the override checkpoint, not a Control pipeline that holds the units' models
+    original_pipeline = None # a later restore must not bring back the override checkpoint once it is unloaded
+    checkpoint, save_requests = selected
+    error, interrupted = shared.state.error, shared.state.interrupted # how the generation ended: a model load begins a job of its own, which clears both
+    shared.opts.sd_model_checkpoint = checkpoint
+    sd_models.reload_model_weights()
+    if error and not shared.state.error:
+        shared.state.error, shared.state.interrupted = error, interrupted
+    if shared.opts.save_requests != save_requests: # the loads saved the options while they held the override: written now, before the next request can apply its own
+        shared.opts.save_atomic(silent=True)
 
 
 def terminate(msg):
@@ -650,6 +683,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     if shared.sd_model is None: # triggers load if not loaded
         log.warning('Aborted: op=generate model not loaded')
         return [], '', '', 'Error: model not loaded'
+    checkpoint_selected = load_checkpoint_override(p) # the units and the pipeline built on the model this request selects
 
     unit_type = unit_type.strip().lower() if unit_type is not None else ''
     active_process, active_model, active_strength, active_start, active_end, active_units = check_active(p, unit_type, units)
@@ -662,7 +696,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     if is_unified_model():
         p.init_images = inputs
 
-    pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
+    try:
+        pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
+    except Exception:
+        restore_checkpoint(p, checkpoint_selected)
+        raise
     debug_log(f'Control pipeline: class={pipe.__class__.__name__} args={vars(p)}')
     status = True
     frame = None
@@ -674,6 +712,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     # set pipeline
     if pipe is None:
+        restore_checkpoint(p, checkpoint_selected)
         return [], '', '', 'Pipeline not set'
     activate_pipe()
 
@@ -867,6 +906,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     finally:
         if video_frames is not None:
             video_frames.close() # an open input cannot be renamed or removed on Windows
+        restore_checkpoint(p, checkpoint_selected)
 
     if len(output_images) == 0:
         output_images = None
