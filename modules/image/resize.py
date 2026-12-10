@@ -29,7 +29,7 @@ def resize_image(resize_mode: int, im: Image.Image | torch.Tensor, width: int, h
             return im
         else:
             from modules.processing_vae import vae_encode, vae_decode
-            latents = vae_encode(im, shared.sd_model)
+            latents = vae_encode(im, shared.sd_model, sample=False) # a resize gives the same image whatever ran before it
             if not torch.is_tensor(latents) and (shared.state.interrupted or shared.state.skipped): # a stop or skip during the encode: the image is resampled instead
                 return im
             latents = selected_upscaler.scaler.upscale(latents, scale, selected_upscaler.name)

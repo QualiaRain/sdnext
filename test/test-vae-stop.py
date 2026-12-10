@@ -193,13 +193,11 @@ def test_latent_resize_without_a_stop_is_unchanged():
     upscaler = UpscalerLatent().scalers[0]
 
     def by_hand():
-        torch.manual_seed(7) # the encode samples the latent distribution
-        latents = processing_vae.vae_encode(picture(), shared.sd_model)
+        latents = processing_vae.vae_encode(picture(), shared.sd_model, sample=False) # the resize takes the mode of the latent distribution
         latents = upscaler.scaler.upscale(latents, 2, upscaler.name)
         return processing_vae.vae_decode(latents, shared.sd_model, output_type='pil')[0]
 
     def resized():
-        torch.manual_seed(7)
         return resize_image(1, picture(), 32, 32, upscaler_name='Latent Nearest')
 
     with Jobs() as jobs:
@@ -209,6 +207,36 @@ def test_latent_resize_without_a_stop_is_unchanged():
     assert isinstance(outcome, Image.Image) and outcome.size == (32, 32), f'the resize gave {outcome!r}'
     assert outcome.tobytes() == expected.tobytes(), 'the latent resize differs from its encode, upscale and decode by hand'
     assert not jobs.open, f'job left open: {list(jobs.open.values())}'
+    return True
+
+
+def test_latent_resize_does_not_depend_on_the_random_state():
+    """Red before the fix: the encode sampled the latent distribution from the process-wide random state, so the same resize gave other pixels after another request."""
+    pipe = pipe_with_vae()
+
+    def resized(seed):
+        torch.manual_seed(seed) # stands for whatever the request before left behind
+        return resize_image(1, picture(), 32, 32, upscaler_name='Latent Nearest')
+
+    first = with_model(pipe, lambda: resized(42))
+    second = with_model(pipe, lambda: resized(7))
+    assert isinstance(first, Image.Image) and isinstance(second, Image.Image), f'the resize gave {first!r} and {second!r}'
+    assert first.tobytes() == second.tobytes(), 'the same latent resize gave different pixels for two random states'
+    return True
+
+
+def test_encode_samples_unless_asked_for_the_mode():
+    """Other callers keep the sampled encode; the mode is the same on every call."""
+    pipe = pipe_with_vae()
+
+    def encode(seed, sample):
+        torch.manual_seed(seed)
+        return processing_vae.vae_encode(picture(), shared.sd_model, sample=sample)
+
+    sampled = [with_model(pipe, lambda: encode(1, True)), with_model(pipe, lambda: encode(1, True)), with_model(pipe, lambda: encode(2, True))]
+    mode = [with_model(pipe, lambda: encode(1, False)), with_model(pipe, lambda: encode(2, False))]
+    assert torch.equal(sampled[0], sampled[1]) and not torch.equal(sampled[0], sampled[2]), 'the default encode does not sample from the random state'
+    assert torch.equal(mode[0], mode[1]), 'the mode differs between two random states'
     return True
 
 
@@ -247,6 +275,8 @@ def run_all():
         test_latent_resize_without_a_stop_is_unchanged,
         test_latent_resize_without_a_vae_fails_as_before,
         test_latent_resize_after_a_stop_resamples,
+        test_latent_resize_does_not_depend_on_the_random_state,
+        test_encode_samples_unless_asked_for_the_mode,
     ]:
         run_test(cat, fn)
 

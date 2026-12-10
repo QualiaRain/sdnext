@@ -169,7 +169,7 @@ def full_vae_decode(latents, model, use_job=True):
     return decoded
 
 
-def full_vae_encode(image, model=None):
+def full_vae_encode(image, model=None, sample=True):
     t0 = time.time()
     if model is None:
         model = shared.sd_model
@@ -189,7 +189,8 @@ def full_vae_encode(image, model=None):
             model.vae.orig_dtype = model.vae.dtype
             model.vae = model.vae.to(dtype=torch.float32)
 
-    encoded = model.vae.encode(image.to(model.vae.device, model.vae.dtype)).latent_dist.sample()
+    latent_dist = model.vae.encode(image.to(model.vae.device, model.vae.dtype)).latent_dist
+    encoded = latent_dist.sample() if sample else latent_dist.mode() # a sample draws from the process-wide random state; the mode is the same for the same image
 
     if hasattr(model.vae, "orig_dtype"):
         model.vae = model.vae.to(dtype=model.vae.orig_dtype)
@@ -372,7 +373,7 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
     return images
 
 
-def vae_encode(image, model):
+def vae_encode(image, model, sample=True):
     jobid = shared.state.begin('VAE Encode')
     from modules.image import convert
     if shared.state.interrupted or shared.state.skipped:
@@ -388,7 +389,7 @@ def vae_encode(image, model):
         return []
     tensor = convert.to_tensor(image.convert("RGB")).unsqueeze(0).to(devices.device, devices.dtype_vae)
     tensor = tensor * 2 - 1
-    latents = full_vae_encode(image=tensor, model=shared.sd_model)
+    latents = full_vae_encode(image=tensor, model=shared.sd_model, sample=sample)
     sd_models.offload_ondemand(model)
     shared.state.end(jobid) # end() runs torch_gc
     return latents
