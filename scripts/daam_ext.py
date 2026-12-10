@@ -38,21 +38,24 @@ class DAAMScript(scripts_manager.Script):
         shared.opts.data['prompt_attention'] = 'fixed'
 
         # process
-        with daam.trace(shared.sd_model) as tc:
-            processed: processing.Processed = processing.process_images(p)
-            global_heat_map = tc.compute_global_heat_map()
-            log.info(f'DAAM: prompt="{global_heat_map.prompt}" heatmaps={global_heat_map.heat_maps.shape}')
+        try:
+            with daam.trace(shared.sd_model) as tc:
+                processed: processing.Processed = processing.process_images(p)
+                if len(processed.images) == 0 or shared.state.interrupted or shared.state.skipped: # stopped or skipped pass: no image, or an unfinished one, to draw the maps on
+                    log.warning(f'DAAM: images={len(processed.images)} interrupted={shared.state.interrupted} skipped={shared.state.skipped} heatmaps skipped')
+                    return processed
+                global_heat_map = tc.compute_global_heat_map()
+                log.info(f'DAAM: prompt="{global_heat_map.prompt}" heatmaps={global_heat_map.heat_maps.shape}')
 
-            # word_heat_map = global_heat_map.compute_word_heat_map('woman')
-            parsed_heat_maps = global_heat_map.parsed_heat_maps()
-            if append_images:
-                image = processed.images[0]
-                for parsed_heat_map in parsed_heat_maps:
-                    if len(parsed_heat_map.token.text) > 1:
-                        log.debug(f'DAAM: token="{parsed_heat_map.token.text}"')
-                        overlay = parsed_heat_map.word_heat_map.plot_overlay(image=image, color_normalize=True, cmap=colormap)
-                        processed.images.append(overlay)
-
-        # restore and return
-        shared.opts.data['prompt_attention'] = orig_prompt_attention
+                # word_heat_map = global_heat_map.compute_word_heat_map('woman')
+                parsed_heat_maps = global_heat_map.parsed_heat_maps()
+                if append_images:
+                    image = processed.images[0]
+                    for parsed_heat_map in parsed_heat_maps:
+                        if len(parsed_heat_map.token.text) > 1:
+                            log.debug(f'DAAM: token="{parsed_heat_map.token.text}"')
+                            overlay = parsed_heat_map.word_heat_map.plot_overlay(image=image, color_normalize=True, cmap=colormap)
+                            processed.images.append(overlay)
+        finally: # restore, also when the run fails
+            shared.opts.data['prompt_attention'] = orig_prompt_attention
         return processed
