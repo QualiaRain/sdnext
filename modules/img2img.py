@@ -124,6 +124,8 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
         for n, (image, image_file) in enumerate(itertools.zip_longest(processed.images, batch_image_files)):
             if image is None:
                 continue
+            if image_file is None: # a script returned more images than this pass has inputs, such as a grid or one image per loop: they are named after the last input, numbered like a batch
+                image_file = batch_image_files[-1]
             basename = ''
             if shared.opts.use_original_name_batch:
                 forced_filename, ext = os.path.splitext(os.path.basename(image_file))
