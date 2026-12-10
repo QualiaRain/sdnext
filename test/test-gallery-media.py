@@ -286,7 +286,7 @@ def test_cleanup_removes_every_container():
         gr_tempdir.cleanup_tmpdr()
     finally:
         shared.opts.data['temp_dir'], shared.opts.data['clean_temp_dir_at_start'] = previous
-    left = sorted(os.listdir(temp_dir))
+    left = sorted(name for name in os.listdir(temp_dir) if name != f'sdnext-{os.getpid()}.pid') # the cleanup leaves this process's marker for other instances that share the folder
     assert left == ['notes.txt', 'upper.MKV'], f'left after cleanup: {left}'
 
 

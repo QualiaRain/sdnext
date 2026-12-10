@@ -2974,7 +2974,7 @@ def test_cleanup_tmpdr_removes_all_video_extensions():
             f.write(b'0')
     with opts(temp_dir=folder, clean_temp_dir_at_start=True):
         gr_tempdir.cleanup_tmpdr()
-    remaining = sorted(os.listdir(folder))
+    remaining = sorted(name for name in os.listdir(folder) if name != f'sdnext-{os.getpid()}.pid') # the cleanup leaves this process's marker for other instances that share the folder
     verdict('test_cleanup_tmpdr_removes_all_video_extensions', 'PASS', remaining=remaining)
     assert not remaining, f'cleanup left {remaining}'
     return True

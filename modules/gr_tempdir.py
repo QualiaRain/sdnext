@@ -164,12 +164,54 @@ def on_tmpdir_changed():
     register_tmp_file(shared.demo, os.path.join(shared.opts.temp_dir, "x"))
 
 
+def mark_tmpdir(temp_dir):
+    """Record this process as a user of the temp folder and return the pids of other running processes recorded in it.
+    Uploads, batch inputs and gallery files of every instance on the machine share the folder unless each sets its own."""
+    import psutil
+    pid = os.getpid()
+    marker = os.path.join(temp_dir, f'sdnext-{pid}.pid')
+    with open(f'{marker}.tmp', 'w', encoding='utf8') as f:
+        f.write(f'{pid} {psutil.Process(pid).create_time()}')
+    os.replace(f'{marker}.tmp', marker) # written before the others are read: of two instances that start together, at least one sees the other
+    running = []
+    for name in os.listdir(temp_dir):
+        if not (name.startswith('sdnext-') and name.endswith('.pid')) or name == os.path.basename(marker):
+            continue
+        try:
+            with open(os.path.join(temp_dir, name), encoding='utf8') as f:
+                other, created = f.read().split()
+            try:
+                alive = abs(psutil.Process(int(other)).create_time() - float(created)) < 2 # the start time tells a reused pid from the process that wrote the marker
+            except psutil.NoSuchProcess:
+                alive = False
+            except psutil.Error: # cannot be read: counted as running
+                alive = True
+            if alive:
+                running.append(int(other))
+            else:
+                os.remove(os.path.join(temp_dir, name)) # left by an instance that has stopped
+        except Exception:
+            pass
+    return running
+
+
 def cleanup_tmpdr():
     temp_dir = shared.opts.temp_dir
     if temp_dir == "" or not os.path.isdir(temp_dir):
         temp_dir = os.path.join(paths.temp_dir, "gradio")
+    running = []
+    try:
+        if not os.environ.get('GRADIO_TEMP_DIR', ''): # gradio's default folder, made on its first write: the marker has to be there before that
+            os.makedirs(temp_dir, exist_ok=True)
+        if os.path.isdir(temp_dir):
+            running = mark_tmpdir(temp_dir)
+    except Exception as e:
+        log.debug(f'Temp folder: path="{temp_dir}" marker: {e}')
     if not os.path.isdir(temp_dir):
         log.info(f'Temp folder: path="{temp_dir}" exists=False')
+        return
+    if shared.opts.clean_temp_dir_at_start and len(running) > 0: # another running instance may be reading its uploads, batch inputs or gallery files from this folder
+        log.info(f'Temp folder: path="{temp_dir}" exists=True cleanup=False running={running}')
         return
     removed = 0
     if shared.opts.clean_temp_dir_at_start:
