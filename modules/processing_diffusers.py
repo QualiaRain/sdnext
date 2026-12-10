@@ -242,8 +242,10 @@ def process_base(p: processing.StableDiffusionProcessing):
                 result = shared.sd_model.tgate(**base_args) # pylint: disable=not-callable
             else:
                 taskid = shared.state.begin('Inference')
-                result = shared.sd_model(**base_args)
-                shared.state.end(taskid)
+                try:
+                    result = shared.sd_model(**base_args)
+                finally: # an interrupt or a skip ends the call with an exception, as an error does
+                    shared.state.end(taskid)
             outputs.append(result)
         output = outputs[0] if len(outputs) == 1 else join_outputs(outputs)
         if isinstance(output, diffusers.modular_pipelines.PipelineState) and modular_debug:
@@ -415,8 +417,10 @@ def process_hires(p: processing.StableDiffusionProcessing, output):
                             log.warning(f'Hires: model="{shared.sd_model.__class__.__name__}" strength=ignored')
                             p.hires_strength_warned = True
                     taskid = shared.state.begin('Inference')
-                    result = shared.sd_model(**hires_args) # pylint: disable=not-callable
-                    shared.state.end(taskid)
+                    try:
+                        result = shared.sd_model(**hires_args) # pylint: disable=not-callable
+                    finally: # an interrupt or a skip ends the call with an exception, as an error does
+                        shared.state.end(taskid)
                     if isinstance(result, dict):
                         result = SimpleNamespace(**result)
                     if hasattr(result, 'images'):
