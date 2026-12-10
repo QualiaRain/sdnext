@@ -66,10 +66,11 @@ def get_color(colorstr):
     if not colorstr:
         colorstr = "#000000"
     rgb = torch.tensor(tuple(int(colorstr.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))).to(dtype=torch.float32)
-    rgb = (rgb / 255).unsqueeze(-1).unsqueeze(-1).repeat(1, 64, 64).to(dtype=devices.dtype, device=devices.device)
+    rgb = (rgb / 255).unsqueeze(-1).unsqueeze(-1).repeat(1, 64, 64).unsqueeze(0).to(dtype=devices.dtype, device=devices.device) # the vae takes a batch
+    from modules import shared
     from modules.processing_vae import full_vae_encode
-    color = full_vae_encode(rgb).squeeze(0)[0:3, 5, 5]
-    return color
+    color = full_vae_encode(rgb * 2 - 1, sample=False).squeeze(0)[0:3, 5, 5] # the vae takes the -1..1 range, and the mode is the color itself
+    return color * shared.sd_model.vae.config.get('scaling_factor', 1.0) # the latents being corrected are scaled, the encode result is not
 
 
 def color_adjust(tensor, colorstr, ratio):
