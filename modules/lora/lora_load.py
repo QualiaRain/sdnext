@@ -172,9 +172,16 @@ def network_download(name):
     return None
 
 
+def networks_changed():
+    """True when the files in the LoRA folder are not the files in the available-network tables, so a scan can find something new."""
+    on_disk = set(files_cache.list_files(shared.cmd_opts.lora_dir, ext_filter=[".pt", ".ckpt", ".safetensors"])) # folder listings are cached and read again when a folder changes
+    known = {entry.filename for entry in list(available_network_aliases.values())}
+    return on_disk != known
+
+
 def gather_networks(names):
     networks_on_disk: list[network.NetworkOnDisk] = [available_network_aliases.get(name, None) for name in names]
-    if any(x is None for x in networks_on_disk):
+    if any(x is None for x in networks_on_disk) and networks_changed(): # a name that is not a file in the folder, or a file path, stays unknown however often the folder is read
         list_available_networks()
         networks_on_disk: list[network.NetworkOnDisk] = [available_network_aliases.get(name, None) for name in names]
     for i in range(len(names)):
