@@ -97,6 +97,8 @@ class OutpaintingAltScript(scripts_manager.Script):
                 initial_info = processed.info
             p.seed = processed.seed + 1
             work_results += processed.images
+            if state.stop_requested() and not state.error: # stopped by the user: the remaining tiles do not start, each would run to its first step; a tile that failed does not end the run
+                break
         image_index = 0
         for y, h, row in grid.tiles:
             for tiledata in row:

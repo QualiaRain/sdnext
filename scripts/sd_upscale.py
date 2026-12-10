@@ -68,6 +68,8 @@ class SDUpscaleScript(scripts_manager.Script):
         result_images = []
         infotexts = [] # of the first tile of each upscale
         for n in range(upscale_count):
+            if n > 0 and state.stop_requested() and not state.error: # stopped by the user: the remaining upscales do not start
+                break
             start_seed = seed + n
             p.seed = start_seed
             work_results = []
@@ -80,6 +82,8 @@ class SDUpscaleScript(scripts_manager.Script):
                 if initial_info is None:
                     initial_info = processed.info
                 work_results += processed.images
+                if state.stop_requested() and not state.error: # stopped by the user: the remaining tiles do not start, each would run to its first step; a tile that failed does not end the run
+                    break
 
             image_index = 0
             for _y, _h, row in grid.tiles:

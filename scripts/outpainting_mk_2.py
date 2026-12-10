@@ -148,6 +148,8 @@ class OutpaintingScript(scripts_manager.Script):
             is_vert = is_top or is_bottom
             pixels_horiz = expand_pixels if is_horiz else 0
             pixels_vert = expand_pixels if is_vert else 0
+            if initial_seed_and_info[0] is not None and state.stop_requested() and not state.error: # stopped by the user: the remaining directions do not start, each would run to its first step; a pass that failed does not end the run
+                return init
             images_to_process = []
             output_images = []
             for n in range(count):
@@ -209,6 +211,8 @@ class OutpaintingScript(scripts_manager.Script):
         state.job_count = batch_count * ((1 if left > 0 else 0) + (1 if right > 0 else 0) + (1 if up > 0 else 0) + (1 if down > 0 else 0))
         all_processed_images = []
         for _i in range(batch_count):
+            if _i > 0 and state.stop_requested() and not state.error: # stopped by the user: the remaining batches do not start
+                break
             imgs = [init_img] * batch_size
             if left > 0:
                 imgs = expand(imgs, batch_size, left, is_left=True)
