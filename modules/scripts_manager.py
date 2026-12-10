@@ -627,6 +627,7 @@ class ScriptRunner:
     def run(self, p: StableDiffusionProcessing, *args) -> Processed | None:
         from modules import shared
         if not shared.sd_loaded:
+            shared.state.error = 'model not loaded' # recorded on the job as process_images records it: the api answers 500 instead of 200 with no images
             return None
         s = ScriptSummary('run')
         script_index = args[0] if len(args) > 0 else 0
