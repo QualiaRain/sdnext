@@ -273,9 +273,14 @@ def get_checkpoint():
 
 def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bool = False):
     """Load a checkpoint by name. Optionally set dtype and force a clean reload."""
-    from modules import sd_models, devices
+    from modules import sd_models, sd_checkpoint, devices
     from modules.call_queue import queue_lock
     with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
+        info = None
+        if sd_model_checkpoint != 'None' and len(sd_model_checkpoint) >= 3: # 'None' and shorter values select no checkpoint and unload the model
+            info = sd_checkpoint.select_checkpoint(op='model', sd_model_checkpoint=sd_model_checkpoint)
+            if info is None: # a name that matches nothing would unload the loaded model and stay in the option
+                raise HTTPException(status_code=404, detail=f"Checkpoint not found: {sd_model_checkpoint}")
         if force:
             sd_models.unload_model_weights(op='model')
         if dtype is not None:
@@ -284,7 +289,7 @@ def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bo
         shared.opts.sd_model_checkpoint = sd_model_checkpoint
         requested = shared.opts.sd_model_checkpoint == sd_model_checkpoint # frozen settings keep the previous checkpoint
         loaded = sd_models.model_data.sd_model
-        model = sd_models.reload_model_weights()
+        model = sd_models.reload_model_weights(info=info if requested else None) # the checkpoint found above: a second search could repeat a hub lookup or a download
         if model is None and requested and loaded is not None and sd_models.model_data.sd_model is loaded: # the reload returns no model when the requested checkpoint is the one loaded
             model = loaded
     return { 'ok': model is not None }

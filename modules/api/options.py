@@ -1,6 +1,7 @@
 import functools
 from typing import Any
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import HTTPException
 from modules.shared import opts
 
 
@@ -18,6 +19,12 @@ def get_options():
     return options
 
 def set_options(req: dict[str, Any]):
+    for k in ('sd_model_checkpoint', 'sd_model_refiner'): # a name that matches no checkpoint would unload the loaded model and stay in the option
+        v = req.get(k)
+        if isinstance(v, str) and v != 'None' and len(v) >= 3 and v != opts.data.get(k) and not v.startswith('https://civitai.com/'): # 'None' and shorter values select no checkpoint; a civitai link is a download, not a lookup
+            from modules import sd_checkpoint
+            if sd_checkpoint.get_closest_checkpoint_match(v) is None:
+                raise HTTPException(status_code=404, detail=f"Checkpoint not found: {v}")
     updated = []
     for k, v in req.items():
         updated.append({k: opts.set(k, v)})
