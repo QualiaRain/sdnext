@@ -208,8 +208,9 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
         import diffusers
         vae_class = None
         vae_loader = None
-        if shared.sd_model is not None and getattr(shared.sd_model, 'vae', None) is not None:
-            vae_class = shared.sd_model.vae.__class__
+        sd_model = sd_models.model_data.sd_model # the model as it is now: shared.sd_model loads one when none is set, and a model load that preloads its vae gets here with none set
+        if sd_model is not None and getattr(sd_model, 'vae', None) is not None:
+            vae_class = sd_model.vae.__class__
             vae_loader = vae_class.from_single_file if os.path.isfile(vae_file) else vae_class.from_pretrained
         elif os.path.isfile(vae_file):
             size = os.path.getsize(vae_file)

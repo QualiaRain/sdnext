@@ -14,6 +14,7 @@ Covers:
 - no file and nothing to put back: nothing changes
 - the file already in use: not loaded again, its name stays; a file with the same name in another folder still loads
 - a model loaded with a VAE file, that file selected again: nothing is loaded and nothing changes
+- a VAE loaded while no model is set, as a model load does for its own VAE: no second model load is started
 
 The pipeline and the VAE are stubs, files are empty placeholders. No model, no running server.
 
@@ -214,6 +215,23 @@ def test_model_loaded_with_a_file_keeps_it_when_selected_again():
     return with_model(run, loaded_with='startup.safetensors')
 
 
+def test_vae_preload_starts_no_model_load():
+    """Red before the fix: the loader read shared.sd_model, which loads the selected model when none is set, so a model load that preloads its VAE ran twice."""
+    from modules import shared
+    loads = []
+    saved = model_data.sd_model, model_data.locked, shared.opts.data.get('sd_model_checkpoint'), sd_models.reload_model_weights, sd_detect.detect_pipeline, sd_detect.get_load_config
+    sd_models.reload_model_weights = lambda *args, **kwargs: loads.append(kwargs) # the getter of shared.sd_model calls this
+    sd_detect.detect_pipeline = lambda *args, **kwargs: (None, 'Stable Diffusion')
+    sd_detect.get_load_config = lambda *args, **kwargs: None
+    model_data.sd_model, model_data.locked, shared.opts.data['sd_model_checkpoint'] = None, False, 'stub'
+    try:
+        sd_vae.load_vae(os.path.join(work_dir, 'stub-model.safetensors'), vae_file('preload.safetensors'), 'test')
+        assert len(loads) == 0, f'model loads started: {len(loads)}'
+        return True
+    finally:
+        model_data.sd_model, model_data.locked, shared.opts.data['sd_model_checkpoint'], sd_models.reload_model_weights, sd_detect.detect_pipeline, sd_detect.get_load_config = saved
+
+
 def run_all():
     log.warning('=== VAE name ===')
     cat = category('reload')
@@ -225,6 +243,7 @@ def run_all():
         test_nothing_to_put_back_changes_nothing,
         test_file_in_use_is_not_loaded_again,
         test_model_loaded_with_a_file_keeps_it_when_selected_again,
+        test_vae_preload_starts_no_model_load,
     ]:
         run_test(cat, fn)
 
