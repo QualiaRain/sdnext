@@ -113,16 +113,18 @@ class APIGenerate:
             for key, value in getattr(txt2imgreq, "extra", {}).items():
                 setattr(p, key, value)
             jobid = shared.state.begin('API-TXT', api=True)
-            script_args = script.init_script_args(p, txt2imgreq, self.default_script_arg_txt2img, selectable_scripts, selectable_script_idx, script_runner)
-            p.script_args = tuple(script_args) # Need to pass args as tuple here
-            if selectable_scripts is not None:
-                processed = scripts_manager.scripts_txt2img.run(p, *script_args) # Need to pass args as list here
-            else:
-                processed = process_images(p)
-            processed = scripts_manager.scripts_txt2img.after(p, processed, *script_args)
-            p.close()
-            error = shared.state.error # read under the lock: the next job's begin clears it
-            shared.state.end(jobid, api=False)
+            try:
+                script_args = script.init_script_args(p, txt2imgreq, self.default_script_arg_txt2img, selectable_scripts, selectable_script_idx, script_runner)
+                p.script_args = tuple(script_args) # Need to pass args as tuple here
+                if selectable_scripts is not None:
+                    processed = scripts_manager.scripts_txt2img.run(p, *script_args) # Need to pass args as list here
+                else:
+                    processed = process_images(p)
+                processed = scripts_manager.scripts_txt2img.after(p, processed, *script_args)
+                p.close()
+                error = shared.state.error # read under the lock: the next job's begin clears it
+            finally:
+                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
         if processed is None or processed.images is None or len(processed.images) == 0:
             if error:
                 raise HTTPException(status_code=500, detail=error)
@@ -169,16 +171,18 @@ class APIGenerate:
             for key, value in getattr(img2imgreq, "extra", {}).items():
                 setattr(p, key, value)
             jobid = shared.state.begin('API-IMG', api=True)
-            script_args = script.init_script_args(p, img2imgreq, self.default_script_arg_img2img, selectable_scripts, selectable_script_idx, script_runner)
-            p.script_args = tuple(script_args) # Need to pass args as tuple here
-            if selectable_scripts is not None:
-                processed = scripts_manager.scripts_img2img.run(p, *script_args) # Need to pass args as list here
-            else:
-                processed = process_images(p)
-            processed = scripts_manager.scripts_img2img.after(p, processed, *script_args)
-            p.close()
-            error = shared.state.error # read under the lock: the next job's begin clears it
-            shared.state.end(jobid, api=False)
+            try:
+                script_args = script.init_script_args(p, img2imgreq, self.default_script_arg_img2img, selectable_scripts, selectable_script_idx, script_runner)
+                p.script_args = tuple(script_args) # Need to pass args as tuple here
+                if selectable_scripts is not None:
+                    processed = scripts_manager.scripts_img2img.run(p, *script_args) # Need to pass args as list here
+                else:
+                    processed = process_images(p)
+                processed = scripts_manager.scripts_img2img.after(p, processed, *script_args)
+                p.close()
+                error = shared.state.error # read under the lock: the next job's begin clears it
+            finally:
+                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
         if processed is None or processed.images is None or len(processed.images) == 0:
             if error:
                 raise HTTPException(status_code=500, detail=error)

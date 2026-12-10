@@ -302,35 +302,37 @@ class APIControl:
         with self.queue_lock:
             shared.mem_mon.reset()
             jobid = shared.state.begin('API-CTL', api=True)
-            started = time.perf_counter()
-            output_images = []
-            output_processed = []
-            output_info = ''
-            extra_p_args = {
-                'do_not_save_grid': not req.save_images,
-                'do_not_save_samples': not req.save_images,
-                'per_script_args': per_script_args,
-                **self.prepare_ip_adapter(req),
-            }
-            # Forward inpainting fields
-            for field in ('mask_blur', 'inpaint_full_res', 'inpaint_full_res_padding', 'inpainting_mask_invert'):
-                val = getattr(req, field, None)
-                if val is not None:
-                    extra_p_args[field] = val
-            run.control_set(extra_p_args)
-            # run
-            res = run.control_run(**args)
-            for item in res:
-                if len(item) > 0 and (isinstance(item[0], list) or item[0] is None): # output_images
-                    output_images += item[0] if item[0] is not None else []
-                    output_processed += [item[1]] if item[1] is not None else []
-                    output_info += item[2] if len(item) > 2 and item[2] is not None else ''
-                elif isinstance(item, str):
-                    output_info += item
-                else:
-                    pass
-            error = shared.state.error # read under the lock: the next job's begin clears it
-            shared.state.end(jobid, api=False)
+            try:
+                started = time.perf_counter()
+                output_images = []
+                output_processed = []
+                output_info = ''
+                extra_p_args = {
+                    'do_not_save_grid': not req.save_images,
+                    'do_not_save_samples': not req.save_images,
+                    'per_script_args': per_script_args,
+                    **self.prepare_ip_adapter(req),
+                }
+                # Forward inpainting fields
+                for field in ('mask_blur', 'inpaint_full_res', 'inpaint_full_res_padding', 'inpainting_mask_invert'):
+                    val = getattr(req, field, None)
+                    if val is not None:
+                        extra_p_args[field] = val
+                run.control_set(extra_p_args)
+                # run
+                res = run.control_run(**args)
+                for item in res:
+                    if len(item) > 0 and (isinstance(item[0], list) or item[0] is None): # output_images
+                        output_images += item[0] if item[0] is not None else []
+                        output_processed += [item[1]] if item[1] is not None else []
+                        output_info += item[2] if len(item) > 2 and item[2] is not None else ''
+                    elif isinstance(item, str):
+                        output_info += item
+                    else:
+                        pass
+                error = shared.state.error # read under the lock: the next job's begin clears it
+            finally:
+                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
             from modules.ui_control import return_stats
             stats = return_stats(started)
 
