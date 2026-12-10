@@ -259,8 +259,9 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
 
         if p.override_settings_restore_afterwards: # restore opts to original state
             error, interrupted = shared.state.error, shared.state.interrupted # how the generation ended: callers read both after this returns
-            for k, v in stored_opts.items():
+            for k, v in stored_opts.items(): # every value first: the checkpoint reload below loads the selected vae with the model, and would take a vae override that is still set
                 setattr(shared.opts, k, v)
+            for k in stored_opts:
                 if k == 'sd_model_checkpoint':
                     sd_models.reload_model_weights()
                 if k == 'sd_model_refiner' and sd_models.model_data.sd_refiner is not None: # as above: the refiner this request loaded or replaced follows the restored selection
