@@ -255,6 +255,23 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
     return None
 
 
+def load_model_vae(sd_model: DiffusionPipeline):
+    """The VAE a model comes with: a model loaded while a VAE file is selected gets that file in its place and never reads its own."""
+    global loaded_vae_file # pylint: disable=global-statement
+    model_file = sd_model.sd_checkpoint_info.path
+    vae_folder = os.path.join(model_file, 'vae')
+    vae_name = loaded_vae_file
+    vae = None
+    if os.path.isdir(vae_folder): # a model folder holds its vae as a folder
+        vae = load_vae(model_file, vae_folder, 'model')
+    elif os.path.isfile(model_file): # a single file holds it next to the other components, and the vae class reads its part
+        vae = load_vae(model_file, model_file, 'model')
+    loaded_vae_file = vae_name # load_vae names what it loads as the vae file in use: the caller says what is in use
+    if vae is not None:
+        del vae.sd_vae_file, vae.sd_vae_path # the marks of a vae file
+    return vae
+
+
 def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = unspecified):
     if not sd_model:
         sd_model = shared.sd_model
@@ -270,6 +287,13 @@ def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = uns
         vae_source = "function-argument"
 
     if vae_file_path is None or vae_file_path == 'None':
+        vae_kept = sd_model.original_vae if hasattr(sd_model, 'original_vae') else getattr(sd_model, 'vae', None)
+        if getattr(vae_kept, 'sd_vae_path', None) is not None and not getattr(vae_kept, 'sd_vae_own_missing', False): # what would come back or stay is a vae file: the model was loaded with it and never read its own, or its own did not come along when the pipeline was rebuilt
+            vae = load_model_vae(sd_model)
+            if vae is not None:
+                sd_model.original_vae = vae
+            else:
+                vae_kept.sd_vae_own_missing = True # the model has no vae of its own that can be read: the file stays, and the next Default does not try and fail again
         if hasattr(sd_model, 'original_vae'):
             loaded_vae_file = getattr(sd_model.original_vae, 'sd_vae_file', None) # the name follows the vae that is back: none for the model's own, the file a model was loaded with
             sd_models.set_diffuser_options(sd_model, vae=sd_model.original_vae, op='vae')
