@@ -92,6 +92,8 @@ class SDUpscaleScript(scripts_manager.Script):
                     image_index += 1
 
             combined_image = images.combine_grid(grid)
+            if initial_info is not None:
+                combined_image.info['parameters'] = initial_info # as a generated image carries it: the api and an unsaved gallery image embed what the image holds
             result_images.append(combined_image)
             infotexts.append(initial_info)
 
