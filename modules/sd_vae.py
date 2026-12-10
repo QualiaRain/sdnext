@@ -233,6 +233,11 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
             vae_loader = vae_class.from_pretrained
 
         if vae_loader is not None:
+            if os.path.isdir(vae_file): # the stored config stands in for the one a single file lacks: a folder has its own, and from_pretrained does not take the argument
+                diffusers_load_config.pop('config', None)
+                variant = diffusers_load_config.get('variant', None)
+                if shared.opts.diffusers_vae_load_variant == 'default' and variant is not None and len(glob.glob(os.path.join(glob.escape(vae_file), f'*.{variant}.*'))) == 0:
+                    diffusers_load_config.pop('variant', None) # the default asks for fp16 weights when the vae runs in half precision: a folder that has none loads the weights it has
             log.info(f'Load module: type=VAE model="{vae_file}" source={vae_source} cls={vae_class.__name__} config={diffusers_load_config}')
             vae = vae_loader(vae_file, **diffusers_load_config)
             vae = vae.to(devices.dtype_vae)
