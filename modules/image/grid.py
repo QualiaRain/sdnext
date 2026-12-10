@@ -148,6 +148,7 @@ class GridAnnotation:
 
 
 def get_font(fontsize: float):
+    fontsize = max(fontsize, 1) # a legend shrunk to fit its cell, or sized from a tiny image, reaches 0, which the font loader rejects
     try:
         return ImageFont.truetype(shared.opts.font or os.path.join(script_path, "ui", "css", "ubuntu-nerdfont.ttf"), fontsize)
     except Exception:
