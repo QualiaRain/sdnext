@@ -89,8 +89,15 @@ def encode_pil_to_base64(image, ext: str | None = None):
     buffered = io.BytesIO()
     from modules.image.save import save_image_to_file
     extension = ext or shared.opts.samples_format
-    image_format = Image.registered_extensions()[f'.{extension.lower()}'] if ext else Image.registered_extensions().get(f'.{extension.lower()}', 'PNG') # the file format option can name a format pillow cannot write, such as exr: sent as png like the ui gallery shows it
-    save_image_to_file(image, buffered, image_format, exifinfo=image.info.get('parameters', ''), pnginfo=image.info)
+    image_format = Image.registered_extensions().get(f'.{extension.lower()}', None if ext else 'PNG') # the file format option can name a format pillow cannot write, such as exr: sent as png like the ui gallery shows it
+    if image_format is None: # a format the caller asked for by name is a client error, not a server fault
+        raise HTTPException(status_code=400, detail=f"Unsupported image format: {ext[:32]!r}, use a file extension such as png, jpg or webp")
+    try:
+        save_image_to_file(image, buffered, image_format, exifinfo=image.info.get('parameters', ''), pnginfo=image.info)
+    except (KeyError, OSError, ValueError) as e: # pillow reads the format but has no encoder for it (KeyError) or the format cannot hold this image mode (OSError, or ValueError from some encoders such as blp, eps, pcx)
+        if not ext:
+            raise
+        raise HTTPException(status_code=400, detail=f"Unsupported image format: {ext[:32]!r}, {image_format} cannot be written: {e}") from e
     b64 = base64.b64encode(buffered.getvalue())
     return b64
 
