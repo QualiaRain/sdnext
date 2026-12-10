@@ -51,6 +51,10 @@ def load_checkpoint_override(p):
     global original_pipeline # pylint: disable=global-statement
     name = p.override_settings.get('sd_model_checkpoint', None)
     info = sd_checkpoint.checkpoint_aliases.get(name, None) if isinstance(name, str) else None # the names the generation takes: for any other it warns and keeps the loaded model
+    if info is None and isinstance(name, str) and len(name) >= 3 and name != 'None': # another spelling of a listed checkpoint (without folder, other case), which the generation looks up the same way and names by its title
+        info = sd_checkpoint.get_closest_checkpoint_match(name, local=True)
+        info = info if info is not None and sd_checkpoint.checkpoints_list.get(info.title) is info else None
+        name = info.title if info is not None else name
     loaded = getattr(shared.sd_model, 'sd_checkpoint_info', None)
     if info is None or (loaded is not None and loaded.filename == info.filename):
         return None
