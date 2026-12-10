@@ -42,7 +42,10 @@ class LoopbackScript(scripts_manager.Script):
         initial_color_corrections = [processing.setup_color_correction(p.init_images[0])] if p.init_images is not None and len(p.init_images) > 0 else None
         grids = []
         all_images = []
+        all_seeds = [] # seed and infotext of every image returned, each from the pass that made it
+        all_infotexts = []
         initial_init_images = p.init_images
+        first_seed = p.seed
         state.job_count = loops * initial_batch_count
         history = []
 
@@ -63,6 +66,8 @@ class LoopbackScript(scripts_manager.Script):
         for _n in range(initial_batch_count):
             p.init_images = initial_init_images
             p.denoising_strength = initial_denoising_strength
+            p.seed = first_seed + _n # each batch runs with its own seed, as batches of a plain generation do
+            p.all_seeds = [p.seed] # processing keeps the seeds it already has
             last_image = None
             skipped = False
 
@@ -87,18 +92,22 @@ class LoopbackScript(scripts_manager.Script):
                 if randomize_seed:
                     p.seed = random.randrange(4294967294)
                     p.all_seeds = [p.seed]
-                p.seed = processed.seed + 1 # why?
                 p.denoising_strength = calculate_denoising_strength(i + 1)
                 last_image = processed.images[0]
+                last_seed, last_info = processed.seed, processed.info
                 p.init_images = [last_image]
                 log.info(f'Loopback: iteration={i} seed={p.seed} curve={denoising_curve} strength={p.denoising_strength}:{final_denoising_strength}')
                 if initial_batch_count == 1:
                     history.append(last_image)
                     all_images.append(last_image)
+                    all_seeds.append(last_seed)
+                    all_infotexts.append(last_info)
 
             if (initial_batch_count > 1) and (not skipped) and (not state.skipped) and (not state.interrupted):
                 history.append(last_image)
                 all_images.append(last_image)
+                all_seeds.append(last_seed)
+                all_infotexts.append(last_info)
             if state.interrupted:
                 break
 
@@ -109,5 +118,5 @@ class LoopbackScript(scripts_manager.Script):
             if opts.return_grid:
                 grids.append(grid)
         all_images = grids + all_images
-        processed = Processed(p, all_images, initial_seed, initial_info)
+        processed = Processed(p, all_images, initial_seed, initial_info, all_seeds=[initial_seed] * len(grids) + all_seeds, infotexts=[initial_info] * len(grids) + all_infotexts) # one entry per returned image, the grid included
         return processed

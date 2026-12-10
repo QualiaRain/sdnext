@@ -66,17 +66,19 @@ class SDUpscaleScript(scripts_manager.Script):
         log.info(f"SD upscale: images={len(work)} tiles={len(grid.tiles)} batches={state.job_count}")
 
         result_images = []
+        infotexts = [] # of the first tile of each upscale
         for n in range(upscale_count):
             start_seed = seed + n
             p.seed = start_seed
             work_results = []
+            initial_info = None
+            p.all_seeds = [start_seed + x for x in range(batch_size)] # each upscale runs with its own seed; processing keeps the seeds it already has
             for i in range(batch_count):
                 p.batch_size = batch_size
                 p.init_images = work[i * batch_size:(i + 1) * batch_size]
                 processed = processing.process_images(p)
                 if initial_info is None:
                     initial_info = processed.info
-                p.seed = processed.seed + 1
                 work_results += processed.images
 
             image_index = 0
@@ -87,10 +89,11 @@ class SDUpscaleScript(scripts_manager.Script):
 
             combined_image = images.combine_grid(grid)
             result_images.append(combined_image)
+            infotexts.append(initial_info)
 
             if opts.samples_save and save_combined and (processing.get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped upscale is saved only with 'Save interrupted media', as processing does with a stopped image
                 images.save_image(combined_image, p.outpath_samples, "", start_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
 
-        processed = get_processed(p, result_images, seed, initial_info)
+        processed = get_processed(p, result_images, seed, infotexts[0] if len(infotexts) > 0 else None, all_seeds=[seed + n for n in range(len(result_images))], infotexts=infotexts)
         log.info(f"SD upscale: images={result_images}")
         return processed
