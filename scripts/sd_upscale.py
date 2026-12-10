@@ -88,7 +88,7 @@ class SDUpscaleScript(scripts_manager.Script):
             combined_image = images.combine_grid(grid)
             result_images.append(combined_image)
 
-            if opts.samples_save and save_combined:
+            if opts.samples_save and save_combined and (processing.get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped upscale is saved only with 'Save interrupted media', as processing does with a stopped image
                 images.save_image(combined_image, p.outpath_samples, "", start_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
 
         processed = get_processed(p, result_images, seed, initial_info)
