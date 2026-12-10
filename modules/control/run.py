@@ -764,8 +764,10 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                 for i, input_image in enumerate(inputs): # loop per-input, but with early-break
                     if condition_set and i > 0: # the set ran with the first input
                         break
-                    if pipe is not None and i > 0 and video_frames is None and isinstance(input_image, Image.Image) and p.override_settings.get('sd_model_checkpoint') is not None and getattr(shared.sd_model, 'restore_pipeline', None) is not restore_pipeline:
-                        break # a list of images (api inputs, kanvas stages) runs its first input, as it does without an override: the override reloaded the model during the previous pass, so the end of that pass could not reset this pipeline. a list of files (batch and folder tabs) still runs every file
+                    if pipe is not None and i > 0 and video_frames is None and getattr(shared.sd_model, 'restore_pipeline', None) is not restore_pipeline: # the previous pass loaded a model (a checkpoint override, an xyz model axis), so its end could not reset this pipeline, which was built on the model that is gone
+                        if isinstance(input_image, Image.Image):
+                            break # a list of images (api inputs, kanvas stages) runs its first input, as it does when no model is loaded during the pass
+                        pipe = None # a list of files (batch and folder tabs) runs every file: the pipeline is rebuilt below, on the model that is loaded now
                     if pipe is None: # pipe may have been reset externally
                         if video_frames is None and (inputs_consumed or not isinstance(input_image, str) or shared.state.interrupted):
                             break # a list of images (api inputs, kanvas stages) runs its first input. a list of files (batch and folder tabs) runs every file, each with the pipeline rebuilt as for a video frame, unless skip processing gave every file to one generation or a stop ended the run with the files done so far
@@ -882,6 +884,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                                                                 override_script_args,
                                                                 input_image,
                                                                 )
+                        p.skip_processing = skip_processing # the request's own setting: the xyz grid sets it when it is done, and the next file or frame would get the whole input list in place of its processed image
                         output, info_txt = processed.images, processed.infotexts
                         first_image = getattr(processed, 'index_of_first_image', 0) # a grid returned ahead of the images is not a video frame
                         del processed
