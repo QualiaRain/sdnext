@@ -268,7 +268,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
                 if k == 'sd_vae':
                     sd_vae.reload_vae_weights()
             if error and not shared.state.error: # a model reload begins a job of its own, which clears the error and the stop flag
-                shared.state.error, shared.state.interrupted = error, interrupted
+                shared.state.error = error
+            shared.state.interrupted = shared.state.interrupted or interrupted # a stopped request stays stopped for the script or loop that runs the next pass
             if len(stored_opts) > 0 and shared.opts.save_requests != save_requests: # a model load or a settings change saved the options while they held the overrides
                 shared.opts.save_atomic(silent=True) # written before the request ends: a save thread could take its values after the next request in the queue has applied its overrides
         timer.process.record('post')
