@@ -195,6 +195,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             setattr(shared.opts, k, v)
             if k == 'sd_model_checkpoint':
                 sd_models.reload_model_weights()
+                if sd_models.model_data.sd_model is None: # the override did not load: the run would retry the load at every step and end on the missing pipeline with an error that names nothing
+                    raise RuntimeError(f'Checkpoint override failed to load: {v}')
             if k == 'sd_model_refiner' and sd_models.model_data.sd_refiner is not None: # a loaded refiner is used as is: replace or unload it; with none loaded, the selected one loads on first use
                 sd_models.reload_model_weights(op='refiner')
             if k == 'sd_vae':

@@ -62,6 +62,10 @@ def load_checkpoint_override(p):
     original_pipeline = None # kept from an earlier request: the load unloads that model, so no restore may bring it back
     shared.opts.sd_model_checkpoint = name
     sd_models.reload_model_weights()
+    loaded = getattr(sd_models.model_data.sd_model, 'sd_checkpoint_info', None) # read without the reload that shared.sd_model starts when no model is loaded
+    if loaded is None or loaded.filename != info.filename: # the override did not load: reported as the generation reports it, with the selected checkpoint back
+        restore_checkpoint(p, selected)
+        raise RuntimeError(f'Checkpoint override failed to load: {name}')
     return selected
 
 
@@ -689,18 +693,18 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
         return [], '', '', 'Error: model not loaded'
     checkpoint_selected = load_checkpoint_override(p) # the units and the pipeline built on the model this request selects
 
-    unit_type = unit_type.strip().lower() if unit_type is not None else ''
-    active_process, active_model, active_strength, active_start, active_end, active_units = check_active(p, unit_type, units)
-    has_models, selected_models, control_conditioning, control_guidance_start, control_guidance_end = check_enabled(p, unit_type, units, active_model, active_strength, active_start, active_end)
+    try: # a setup step that raises after the override has loaded puts the selected checkpoint back
+        unit_type = unit_type.strip().lower() if unit_type is not None else ''
+        active_process, active_model, active_strength, active_start, active_end, active_units = check_active(p, unit_type, units)
+        has_models, selected_models, control_conditioning, control_guidance_start, control_guidance_end = check_enabled(p, unit_type, units, active_model, active_strength, active_start, active_end)
 
-    image_txt = ''
-    info_txt = []
+        image_txt = ''
+        info_txt = []
 
-    p.is_tile = p.is_tile and has_models
-    if is_unified_model():
-        p.init_images = inputs
+        p.is_tile = p.is_tile and has_models
+        if is_unified_model():
+            p.init_images = inputs
 
-    try:
         pipe = set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
     except Exception:
         restore_checkpoint(p, checkpoint_selected)
@@ -718,7 +722,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     if pipe is None:
         restore_checkpoint(p, checkpoint_selected)
         return [], '', '', 'Pipeline not set'
-    activate_pipe()
+    try:
+        activate_pipe()
+    except Exception:
+        restore_checkpoint(p, checkpoint_selected)
+        raise
 
     try:
         with devices.inference_context():
