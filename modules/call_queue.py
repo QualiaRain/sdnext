@@ -60,6 +60,7 @@ def wrap_gradio_gpu_call(func, extra_outputs=None, name=None):
         else:
             id_task = None
         with Queue():
+            jobid = shared.state.begin(name if name is not None else func.__name__, task_id=id_task or 0) # once the request runs: begun while it waits for the queue, the job resets the counters and the stop flag of the request that is running
             progress.start_task(id_task)
             try:
                 res = func(*args, **kwargs)
@@ -72,8 +73,9 @@ def wrap_gradio_gpu_call(func, extra_outputs=None, name=None):
                 res.append(f"<div class='error'>{html.escape(str(e))}</div>")
             finally:
                 progress.finish_task(id_task)
+                shared.state.end(jobid) # before the queue is released: the next request's job has not begun
         return res
-    return wrap_gradio_call(f, extra_outputs=extra_outputs, add_stats=True, name=name)
+    return wrap_gradio_call(f, extra_outputs=extra_outputs, add_stats=True, name=name, track_state=False)
 
 
 def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track_state=True):
