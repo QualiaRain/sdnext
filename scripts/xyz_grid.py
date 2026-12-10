@@ -473,6 +473,8 @@ class XYZGridScript(scripts_manager.Script):
 
         have_grid = 1 if include_grid else 0
         have_subgrids = len(zs) if len(zs) > 1 and (include_grid or include_subgrids) else 0 # sub-grids are created whenever the main grid is, see draw_xyz_grid
+        if len(zs) == 1 and include_subgrids and not include_grid:
+            have_subgrids = 1 # without a z axis the one grid is the only sub-grid, see draw_xyz_grid
         have_images = processed.images[have_grid+have_subgrids:]
         skip_main = 1 if len(zs) > 1 and not include_grid else 0 # with a z axis the list starts with the main grid's text, also when the main grid itself is not made
         for i, info in enumerate(grid_infotext[skip_main:skip_main+have_grid+have_subgrids]): # update infotexts with grid and subgrid info; an interrupted grid has none for the sub-grids it did not start, and a shorter list would shift every image's text
@@ -487,10 +489,9 @@ class XYZGridScript(scripts_manager.Script):
             p.xyz_save_off = p.do_not_save_grid and p.do_not_save_samples # as the request set them: this script turns both off below, and a script that runs several passes on the same p makes a grid in each
         if shared.opts.grid_save and not shared.state.interrupted and not p.xyz_save_off: # auto-save main and sub-grids, unless the request saves nothing: scripts set do_not_save_grid alone for their own passes
             for g in range(have_grid + have_subgrids):
-                adj_g = g-1 if g > 0 else g
                 info = processed.infotexts[g]
-                prompt = processed.all_prompts[adj_g]
-                seed = processed.all_seeds[adj_g]
+                prompt = processed.all_prompts[g] # the lists hold an entry for every grid, in the order of the images
+                seed = processed.all_seeds[g]
                 debug(f"XYZ grid save grid: i={g + 1} images={processed.images[g]}")
                 images.save_image(processed.images[g],
                                   path=p.outpath_grids,
