@@ -169,6 +169,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
     for k in p.override_settings.keys():
         stored_opts[k] = getattr(shared.opts, k, None)
     save_requests = shared.opts.save_requests
+    batch_skips = shared.state.batch_skips
     results = None
     try:
         # if no checkpoint override or the override checkpoint can't be found, remove override entry and load opts checkpoint
@@ -250,6 +251,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
                 results = process_images_inner(p)
 
     finally:
+        shared.state.batch_skips = batch_skips # skips are counted for a running batch only
         attention_context.end()
         if shared.sd_loaded:
             sd_models.offload_ondemand(shared.sd_model, reason='end') # a pass that raised or was interrupted inside an entry point skipped the seam that returns its component
@@ -520,6 +522,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
         p.scripts.process(p)
 
     jobid = shared.state.begin('Process')
+    shared.state.batch_skips = shared.state.skip_requests # a skip made from here on ends the first batch, also when a job that begins after it clears the flag
     shared.state.batch_count = p.n_iter
     samples = [] # a stop or a skip that is already set when the first batch starts ends the loop before anything is assigned
     with devices.inference_context():
@@ -535,10 +538,12 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             shared.state.batch_no = n + 1
             debug(f'Processing inner: iteration={n+1}/{p.n_iter}')
             p.iteration = n
+            if n > 0:
+                shared.state.batch_skips = shared.state.skip_requests # the skips made so far ended with the batches before
             if shared.state.interrupted:
                 log.debug(f'Process interrupted: {n+1}/{p.n_iter}')
                 break
-            if shared.state.skipped:
+            if shared.state.skip_requested():
                 log.debug(f'Process skipped: {n+1}/{p.n_iter}')
                 shared.state.skipped = False
                 continue

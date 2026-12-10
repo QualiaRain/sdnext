@@ -47,7 +47,7 @@ def diffusers_callback_legacy(step: int, timestep: int, latents: torch.FloatTens
     shared.state.sampling_step = step
     shared.state.current_latent = latents
     latents = processing_correction.correction_callback(p, timestep, {'latents': latents}, step=step)
-    if shared.state.stop_requested() or shared.state.skipped:
+    if shared.state.stop_requested() or shared.state.skip_requested():
         raise AssertionError('Interrupted...')
     if shared.state.paused:
         log.debug('Sampling paused')
@@ -100,7 +100,7 @@ def diffusers_callback(pipe, step: int = 0, timestep: int = 0, kwargs: dict | No
     shared.state.step()
     shared.state.timestep = timestep
     attention_context.tick(step + 1)
-    if shared.state.stop_requested() or shared.state.skipped: # also a stop made during the prompt encode or a model load, whose jobs cleared the flag
+    if shared.state.stop_requested() or shared.state.skip_requested(): # also a stop or a skip made during the prompt encode or a model load, whose jobs cleared the flag
         raise AssertionError('Interrupted...')
     if latents is None or p is None:
         return kwargs

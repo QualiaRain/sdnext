@@ -55,6 +55,8 @@ class State:
     oom = False
     interrupt_requests = 0 # interrupt() calls so far, never reset: begin() clears the flag for every nested job, so a job that runs several passes compares this to see a request
     queue_requests = None # interrupt_requests when the running request took the queue, set by call_queue.Queue; None while no request holds it
+    skip_requests = 0 # skip() calls so far, never reset
+    batch_skips = None # skip_requests when the running batch began, set by the batch loop; None while no batch runs
 
     def __init__(self):
         log.debug(f'State initialized: id={id(self)}')
@@ -84,6 +86,14 @@ class State:
     def skip(self):
         log.debug('State: skip requested')
         self.skipped = True
+        self.skip_requests += 1
+
+    def skip_requested(self) -> bool:
+        """The skip flag, set again for a skip() made since the running batch began: a job the batch began since then cleared it."""
+        if not self.skipped and self.batch_skips is not None and self.skip_requests != self.batch_skips:
+            log.debug(f'State: skip requested during job={self.job}')
+            self.skipped = True
+        return self.skipped
 
     def interrupt(self):
         log.debug('State: interrupt requested')
