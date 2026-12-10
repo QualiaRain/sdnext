@@ -12,6 +12,7 @@ WT="$(cd "$WT" && pwd)" || exit 1
 COMMON="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)" || exit 1
 MAIN="$(dirname "$COMMON")"
 PY="$WT/venv/bin/python"; [ -x "$PY" ] || PY="$MAIN/venv/bin/python"
+[ "$WT/venv" -ef "$MAIN/venv" ] && PY="$MAIN/venv/bin/python" # a copy's venv link is started by the main checkout's path: torch keys its compiled kernels and its 157 MB precompiled header on the include path, so every copy would get its own
 MODELS="${SD_MODELSDIR:-$MAIN/models}"
 cd "$WT" || exit 1
 mkdir -p tmp
