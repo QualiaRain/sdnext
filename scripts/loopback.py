@@ -33,6 +33,8 @@ class LoopbackScript(scripts_manager.Script):
         p.extra_generation_params['Loopback'] = final_denoising_strength
         p.batch_size = 1
         p.n_iter = 1
+        if getattr(p, 'loopback_save_grid', None) is None:
+            p.loopback_save_grid = not p.do_not_save_grid # as the request set it: the passes below turn it off for their own grids, and a list of inputs runs this script again on the same p
         info = None
         initial_seed = None
         initial_info = None
@@ -102,7 +104,7 @@ class LoopbackScript(scripts_manager.Script):
 
         if len(history) > 1:
             grid = images.image_grid(history, rows=1)
-            if opts.grid_save:
+            if opts.grid_save and p.loopback_save_grid:
                 images.save_image(grid, p.outpath_grids, "grid", initial_seed, p.prompt, opts.grid_format, info=info, grid=True, p=p)
             if opts.return_grid:
                 grids.append(grid)
