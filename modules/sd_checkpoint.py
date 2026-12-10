@@ -244,6 +244,13 @@ def get_closest_checkpoint_match(s: str, local: bool = False) -> CheckpointInfo 
         checkpoint_info = found[0]
         log.debug(f'Search model: name="{s}" matched="{checkpoint_info.path}" type=model')
         return checkpoint_info
+
+    # name search: the name without folder of a checkpoint whose title carries a hash, which the models search above finds only while the title has none
+    found = [info for info in checkpoints_list.values() if os.path.basename(info.name).lower() == s.lower()]
+    if len(found) == 1:
+        checkpoint_info = found[0]
+        log.debug(f'Search model: name="{s}" matched="{checkpoint_info.path}" type=name')
+        return checkpoint_info
     if local: # listed checkpoints only: no file outside the list, reference, hub or civitai lookup
         return None
 
