@@ -483,7 +483,9 @@ class XYZGridScript(scripts_manager.Script):
             processed.images = processed.images[:have_grid+have_subgrids]
             debug(f'XYZ grid remove images: total={processed.images}')
 
-        if shared.opts.grid_save and not shared.state.interrupted: # auto-save main and sub-grids:
+        if getattr(p, 'xyz_save_off', None) is None:
+            p.xyz_save_off = p.do_not_save_grid and p.do_not_save_samples # as the request set them: this script turns both off below, and a script that runs several passes on the same p makes a grid in each
+        if shared.opts.grid_save and not shared.state.interrupted and not p.xyz_save_off: # auto-save main and sub-grids, unless the request saves nothing: scripts set do_not_save_grid alone for their own passes
             for g in range(have_grid + have_subgrids):
                 adj_g = g-1 if g > 0 else g
                 info = processed.infotexts[g]
