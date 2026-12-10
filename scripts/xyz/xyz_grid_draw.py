@@ -16,6 +16,7 @@ def draw_xyz_grid(p, xs, ys, zs, x_labels, y_labels, z_labels, cell, draw_legend
 
     t0 = time.time()
     i = 0
+    pending = [] # cells that failed before any cell gave a result
 
     def process_cell(x, y, z, ix, iy, iz):
         nonlocal processed_result, i
@@ -32,6 +33,7 @@ def draw_xyz_grid(p, xs, ys, zs, x_labels, y_labels, z_labels, cell, draw_legend
             processed_result = copy(processed)
             if processed_result is None:
                 log.error('XYZ grid: no processing results')
+                pending.append(index(ix, iy, iz))
                 return processing.Processed(p, [])
             processed_result.images = [None] * list_size
             processed_result.all_prompts = [None] * list_size
@@ -65,6 +67,8 @@ def draw_xyz_grid(p, xs, ys, zs, x_labels, y_labels, z_labels, cell, draw_legend
                 cell_mode = processed_result.images[0].mode
                 cell_size = processed_result.images[0].size
             processed_result.images[idx] = Image.new(cell_mode, cell_size)
+        while pending: # drawn blank like any other failed cell, now that there is a cell to size them by
+            processed_result.images[pending.pop()] = Image.new(processed_result.images[idx].mode, processed_result.images[idx].size)
         shared.state.nextjob()
 
     if first_axes_processed == 'x':
