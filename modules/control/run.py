@@ -1,6 +1,7 @@
 import os
 import sys
 import html
+from copy import copy
 from PIL import Image
 from modules.logger import log
 from modules import devices, shared, errors, processing, sd_models, sd_checkpoint, sd_vae, scripts_manager, masking
@@ -27,12 +28,13 @@ debug_log = log.trace if debug else lambda *args, **kwargs: None
 pipe = None
 instance = None
 original_pipeline = None
+pipe_args = None # what set_pipe was last called with: the units to build the pipeline with again on another model
 p_extra_args = {}
 unified_models = ['Flex2Pipeline'] # models that have controlnet builtin
 
 
 def restore_pipeline():
-    global pipe, instance # pylint: disable=global-statement
+    global pipe, instance, pipe_args # pylint: disable=global-statement
     if instance is not None and hasattr(instance, 'restore'):
         instance.restore()
     if (original_pipeline is not None) and (original_pipeline.__class__.__name__ != shared.sd_model.__class__.__name__):
@@ -42,7 +44,40 @@ def restore_pipeline():
         shared.sd_model = original_pipeline
     pipe = None
     instance = None
+    pipe_args = None
     devices.torch_gc()
+
+
+def release_pipeline():
+    """Take down the Control pipeline before the model it wraps is unloaded: the unload would take the units' models along, and a later restore would bring the unloaded model back."""
+    global original_pipeline # pylint: disable=global-statement
+    if getattr(sd_models.model_data.sd_model, 'restore_pipeline', None) is not restore_pipeline:
+        return
+    restore_pipeline()
+    original_pipeline = None
+
+
+def reload_checkpoint(p, info):
+    """Load another checkpoint during a generation, as an xyz model axis does. A Control pipeline that wraps the loaded model with the units' models is built again on the new one."""
+    args = pipe_args
+    wrapped = instance is not None and original_pipeline is not None and args is not None and getattr(shared.sd_model, 'restore_pipeline', None) is restore_pipeline
+    if not wrapped: # no units, or control that lives in the model itself: the generation runs on whichever model is loaded
+        sd_models.reload_model_weights(shared.sd_model, info)
+        return
+    task = sd_models.get_diffusers_task(shared.sd_model) # txt2img, img2img or inpaint, as preprocessing chose for this input
+    release_pipeline()
+    sd_models.reload_model_weights(shared.sd_model, info)
+    if sd_models.model_data.sd_model is None: # the load failed and is reported: nothing to build on
+        return
+    request = copy(p) # the request keeps its arguments, which an earlier axis of the same cell may have set
+    request.task_args, request.extra_generation_params, request.ops = p.task_args.copy(), p.extra_generation_params.copy(), p.ops.copy()
+    if set_pipe(request, *args) is None:
+        return
+    activate_pipe()
+    shared.sd_model = sd_models.set_diffuser_pipe(shared.sd_model, task)
+    pipe.restore_pipeline = restore_pipeline
+    shared.sd_model.restore_pipeline = restore_pipeline
+    debug_log(f'Control pipeline reload: class={shared.sd_model.__class__.__name__} checkpoint="{info.name}"')
 
 
 def load_checkpoint_override(p):
@@ -106,8 +141,9 @@ def has_inputs(inputs):
 
 
 def set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits=None, inputs=None):
-    global pipe, instance # pylint: disable=global-statement
+    global pipe, instance, pipe_args # pylint: disable=global-statement
     pipe = None
+    pipe_args = (has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
     if has_models and not has_inputs(inits) and not has_inputs(inputs):
         if not any(has_inputs(u.override) for u in active_units if u.enabled): # check overrides
             log.error('Control: no input images')

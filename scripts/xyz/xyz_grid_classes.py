@@ -223,6 +223,9 @@ class SharedSettingsStackHelper():
 
         if self.sd_model_checkpoint != shared.opts.sd_model_checkpoint:
             shared.opts.data["sd_model_checkpoint"] = self.sd_model_checkpoint
+            if getattr(sd_models.model_data.sd_model, 'restore_pipeline', None) is not None: # control units run on a pipeline that wraps the last cell's model
+                from modules.control import run
+                run.release_pipeline()
             if sd_models.reload_model_weights(op='model') is not None: # None: that checkpoint is still the loaded one, under another spelling of its name, and keeps the last cell's VAE
                 vae_applied = False # the model was loaded again, with the VAE the option names
         if self.sd_model_refiner != shared.opts.sd_model_refiner:

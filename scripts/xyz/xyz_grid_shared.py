@@ -266,7 +266,11 @@ def apply_checkpoint(p, x, xs):
     if info is None:
         log.warning(f"XYZ grid: apply checkpoint unknown checkpoint: {x}")
     else:
-        sd_models.reload_model_weights(shared.sd_model, info)
+        if getattr(p, 'is_control', False): # control units run on a pipeline that wraps the loaded model
+            from modules.control import run
+            run.reload_checkpoint(p, info)
+        else:
+            sd_models.reload_model_weights(shared.sd_model, info)
         p.override_settings['sd_model_checkpoint'] = info.name
     log.debug(f'XYZ grid apply checkpoint: "{x}"')
 
