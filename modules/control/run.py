@@ -42,9 +42,10 @@ def restore_pipeline():
             fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
             log.trace(f'Control restored pipeline: class={shared.sd_model.__class__.__name__} to={original_pipeline.__class__.__name__} fn={fn}')
         shared.sd_model = original_pipeline
+    else:
+        pipe_args = None # kept while the pipeline only steps aside: after the hires pass of an xyz cell it is the active model again and a model axis builds it again on the next model
     pipe = None
     instance = None
-    pipe_args = None
     devices.torch_gc()
 
 
@@ -60,7 +61,7 @@ def release_pipeline():
 def reload_checkpoint(p, info):
     """Load another checkpoint during a generation, as an xyz model axis does. A Control pipeline that wraps the loaded model with the units' models is built again on the new one."""
     args = pipe_args
-    wrapped = instance is not None and original_pipeline is not None and args is not None and getattr(shared.sd_model, 'restore_pipeline', None) is restore_pipeline
+    wrapped = original_pipeline is not None and shared.sd_model is not original_pipeline and args is not None and getattr(shared.sd_model, 'restore_pipeline', None) is restore_pipeline # also after a hires pass, which restores the loaded model for its duration
     if not wrapped: # no units, or control that lives in the model itself: the generation runs on whichever model is loaded
         sd_models.reload_model_weights(shared.sd_model, info)
         return
@@ -106,7 +107,8 @@ def load_checkpoint_override(p):
 
 def restore_checkpoint(p, selected):
     """Put back the checkpoint selected before load_checkpoint_override, as the generation does for the overrides it applies."""
-    global original_pipeline # pylint: disable=global-statement
+    global original_pipeline, pipe_args # pylint: disable=global-statement
+    pipe_args = None # called where a run ends: nothing builds its pipeline again, so its units and input images are not kept
     if selected is None or not p.override_settings_restore_afterwards:
         return
     restore_pipeline() # the model to unload is the override checkpoint, not a Control pipeline that holds the units' models
