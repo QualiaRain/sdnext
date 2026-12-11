@@ -254,7 +254,7 @@ def apply_styles_to_extra(p, style: Style):
     reference = infotext.parse(reference_style) if shared.opts.extra_network_reference_values else {}
     extra = reference.copy()
     style_extra = apply_wildcards_to_prompt(style.extra, [style.wildcards], silent=True, p=p)
-    style_extra = ' ' + style_extra.lower()
+    style_extra = ' ' + style_extra # values keep their case: names of models, vae and other settings are matched as written; keys are lowercased below
     parsed = infotext.parse(style_extra)
     # a leading key not in infotext's recognized-keyword list (e.g. 'Model:') gets swallowed into
     # a phantom prompt and dropped; recover it via a second parse() pass, merged before the
