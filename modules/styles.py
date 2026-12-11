@@ -281,6 +281,8 @@ def apply_styles_to_extra(p, style: Style):
             k = name_map[k]
         if k in name_exclude: # exclude some fields
             continue
+        if k == 'sd_vae' and v == 'TAESD': # what an image decoded with the tiny vae records as its vae: a decode type and not a vae name, set as an override of this value sets it
+            k, v = 'vae_type', 'Tiny'
         if hasattr(p, k):
             orig = getattr(p, k)
             if (type(orig) != type(v)) and (orig is not None):
