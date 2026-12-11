@@ -126,6 +126,7 @@ class OutpaintingScript(scripts_manager.Script):
         process_height = p.height
         p.mask_blur = mask_blur*4
         p.inpaint_full_res = False
+        save_samples, save_grid = not p.do_not_save_samples, not p.do_not_save_grid # the passes are never saved, the results and their grid only when the request saves its images
         p.do_not_save_samples = True
         p.do_not_save_grid = True
         left = pixels if "left" in direction else 0
@@ -231,9 +232,9 @@ class OutpaintingScript(scripts_manager.Script):
         if opts.return_grid and len(all_processed_images) > 1:
             all_images = [combined_grid_image] + all_processed_images
         res = get_processed(p, all_images, initial_seed_and_info[0], initial_seed_and_info[1])
-        if opts.samples_save:
+        if opts.samples_save and save_samples:
             for img in save_images:
                 images.save_image(img, p.outpath_samples, "", res.seed, p.prompt, opts.samples_format, info=res.info, p=p)
-        if opts.grid_save and len(all_processed_images) > 1 and len(save_images) == len(all_processed_images): # the grid of a stopped run holds its unfinished images
+        if opts.grid_save and save_grid and len(all_processed_images) > 1 and len(save_images) == len(all_processed_images): # the grid of a stopped run holds its unfinished images
             images.save_image(combined_grid_image, p.outpath_grids, "grid", res.seed, p.prompt, opts.samples_format, info=res.info, grid=True, p=p)
         return res

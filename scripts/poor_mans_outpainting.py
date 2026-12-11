@@ -71,6 +71,7 @@ class OutpaintingAltScript(scripts_manager.Script):
         p.n_iter = 1
         p.batch_size = 1
         p.do_not_save_grid = True
+        save_combined = not p.do_not_save_samples # the tiles are never saved, the combined image only when the request saves its images
         p.do_not_save_samples = True
         work = []
         work_mask = []
@@ -108,7 +109,7 @@ class OutpaintingAltScript(scripts_manager.Script):
                 tiledata[2] = work_results[image_index] if image_index < len(work_results) else Image.new("RGB", (p.width, p.height))
                 image_index += 1
         combined_image = images.combine_grid(grid)
-        if opts.samples_save and (get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped result is saved only with 'Save interrupted media', as processing does with a stopped image
+        if opts.samples_save and save_combined and (get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped result is saved only with 'Save interrupted media', as processing does with a stopped image
             images.save_image(combined_image, p.outpath_samples, "", initial_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
         processed = get_processed(p, [combined_image], initial_seed, initial_info)
         return processed
