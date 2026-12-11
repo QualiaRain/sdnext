@@ -29,6 +29,7 @@ pipe = None
 instance = None
 original_pipeline = None
 pipe_args = None # what set_pipe was last called with: the units to build the pipeline with again on another model
+pipe_pending = None # task and units of a pipeline taken down for a checkpoint that failed to load: built again on the next checkpoint that loads
 p_extra_args = {}
 unified_models = ['Flex2Pipeline'] # models that have controlnet builtin
 
@@ -60,6 +61,10 @@ def release_pipeline():
 
 def reload_checkpoint(p, info):
     """Load another checkpoint during a generation, as an xyz model axis does. A Control pipeline that wraps the loaded model with the units' models is built again on the new one."""
+    if pipe_pending is not None: # the units wait for a checkpoint that loads
+        sd_models.reload_model_weights(sd_models.model_data.sd_model, info) # not shared.sd_model, which would first try the failed checkpoint again
+        build_pipeline(p, info, *pipe_pending)
+        return
     args = pipe_args
     wrapped = original_pipeline is not None and shared.sd_model is not original_pipeline and args is not None and getattr(shared.sd_model, 'restore_pipeline', None) is restore_pipeline # also after a hires pass, which restores the loaded model for its duration
     if not wrapped: # no units, or control that lives in the model itself: the generation runs on whichever model is loaded
@@ -68,7 +73,15 @@ def reload_checkpoint(p, info):
     task = sd_models.get_diffusers_task(shared.sd_model) # txt2img, img2img or inpaint, as preprocessing chose for this input
     release_pipeline()
     sd_models.reload_model_weights(shared.sd_model, info)
+    build_pipeline(p, info, task, args)
+
+
+def build_pipeline(p, info, task, args):
+    """Build the Control pipeline that reload_checkpoint took down again on the checkpoint it loaded."""
+    global pipe_pending # pylint: disable=global-statement
+    pipe_pending = None
     if sd_models.model_data.sd_model is None: # the load failed and is reported: nothing to build on
+        pipe_pending = (task, args) # an xyz model axis goes on to its next model, which gets the units
         return
     request = copy(p) # the request keeps its arguments, which an earlier axis of the same cell may have set
     request.task_args, request.extra_generation_params, request.ops = p.task_args.copy(), p.extra_generation_params.copy(), p.ops.copy()
@@ -143,8 +156,9 @@ def has_inputs(inputs):
 
 
 def set_pipe(p, has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits=None, inputs=None):
-    global pipe, instance, pipe_args # pylint: disable=global-statement
+    global pipe, instance, pipe_args, pipe_pending # pylint: disable=global-statement
     pipe = None
+    pipe_pending = None # units left waiting by an earlier run
     pipe_args = (has_models, unit_type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inits, inputs)
     if has_models and not has_inputs(inits) and not has_inputs(inputs):
         if not any(has_inputs(u.override) for u in active_units if u.enabled): # check overrides
@@ -529,7 +543,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     if scheduler != 'none':
         log.debug('Scheduler: start task')
-    global pipe # pylint: disable=global-statement
+    global pipe, pipe_pending # pylint: disable=global-statement
     if 'refine' in state:
         enable_hr = True
 
@@ -979,6 +993,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     p.close()
     restore_pipeline()
+    pipe_pending = None # no later checkpoint of this run loaded
     debug_log(f'Ready: {image_txt}')
 
     if shared.state.error: # set by a failed pass of this run: each job begins with it cleared
