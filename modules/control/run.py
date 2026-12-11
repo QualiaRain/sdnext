@@ -691,6 +691,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     if shared.sd_model is None: # triggers load if not loaded
         log.warning('Aborted: op=generate model not loaded')
         shared.state.error = 'model not loaded' # recorded on the job as the generation records it: the api answers 500 instead of 200 with no images; nothing is left to stop, so no stop flag
+        yield 'Error: model not loaded' # the ui shows a yielded text; the return value of a generator reaches only the scheduler
         return [], '', '', 'Error: model not loaded'
     checkpoint_selected = load_checkpoint_override(p) # the units and the pipeline built on the model this request selects
 
