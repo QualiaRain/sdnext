@@ -179,11 +179,22 @@ def networks_changed():
     return on_disk != known
 
 
-def gather_networks(names):
+def find_networks(names):
+    """Entries of the LoRA folder for the names, None for a name that is not in it; the folder is read again when its files changed."""
     networks_on_disk: list[network.NetworkOnDisk] = [available_network_aliases.get(name, None) for name in names]
     if any(x is None for x in networks_on_disk) and networks_changed(): # a name that is not a file in the folder, or a file path, stays unknown however often the folder is read
         list_available_networks()
         networks_on_disk: list[network.NetworkOnDisk] = [available_network_aliases.get(name, None) for name in names]
+    return networks_on_disk
+
+
+def missing_networks(names):
+    """Names that neither the LoRA folder nor a local file path provides now. A hub path never counts: it is fetched when it loads."""
+    return [name for name, found in zip(names, find_networks(names), strict=False) if found is None and not (name.startswith('/') and (os.path.exists(name) or name.split('/')[1:2] == ['huggingface.co']))]
+
+
+def gather_networks(names):
+    networks_on_disk = find_networks(names)
     for i in range(len(names)):
         if names[i].startswith('/'):
             networks_on_disk[i] = network_download(names[i])

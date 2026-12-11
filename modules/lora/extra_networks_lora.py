@@ -323,6 +323,9 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             debug_log(f'LoRA load: include={include} exclude={exclude} method={load_method} reason="{load_reason}" requested={requested} fn={fn}')
 
         if load_method == 'diffusers':
+            missing = lora_load.missing_networks(names)
+            if len(missing) > 0: # part of the applied set, as for the native method below: a network whose file is added later loads on the next request
+                requested = requested + [f'missing={",".join(missing)}']
             has_changed, reason = self.changed(requested)
             if has_changed:
                 jobid = shared.state.begin('LoRA')
