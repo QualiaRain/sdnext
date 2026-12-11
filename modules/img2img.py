@@ -81,6 +81,8 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             break
         batch_image_files = image_files[i:i+window_size]
         batch_images = []
+        for attr in ('init_img_hash', 'init_img_width', 'init_img_height'): # each file reports its own init image hash and size in the infotext, not the first file's
+            vars(p).pop(attr, None)
         for image_file in batch_image_files:
             try:
                 img = Image.open(image_file)
