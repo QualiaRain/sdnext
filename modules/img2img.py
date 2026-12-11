@@ -24,6 +24,16 @@ def validate_inputs(inputs):
     return outputs
 
 
+def runs_script(p, args): # a script that makes passes of its own for each input: one chosen in the scripts list, or an enabled xyz grid
+    if len(args) > 0 and args[0]:
+        return True
+    for script in scripts_manager.scripts_img2img.alwayson_scripts:
+        if script.title() == 'XYZ Grid':
+            script_args = scripts_manager.resolve_script_args(script, args, p.per_script_args)
+            return script_args is not None and len(script_args) > 0 and bool(script_args[0])
+    return False
+
+
 def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args):
     # log.debug(f'batch: {input_files}|{input_dir}|{output_dir}|{inpaint_mask_dir}')
     processing.fix_seed(p)
@@ -49,7 +59,13 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
         p.n_iter = 1
         log.warning(f'Process batch: batch_count={p.n_iter} forced to 1')
     shared.state.job_count = len(image_files) * p.n_iter
-    if shared.opts.batch_frame_mode: # SBM Frame mode is on, process each image in batch with same seed
+    parallel = shared.opts.batch_frame_mode
+    numbered = parallel and p.batch_size > 1 # parallel mode numbers its outputs across the inputs
+    if parallel and runs_script(p, args): # a script works on one input per run, and reads the seed as a number: each input gets its own run, with the batch size of one that parallel mode gives every input
+        parallel = False
+        p.batch_size = 1
+        log.warning('Process batch: parallel processing is not used with a script: inputs are processed one at a time')
+    if parallel: # SBM Frame mode is on, process each image in batch with same seed
         window_size = p.batch_size
         btcrept = 1
         p.seed = [p.seed] * window_size # SBM MONKEYPATCH: Need to change processing to support a fixed seed value.
@@ -90,6 +106,9 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
         if len(batch_images) == 0:
             log.warning("Process batch: no images found in batch")
             continue
+        if parallel and len(batch_images) != p.batch_size: # fewer inputs than the batch size, as in the last window: processing fills a batch with copies of its inputs, and each input gives one output
+            p.batch_size = len(batch_images)
+            p.seed = p.seed[:1] * p.batch_size
         batch_images = batch_images * btcrept # Standard mode sends the same image per batchsize.
         p.init_images = batch_images
 
@@ -132,8 +151,8 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             else:
                 forced_filename = None
                 ext = shared.opts.samples_format
-            if len(processed.images) > 1:
-                basename = f'{n + i}' if shared.opts.batch_frame_mode else f'{n}'
+            if len(processed.images) > 1 or numbered: # in parallel mode an input that gives one image keeps its number across the inputs, also alone in a window or run one at a time for a script; a script's several images are numbered within their input
+                basename = f'{n + i}' if parallel or len(processed.images) == 1 else f'{n}'
             else:
                 basename = ''
             if output_dir == '':
