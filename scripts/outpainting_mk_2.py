@@ -3,7 +3,7 @@ import numpy as np
 import gradio as gr
 from PIL import Image, ImageDraw
 from modules import images, scripts_manager
-from modules.processing import get_processed, process_images
+from modules.processing import get_opt, get_processed, process_images
 from modules.shared import opts, state
 
 
@@ -210,6 +210,7 @@ class OutpaintingScript(scripts_manager.Script):
         p.n_iter = 1
         state.job_count = batch_count * ((1 if left > 0 else 0) + (1 if right > 0 else 0) + (1 if up > 0 else 0) + (1 if down > 0 else 0))
         all_processed_images = []
+        save_images = [] # a stopped batch is saved only with 'Save interrupted media', as processing does with a stopped image
         for _i in range(batch_count):
             if _i > 0 and state.stop_requested() and not state.error: # stopped by the user: the remaining batches do not start
                 break
@@ -223,14 +224,16 @@ class OutpaintingScript(scripts_manager.Script):
             if down > 0:
                 imgs = expand(imgs, batch_size, down, is_bottom=True)
             all_processed_images += imgs
+            if get_opt(p, 'keep_incomplete') or not state.stop_requested():
+                save_images += imgs
         all_images = all_processed_images
         combined_grid_image = images.image_grid(all_processed_images)
         if opts.return_grid and len(all_processed_images) > 1:
             all_images = [combined_grid_image] + all_processed_images
         res = get_processed(p, all_images, initial_seed_and_info[0], initial_seed_and_info[1])
         if opts.samples_save:
-            for img in all_processed_images:
+            for img in save_images:
                 images.save_image(img, p.outpath_samples, "", res.seed, p.prompt, opts.samples_format, info=res.info, p=p)
-        if opts.grid_save and len(all_processed_images) > 1:
+        if opts.grid_save and len(all_processed_images) > 1 and len(save_images) == len(all_processed_images): # the grid of a stopped run holds its unfinished images
             images.save_image(combined_grid_image, p.outpath_grids, "grid", res.seed, p.prompt, opts.samples_format, info=res.info, grid=True, p=p)
         return res
