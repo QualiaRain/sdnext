@@ -819,6 +819,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
     # set pipeline
     if pipe is None:
         restore_checkpoint(p, checkpoint_selected)
+        yield 'Error: pipeline not set' # the ui shows a yielded text; the return value of a generator reaches only the scheduler
         return [], '', '', 'Pipeline not set'
     try:
         activate_pipe()
