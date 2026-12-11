@@ -77,6 +77,7 @@ class OutpaintingAltScript(scripts_manager.Script):
         work_mask = []
         work_latent_mask = []
         work_results = []
+        error = '' # of the first tile pass that failed: the passes after it begin their jobs with the error cleared
         for (y, h, row), (_, _, row_mask), (_, _, row_latent_mask) in zip(grid.tiles, grid_mask.tiles, grid_latent_mask.tiles):
             for tiledata, tiledata_mask, tiledata_latent_mask in zip(row, row_mask, row_latent_mask):
                 x, w = tiledata[0:2]
@@ -93,13 +94,17 @@ class OutpaintingAltScript(scripts_manager.Script):
             p.image_mask = work_mask[i]
             p.latent_mask = work_latent_mask[i]
             processed = process_images(p)
+            error = error or state.error
             if initial_seed is None:
                 initial_seed = processed.seed
                 initial_info = processed.info
             p.seed = processed.seed + 1
             work_results += processed.images
+            work_results += [Image.new("RGB", (p.width, p.height)) for _ in range(1 - len(processed.images))] # a failed, skipped or stopped pass returns no image: a blank one keeps the tiles of the next passes in their places
             if state.stop_requested() and not state.error: # stopped by the user: the remaining tiles do not start, each would run to its first step; a tile that failed does not end the run
                 break
+        if error and not state.error:
+            state.error = error # reported with the result, as the failed batch of a plain request is
         image_index = 0
         for y, h, row in grid.tiles:
             for tiledata in row:
@@ -109,7 +114,7 @@ class OutpaintingAltScript(scripts_manager.Script):
                 tiledata[2] = work_results[image_index] if image_index < len(work_results) else Image.new("RGB", (p.width, p.height))
                 image_index += 1
         combined_image = images.combine_grid(grid)
-        if opts.samples_save and save_combined and (get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped result is saved only with 'Save interrupted media', as processing does with a stopped image
+        if opts.samples_save and save_combined and (get_opt(p, 'keep_incomplete') or not (error or state.stop_requested())): # a stopped result, or one with a failed tile, is saved only with 'Save interrupted media', as processing does with a stopped image
             images.save_image(combined_image, p.outpath_samples, "", initial_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
         processed = get_processed(p, [combined_image], initial_seed, initial_info)
         return processed

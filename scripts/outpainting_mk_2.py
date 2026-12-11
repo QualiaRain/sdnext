@@ -197,6 +197,8 @@ class OutpaintingScript(scripts_manager.Script):
             ), fill="black")
             p.latent_mask = latent_mask
             proc = process_images(p)
+            if state.error:
+                failed.append(state.error) # the passes after it begin their jobs with the error cleared
             if initial_seed_and_info[0] is None:
                 initial_seed_and_info[0] = proc.seed
                 initial_seed_and_info[1] = proc.info
@@ -211,10 +213,12 @@ class OutpaintingScript(scripts_manager.Script):
         p.n_iter = 1
         state.job_count = batch_count * ((1 if left > 0 else 0) + (1 if right > 0 else 0) + (1 if up > 0 else 0) + (1 if down > 0 else 0))
         all_processed_images = []
-        save_images = [] # a stopped batch is saved only with 'Save interrupted media', as processing does with a stopped image
+        save_images = [] # a stopped batch, or one with a failed pass, is saved only with 'Save interrupted media', as processing does with a stopped image
+        failed = [] # the error of each pass that failed
         for _i in range(batch_count):
             if _i > 0 and state.stop_requested() and not state.error: # stopped by the user: the remaining batches do not start
                 break
+            failures = len(failed)
             imgs = [init_img] * batch_size
             if left > 0:
                 imgs = expand(imgs, batch_size, left, is_left=True)
@@ -225,8 +229,10 @@ class OutpaintingScript(scripts_manager.Script):
             if down > 0:
                 imgs = expand(imgs, batch_size, down, is_bottom=True)
             all_processed_images += imgs
-            if get_opt(p, 'keep_incomplete') or not state.stop_requested():
+            if get_opt(p, 'keep_incomplete') or not (len(failed) > failures or state.stop_requested()):
                 save_images += imgs
+        if len(failed) > 0 and not state.error:
+            state.error = failed[0] # reported with the result, as the failed batch of a plain request is
         all_images = all_processed_images
         combined_grid_image = images.image_grid(all_processed_images)
         if opts.return_grid and len(all_processed_images) > 1:
