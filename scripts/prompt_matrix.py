@@ -55,10 +55,13 @@ class PromptMatrixScript(scripts_manager.Script):
             all_prompts.append(delimiter.join(selected_prompts))
 
         p.n_iter = math.ceil(len(all_prompts) / p.batch_size)
+        if getattr(p, 'prompt_matrix_save_grid', None) is None:
+            p.prompt_matrix_save_grid = not p.do_not_save_grid # as the request set it: the line below turns it off for the pass's own grid, and a list of inputs runs this script again on the same p
         p.do_not_save_grid = True
 
         log.info(f"Prompt-matrix: images={len(all_prompts)} batches={p.n_iter}")
 
+        request = (p.seed, p.prompt, p.negative_prompt)
         if prompt_type == "positive":
             p.prompt = all_prompts
         else:
@@ -66,15 +69,18 @@ class PromptMatrixScript(scripts_manager.Script):
         p.seed = [int(p.seed + (i if different_seeds else 0)) for i in range(len(all_prompts))]
         p.all_prompts, p.all_negative_prompts, p.all_seeds = [], [], [] # rebuilt from the lists above; fix_seed left one seed
         p.prompt_for_display = positive_prompt
-        processed = process_images(p)
+        try:
+            processed = process_images(p)
 
-        if images.check_grid_size(processed.images):
-            grid = images.image_grid(processed.images, rows=1 << ((len(prompt_matrix_parts) - 1) // 2))
-            grid = images.draw_prompt_matrix(grid, processed.images[0].width, processed.images[0].height, prompt_matrix_parts, margin_size)
-            processed.images.insert(0, grid)
-            processed.index_of_first_image = 1
-            processed.infotexts.insert(0, processed.infotexts[0])
-            if opts.grid_save:
-                images.save_image(processed.images[0], p.outpath_grids, "prompt_matrix", extension=opts.grid_format, prompt=original_prompt, seed=processed.seed, grid=True, p=p)
+            if images.check_grid_size(processed.images):
+                grid = images.image_grid(processed.images, rows=1 << ((len(prompt_matrix_parts) - 1) // 2))
+                grid = images.draw_prompt_matrix(grid, processed.images[0].width, processed.images[0].height, prompt_matrix_parts, margin_size)
+                processed.images.insert(0, grid)
+                processed.index_of_first_image = 1
+                processed.infotexts.insert(0, processed.infotexts[0])
+                if opts.grid_save and p.prompt_matrix_save_grid:
+                    images.save_image(processed.images[0], p.outpath_grids, "prompt_matrix", extension=opts.grid_format, prompt=original_prompt, seed=processed.seed, grid=True, p=p)
+        finally:
+            p.seed, p.prompt, p.negative_prompt = request # a list of inputs, as in the img2img batch tab, runs this script again on the same p: each run starts from the request's seed and prompts, not from the lists made above
 
         return processed
