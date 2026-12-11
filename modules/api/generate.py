@@ -106,6 +106,8 @@ class APIGenerate:
         send_images = args.pop('send_images', True)
         with self.queue_lock:
             p = StableDiffusionProcessingTxt2Img(sd_model=shared.sd_model, **args)
+            if p.abort: # the request's sd_model_checkpoint matches no checkpoint: nothing would run and the answer would be 200 with no images
+                raise HTTPException(status_code=404, detail=f"Checkpoint not found: {args.get('sd_model_checkpoint')}")
             self.prepare_ip_adapter(txt2imgreq, p)
             p.scripts = script_runner
             p.outpath_grids = resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_txt2img_grids)
@@ -163,6 +165,8 @@ class APIGenerate:
         send_images = args.pop('send_images', True)
         with self.queue_lock:
             p = StableDiffusionProcessingImg2Img(sd_model=shared.sd_model, **args)
+            if p.abort: # the request's sd_model_checkpoint matches no checkpoint: nothing would run and the answer would be 200 with no images
+                raise HTTPException(status_code=404, detail=f"Checkpoint not found: {args.get('sd_model_checkpoint')}")
             self.prepare_ip_adapter(img2imgreq, p)
             p.init_images = [helpers.decode_base64_to_image(x) for x in init_images]
             p.scripts = script_runner
