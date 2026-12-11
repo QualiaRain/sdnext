@@ -145,7 +145,9 @@ class PromptEmbedder:
         en_data = [idx.items for item in en_data.values() for idx in item]
         effective_batch = 1 if self.allsame else self.batchsize
         steps = self.steps if any(isinstance(x, str) and '[' in x for x in [*self.prompts, *self.negative_prompts]) else None # only '[' can schedule, so other prompts encode the same at any step count, such as the hires pass
-        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, steps, en_data, self.prompt_mean_norm, self.diffusers_zeros_prompt_pad, self.te_pooled_embeds])
+        from modules.lora import lora_common
+        en_loaded = [getattr(getattr(net, 'network_on_disk', None), 'filename', None) or net.name for net in lora_common.loaded_networks] # a reference that did not load, or loads another file now, encodes differently under the same tag
+        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, steps, en_data, en_loaded, self.prompt_mean_norm, self.diffusers_zeros_prompt_pad, self.te_pooled_embeds])
         item = cache.get(key)
         if not item:
             if not any(flatten(emb) for emb in [self.prompt_embeds,
