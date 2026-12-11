@@ -78,18 +78,23 @@ class APIProcess:
         if model not in processors_list:
             return JSONResponse(status_code=400, content={"error": f"Processor model not found: id={req.model}"})
         image = decode_base64_to_image(req.image)
-        if processor is None or processor.processor_id != model:
+        if processor is None or processor.processor_id != model or (processor.model is None and model != 'None'): # also after a load that failed: the next request tries again
             with self.queue_lock:
                 processor = processors.Processor(model)
         for k, v in (req.params or {}).items():
             if k not in processors.config[processor.processor_id]['params']:
                 return JSONResponse(status_code=400, content={"error": f"Processor invalid parameter: id={req.model} {k}={v}"})
+        if processor.model is None and model != 'None': # the load failed and was logged: a processor without its model hands the input image back
+            return JSONResponse(status_code=500, content={"error": f"Processor failed to load: id={req.model}"})
         job = call_queue.SideJob('API-PRE', api=True) # the processor runs beside a queued request, whose job state is left as it is
         try:
             processed = processor(image, local_config=req.params)
+            failed = processed is image and model != 'None' # a run that fails, which the processor logs, also hands the input image back
             image = encode_pil_to_base64(processed)
         finally:
             job.end(api=False) # also when the request raises: a job left open reads as running until the next one begins
+        if failed:
+            return JSONResponse(status_code=500, content={"error": f"Processor failed: id={req.model}"})
         return ResPreprocess(model=processor.processor_id, image=image)
 
     def get_mask(self):

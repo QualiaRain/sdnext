@@ -253,6 +253,7 @@ class Processor:
 
     def load(self, processor_id: str | None = None, force: bool = True) -> str:
         from modules.shared import state
+        jobid = None
         try:
             t0 = time.time()
             processor_id = processor_id or self.processor_id
@@ -295,7 +296,6 @@ class Processor:
             else:
                 self.model = cls() # class instance only
             t1 = time.time()
-            state.end(jobid)
             self.processor_id = processor_id
             log.debug(f'Control Processor loaded: id="{processor_id}" class={self.model.__class__.__name__} time={t1-t0:.2f}')
             return f'Processor loaded: {processor_id}'
@@ -303,6 +303,9 @@ class Processor:
             log.error(f'Control Processor load failed: id="{processor_id}" error={e}')
             display(e, 'Control Processor load')
             return f'Processor load filed: {processor_id}'
+        finally:
+            if jobid is not None: # also when the load raises or the model type is unknown: a job left open reads as running until the next one begins
+                state.end(jobid)
 
     def __call__(self, image_input: Image.Image, mode: str = 'RGB', width: int = 0, height: int = 0, resize_mode: int = 0, resize_name: str = 'None', scale_tab: int = 1, scale_by: float = 1.0, local_config: dict | None = None):
         """Run the preprocessor on an input image and return the processed control map.

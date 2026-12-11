@@ -48,10 +48,11 @@ def info(args): # pylint: disable=redefined-outer-name
         content = f.read()
     models = get('/sdapi/v1/preprocessors')
     log.info(f'models: {models}')
+    model = args.model or 'Canny'
     req = {
-        'model': args.model or 'Canny',
+        'model': model,
         'image': base64.b64encode(content).decode(),
-        'config': { 'low_threshold': 50 },
+        'params': { 'low_threshold': 50 } if model == 'Canny' else {}, # example of a processor setting: the endpoint answers 400 for a setting the processor does not have
     }
     data = post('/sdapi/v1/preprocess', req)
     t1 = time.time()
