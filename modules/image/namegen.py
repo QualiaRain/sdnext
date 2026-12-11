@@ -245,8 +245,9 @@ class FilenameGenerator:
             part = part.lstrip(invalid_prefix).rstrip(invalid_suffix)
             if part in invalid_files: # reserved names
                 [part := part.replace(word, '_') for word in invalid_files] # pylint: disable=expression-not-assigned
-            if len(os.fsencode(part)) > max_length:
-                part = part[:max_length]
+            limit = 255 - len(ext) if i == len(parts) - 1 else min(max_length, 255) # a file or folder name holds 255 bytes, the file's with its extension
+            if len(os.fsencode(part)) > limit:
+                part = part[:limit]
             newparts.append(part)
         fn = str(Path(*newparts))
         fn = prefix + fn.replace('  ', ' ').strip().rstrip('-.')

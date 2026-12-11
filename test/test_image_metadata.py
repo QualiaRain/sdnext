@@ -27,7 +27,10 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
         self.assertEqual(info, text)
 
     def test_imagecodecs_capabilities_use_codec_availability(self):
-        import imagecodecs
+        try:
+            import imagecodecs
+        except ImportError:
+            self.skipTest('imagecodecs is not installed') # optional: the app installs it on first use of the max depth or hdr save
         from modules.image.save_max import FORMAT_CODEC_MAP, check_imagecodecs_capabilities
 
         expected_codecs = {
@@ -77,7 +80,10 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
                 self.assertEqual(items.get('parameters'), source.info['parameters'])
 
     def test_imagecodecs_hdr_avif_uses_pq_bt2020(self):
-        import imagecodecs
+        try:
+            import imagecodecs
+        except ImportError:
+            self.skipTest('imagecodecs is not installed')
         import piexif.helper
         from modules.image.save_max import save_image_max
 

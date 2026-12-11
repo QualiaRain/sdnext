@@ -63,7 +63,7 @@ class TestChatCommands(unittest.TestCase):
         sections = result['sections']
         self.assertEqual(
             [section['title'] for section in sections],
-            ['Chat', 'Process', 'Params', 'References', 'Helpers', 'Global', 'Server'],
+            ['Chat', 'Session', 'Process', 'Params', 'References', 'Helpers', 'Global', 'Server'],
         )
         self.assertNotIn('Help\n', result['text'])
         for section in sections:

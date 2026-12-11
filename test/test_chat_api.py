@@ -775,6 +775,7 @@ class TestChatApiRegistration(unittest.TestCase):
             if route.path.startswith('/sdapi/v1/chat/')
         }
         self.assertEqual(registered, {
+            ('/sdapi/v1/chat/status', 'GET'),
             ('/sdapi/v1/chat/sessions', 'GET'),
             ('/sdapi/v1/chat/sessions', 'POST'),
             ('/sdapi/v1/chat/sessions/{session_id}', 'GET'),
@@ -1100,7 +1101,7 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(request.save_images, shared.opts.samples_save)
         self.assertEqual(submission.result.kind, 'operation')
         self.assertEqual(submission.result.data['images'], ['base64-image'])
-        self.assertEqual(submission.assistant_message.content, 'Generated 1 image(s)\ngenerated <b>info</b>')
+        self.assertEqual(submission.assistant_message.content, '<span class="chat-processed">Generated 1 image(s)</span>\ngenerated <b>info</b>')
         self.assertEqual(submission.assistant_message.metadata['kind'], 'operation')
         self.assertEqual(submission.assistant_message.metadata['format'], 'html')
         self.assertEqual(operations[0]['status'], 'completed')
@@ -1558,7 +1559,7 @@ class TestChatApiRegistration(unittest.TestCase):
                     chat_api.ReqChatMessage(content='help'),
                 )
 
-        expected_titles = ['Chat', 'Process', 'Params', 'References', 'Helpers', 'Global', 'Server']
+        expected_titles = ['Chat', 'Session', 'Process', 'Params', 'References', 'Helpers', 'Global', 'Server']
         self.assertEqual([section['title'] for section in submission.result.sections], expected_titles)
         self.assertEqual(
             [section['title'] for section in submission.assistant_message.metadata['sections']],
