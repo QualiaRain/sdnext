@@ -94,6 +94,50 @@ def build_pipeline(p, info, task, args):
     debug_log(f'Control pipeline reload: class={shared.sd_model.__class__.__name__} checkpoint="{info.name}"')
 
 
+reloaded = False # reload_model built the pipeline again during the running xyz grid: the grid takes it down before it puts the model's parts back
+
+
+def reload_model(p, load):
+    """Run load(), which loads the model again or swaps one of its parts during a generation, as the xyz axes for quantization, UNet, VAE and text encoder do.
+    A Control pipeline that wraps the loaded model is taken down first, so that load() works on the model itself and unloads none of the units' models, and is built again after."""
+    global reloaded # pylint: disable=global-statement
+    args = pipe_args
+    model = sd_models.model_data.sd_model # read without the load that shared.sd_model starts when no model is loaded
+    wrapped = original_pipeline is not None and model is not original_pipeline and args is not None and getattr(model, 'restore_pipeline', None) is restore_pipeline
+    if not wrapped: # no units, or control that lives in the model itself
+        load()
+        return
+    task = sd_models.get_diffusers_task(model) # txt2img, img2img or inpaint, as preprocessing chose for this input
+    model_vae = getattr(original_pipeline, 'vae', None)
+    vae = getattr(model, 'vae', None) if getattr(model, 'vae', None) is not model_vae else None # a vae on the pipeline only, where a vae override of the request is loaded
+    release_pipeline()
+    reloaded = True
+    load()
+    if sd_models.model_data.sd_model is None: # the load failed and is reported: nothing to build on
+        return
+    request = copy(p) # the request keeps its arguments, which an earlier axis of the same cell may have set
+    request.task_args, request.extra_generation_params, request.ops = p.task_args.copy(), p.extra_generation_params.copy(), p.ops.copy()
+    if set_pipe(request, *args) is None:
+        return
+    activate_pipe()
+    shared.sd_model = sd_models.set_diffuser_pipe(shared.sd_model, task)
+    pipe.restore_pipeline = restore_pipeline
+    shared.sd_model.restore_pipeline = restore_pipeline
+    if vae is not None and getattr(original_pipeline, 'vae', None) is model_vae: # load() kept the model and its vae: the pipeline keeps the one it had
+        if hasattr(model, 'original_vae'):
+            shared.sd_model.original_vae = model.original_vae
+        sd_models.set_diffuser_options(shared.sd_model, vae=vae, op='vae')
+    debug_log(f'Control pipeline reload: class={shared.sd_model.__class__.__name__}')
+
+
+def release_reloaded(release=True):
+    """End of an xyz grid: take down the pipeline that reload_model built during it, when the grid puts back parts its cells changed on the model. The mark is dropped either way, so it never reaches a later grid."""
+    global reloaded # pylint: disable=global-statement
+    if reloaded and release:
+        release_pipeline()
+    reloaded = False
+
+
 def load_checkpoint_override(p):
     """Load the checkpoint a request overrides before the Control pipeline is built on the loaded model, and return what restore_checkpoint needs to put the selection back.
     Loaded by the generation instead, the override replaced the Control pipeline: the image came from the new model without the units, and the unload left the units' models on meta tensors."""

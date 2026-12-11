@@ -244,18 +244,30 @@ def confirm_samplers(p, xs):
             log.warning(f"XYZ grid: unknown sampler: {x}")
 
 
-def apply_sdnq_quant(p, x, xs):
-    shared.opts.sdnq_quantize_weights_mode = x
+def reload_model(p, load):
+    """Run load(), which loads the model again or swaps one of its parts, for a cell."""
+    if 'control' in getattr(p, 'ops', []): # control units run on a pipeline that wraps the loaded model: the load would change only the wrapper, or unload the units' models with the model
+        from modules.control import run
+        run.reload_model(p, load)
+    else:
+        load()
+
+
+def reload_quantized():
     sd_models.unload_model_weights(op='model')
     sd_models.reload_model_weights()
+
+
+def apply_sdnq_quant(p, x, xs):
+    shared.opts.sdnq_quantize_weights_mode = x
+    reload_model(p, reload_quantized)
     log.debug(f'XYZ grid apply sdnq quant: mode="{x}"')
 
 
 def apply_sdnq_quant_te(p, x, xs):
     remember_option('sdnq_quantize_weights_mode_te')
     shared.opts.sdnq_quantize_weights_mode_te = x
-    sd_models.unload_model_weights(op='model')
-    sd_models.reload_model_weights()
+    reload_model(p, reload_quantized)
     log.debug(f'XYZ grid apply sdnq quant te: mode="{x}"')
 
 
@@ -300,7 +312,7 @@ def apply_unet(p, x, xs):
         return
     p.override_settings['sd_unet'] = x
     shared.opts.data['sd_unet'] = x
-    sd_unet.load_unet(shared.sd_model)
+    reload_model(p, lambda: sd_unet.load_unet(shared.sd_model))
     log.debug(f'XYZ grid apply unet: "{x}"')
 
 
@@ -325,7 +337,7 @@ def find_vae(name: str):
 
 def apply_vae(p, x, xs):
     remember_option('sd_vae') # the file is loaded onto the model while the option stays as it was: this tells the settings helper to load the VAE the option names again
-    sd_vae.reload_vae_weights(shared.sd_model, vae_file=find_vae(x))
+    reload_model(p, lambda: sd_vae.reload_vae_weights(shared.sd_model, vae_file=find_vae(x)))
     log.debug(f'XYZ grid apply VAE: "{x}"')
 
 
@@ -382,7 +394,7 @@ def apply_lora_blocks(p, x, xs):
 
 def apply_te(p, x, xs):
     shared.opts.data["sd_text_encoder"] = x
-    sd_models.reload_text_encoder()
+    reload_model(p, sd_models.reload_text_encoder)
     log.debug(f'XYZ grid apply text-encoder: "{x}"')
 
 

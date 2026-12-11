@@ -231,6 +231,8 @@ class SharedSettingsStackHelper():
         if self.sd_model_refiner != shared.opts.sd_model_refiner:
             shared.opts.data["sd_model_refiner"] = self.sd_model_refiner
             sd_models.reload_model_weights(op='refiner')
+        from modules.control import run
+        run.release_reloaded(vae_applied or self.sd_text_encoder != shared.opts.sd_text_encoder or self.sd_unet != shared.opts.sd_unet or self.sdnq_quant_mode != shared.opts.sdnq_quantize_weights_mode) # with control units the cells changed these parts on the model under the Control pipeline: they are put back there, and a reload must not unload the units' models
         if self.sd_vae != shared.opts.sd_vae or vae_applied:
             shared.opts.data["sd_vae"] = self.sd_vae
             sd_vae.reload_vae_weights()
