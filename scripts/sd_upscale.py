@@ -68,6 +68,7 @@ class SDUpscaleScript(scripts_manager.Script):
 
         result_images = []
         infotexts = [] # of the first tile of each upscale
+        error = '' # of the first tile pass that failed: the passes after it begin their jobs with the error cleared
         for n in range(upscale_count):
             if n > 0 and state.stop_requested() and not state.error: # stopped by the user: the remaining upscales do not start
                 break
@@ -75,14 +76,19 @@ class SDUpscaleScript(scripts_manager.Script):
             p.seed = start_seed
             work_results = []
             initial_info = None
+            failed = False
             p.all_seeds = [start_seed + x for x in range(batch_size)] # each upscale runs with its own seed; processing keeps the seeds it already has
             for i in range(batch_count):
                 p.batch_size = batch_size
                 p.init_images = work[i * batch_size:(i + 1) * batch_size]
                 processed = processing.process_images(p)
-                if initial_info is None:
+                if state.error:
+                    failed = True
+                    error = error or state.error
+                if not initial_info: # a failed pass has none
                     initial_info = processed.info
                 work_results += processed.images
+                work_results += [Image.new("RGB", (p.width, p.height)) for _ in range(len(p.init_images) - len(processed.images))] # a failed or stopped pass returns fewer images than tiles: blank ones keep the tiles of the next passes in their places
                 if state.stop_requested() and not state.error: # stopped by the user: the remaining tiles do not start, each would run to its first step; a tile that failed does not end the run
                     break
 
@@ -98,9 +104,11 @@ class SDUpscaleScript(scripts_manager.Script):
             result_images.append(combined_image)
             infotexts.append(initial_info)
 
-            if opts.samples_save and save_combined and (processing.get_opt(p, 'keep_incomplete') or not state.stop_requested()): # a stopped upscale is saved only with 'Save interrupted media', as processing does with a stopped image
+            if opts.samples_save and save_combined and (processing.get_opt(p, 'keep_incomplete') or not (failed or state.stop_requested())): # a stopped upscale, or one with a failed tile, is saved only with 'Save interrupted media', as processing does with a stopped image
                 images.save_image(combined_image, p.outpath_samples, "", start_seed, p.prompt, opts.samples_format, info=initial_info, p=p)
 
+        if error and not state.error:
+            state.error = error # reported with the result, as the failed batch of a plain request is
         processed = get_processed(p, result_images, seed, infotexts[0] if len(infotexts) > 0 else None, all_seeds=[seed + n for n in range(len(result_images))], infotexts=infotexts)
         log.info(f"SD upscale: images={result_images}")
         return processed
