@@ -608,8 +608,13 @@ class StableDiffusionProcessing:
                 log.error(f'Processing: model="{sd_model_checkpoint}" not found')
                 self.abort = True
             else:
+                selected = shared.opts.sd_model_checkpoint
                 shared.opts.sd_model_checkpoint = sd_model_checkpoint
                 sd_models.reload_model_weights()
+                if sd_models.model_data.sd_model is None: # the checkpoint did not load: the selection goes back, as for an override that fails to load, so later requests do not fail on it
+                    shared.opts.sd_model_checkpoint = selected
+                    sd_models.reload_model_weights()
+                    raise RuntimeError(f'Checkpoint failed to load: {sd_model_checkpoint}')
 
     def __repr__(self):
         return f'{self.__class__.__name__}({", ".join([f"{k}={v}" for k, v in self.__dict__.items() if k not in ["scripts_value", "script_args_value"]])})'
