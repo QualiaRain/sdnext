@@ -519,6 +519,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
     output_images = []
     output_binary = None
     audio = None
+    script_lists = {} # the seed and prompt of each image a script made itself
 
     process_init(p)
     if p.scripts is not None and isinstance(p.scripts, scripts_manager.ScriptRunner):
@@ -575,6 +576,8 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
                     for script_image, script_infotext in zip(results.images, results.infotexts, strict=False):
                         output_images.append(script_image)
                         infotexts.append(script_infotext)
+                    if len(results.all_seeds) >= len(results.images) and len(results.all_prompts) >= len(results.images): # one entry per image in the order of the images, as the xyz grid builds them: the request's own lists hold what it asked for, one seed for a whole grid. a cell that failed has none and reports the request's
+                        script_lists = {'all_seeds': [p.all_seeds[0] if seed is None else seed for seed in results.all_seeds[:len(results.images)]], 'all_prompts': [p.all_prompts[0] if prompt is None else prompt for prompt in results.all_prompts[:len(results.images)]]}
 
             # main processing
             if samples is None:
@@ -675,6 +678,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
         index_of_first_image=index_of_first_image,
         infotexts=infotexts,
         audio=audio,
+        **(script_lists if len(script_lists.get('all_seeds', [])) == len(output_images) else {}), # only while they still line up with the images returned
     )
     if p.scripts is not None and isinstance(p.scripts, scripts_manager.ScriptRunner) and not (shared.state.interrupted or shared.state.skipped):
         _results = p.scripts.postprocess(p, results)
