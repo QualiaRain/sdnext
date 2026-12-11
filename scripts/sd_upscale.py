@@ -50,6 +50,7 @@ class SDUpscaleScript(scripts_manager.Script):
             img = init_img
         devices.torch_gc()
         grid = split_grid(img, tile_w=init_img.width, tile_h=init_img.height, overlap=overlap)
+        p.extra_generation_params["SD upscale overlap"] = grid.overlap # the overlap used: one that is not smaller than the tile is reduced
         batch_size = p.batch_size
         upscale_count = p.n_iter
         p.n_iter = 1

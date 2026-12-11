@@ -93,6 +93,9 @@ def image_grid(imgs: list, rows: int | None = None, cols: int | None = None):
 def split_grid(image: Image.Image, tile_w=512, tile_h=512, overlap=64):
     w = image.width
     h = image.height
+    if overlap >= min(tile_w, tile_h): # tiles would not advance: the step between them is the tile less the overlap
+        log.warning(f'Grid split: overlap={overlap} tile={tile_w}x{tile_h} overlap reduced to {min(tile_w, tile_h) // 2}')
+        overlap = min(tile_w, tile_h) // 2
     non_overlap_width = tile_w - overlap
     non_overlap_height = tile_h - overlap
     cols = math.ceil((w - overlap) / non_overlap_width)
