@@ -51,7 +51,7 @@ from PIL import Image                                                # pylint: d
 import numpy as np                                                   # pylint: disable=wrong-import-position
 from modules import shared                                           # pylint: disable=wrong-import-position
 from modules.errors import log                                       # pylint: disable=wrong-import-position
-from modules.image.namegen import FilenameGenerator                  # pylint: disable=wrong-import-position
+from modules.image.namegen import FilenameGenerator, name_size       # pylint: disable=wrong-import-position
 
 
 results: dict[str, dict] = {}
@@ -128,6 +128,63 @@ def test_path_outside_base_sanitized_whole():
     base = os.path.join(work_dir, 'out_')
     other = os.path.join(work_dir, 'other_', 'a.png')
     assert namegen.sanitize(other, base=base) == namegen.sanitize(other)
+
+
+def test_long_names_cut_to_whole_characters():
+    base = os.path.join(work_dir, 'long')
+    os.makedirs(base, exist_ok=True)
+    for stem in ['x' * 300, '\u00e9' * 200, '\u65e5' * 100, '\U0001f600' * 80, 'a\u00f1' * 150]: # characters of 1 to 4 bytes
+        for ext in ['.png', '.jpeg', '']:
+            result = namegen.sanitize(os.path.join(base, stem + ext), base=base)
+            name = os.path.basename(result)
+            kept = name[:len(name) - len(ext)]
+            assert name_size(name) <= 255, f'name size {name_size(name)} for "{stem[:2]}" x{len(stem)} ext="{ext}"'
+            assert os.path.dirname(result) == base and name.endswith(ext) and len(kept) > 0 and stem.startswith(kept), f'result "{result}"'
+            with open(result, 'wb'): # the file system takes the name
+                pass
+    fits = os.path.join(base, '\u00e9' * 100 + '.png')
+    assert namegen.sanitize(fits, base=base) == fits, 'a name that fits is unchanged'
+    spaced = '\u00e9' * 110 + 'a  b  c  d' + 'x' * 23 # 253 bytes, 250 once its double spaces are joined
+    assert namegen.sanitize(os.path.join(base, spaced + '.png'), base=base) == os.path.join(base, spaced.replace('  ', ' ') + '.png'), 'a name that fits once its double spaces are joined is not cut'
+    spaced = '\u00e9' * 110 + 'a  b  c  d  e' + 'x' * 24 # a folder name: 257 bytes, 253 once joined
+    assert namegen.sanitize(os.path.join(base, spaced, 'f.png'), base=base) == os.path.join(base, spaced.replace('  ', ' '), 'f.png'), 'the same for a folder name'
+
+
+def test_counter_name_fits():
+    base = os.path.join(work_dir, 'counter')
+    os.makedirs(base, exist_ok=True)
+    for stem in ['y' * 300, '\u00e9' * 125]:
+        seen = set()
+        for _i in range(3):
+            result = namegen.sanitize(os.path.join(base, stem + '.png'), base=base)
+            name = os.path.basename(result)
+            assert name_size(name) <= 255, f'name size {name_size(name)}'
+            assert os.path.dirname(result) == base and result not in seen and not os.path.exists(result), f'result "{result}"'
+            seen.add(result)
+            with open(result, 'wb'):
+                pass
+    cwd = os.getcwd()
+    os.chdir(base)
+    try: # a bare name, as an upload gives it
+        for _i in range(3):
+            result = namegen.sanitize('z' * 300 + '.png')
+            assert name_size(result) <= 255 and not os.path.exists(result), f'name size {name_size(result)}'
+            with open(result, 'wb'):
+                pass
+    finally:
+        os.chdir(cwd)
+
+
+def test_counter_keeps_folder():
+    deep = os.path.join(work_dir, 'deep', *['d' * 100] * 3) # a folder path longer than one name can be; not created, long paths need a setting on Windows
+    taken = {os.path.join(deep, 'img.png'), os.path.join(deep, 'img-1.png')}
+    lexists = os.path.lexists
+    os.path.lexists = lambda path: path in taken or lexists(path)
+    try:
+        result = namegen.sanitize(os.path.join(deep, 'img.png'), base=deep)
+    finally:
+        os.path.lexists = lexists
+    assert result == os.path.join(deep, 'img-2.png'), f'result "{result}"'
 
 
 # ============================================================
@@ -208,6 +265,9 @@ def run_all():
         test_generated_part_sanitized,
         test_without_base_unchanged,
         test_path_outside_base_sanitized_whole,
+        test_long_names_cut_to_whole_characters,
+        test_counter_name_fits,
+        test_counter_keeps_folder,
     ]:
         run_test(cat, fn)
     cat = category('apply')

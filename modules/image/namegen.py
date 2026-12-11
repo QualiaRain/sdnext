@@ -25,6 +25,10 @@ seq = 0
 NOTHING = object()
 
 
+def name_size(name): # what a file system counts against the 255 a name can hold: utf-16 units on windows, bytes elsewhere
+    return len(name.encode('utf-16-le', 'surrogatepass')) // 2 if os.name == 'nt' else len(os.fsencode(name))
+
+
 class FilenameGenerator:
     replacements = {
         'uuid': lambda self: str(uuid.uuid4()),
@@ -206,11 +210,15 @@ class FilenameGenerator:
     def finalize(self, fn, ext, max_length):
         counter = 1
         base_fn = fn
+        folder = len(fn) - len(os.path.basename(fn)) # the folder part is never cut
         while os.path.lexists(fn + ext):
-            fn = f"{base_fn}-{counter}"
-            if len(os.fsencode(fn)) > max_length: # if fn is too long, truncate base_fn
-                base_fn = base_fn[:max_length - len(f"-{counter}")]
-                fn = f"{base_fn}-{counter}"
+            suffix = f"-{counter}"
+            fn = base_fn + suffix
+            if len(os.fsencode(fn)) > max_length and max_length - len(suffix) >= folder: # if fn is too long, truncate base_fn
+                base_fn = base_fn[:max_length - len(suffix)]
+            while len(base_fn) > folder and name_size(base_fn[folder:] + suffix + ext) > 255: # the name with its counter and extension must fit a file name
+                base_fn = base_fn[:-1]
+            fn = base_fn + suffix
             counter += 1
         return fn + ext
 
@@ -245,9 +253,12 @@ class FilenameGenerator:
             part = part.lstrip(invalid_prefix).rstrip(invalid_suffix)
             if part in invalid_files: # reserved names
                 [part := part.replace(word, '_') for word in invalid_files] # pylint: disable=expression-not-assigned
-            limit = 255 - len(ext) if i == len(parts) - 1 else min(max_length, 255) # a file or folder name holds 255 bytes, the file's with its extension
+            last = i == len(parts) - 1
+            limit = 255 - len(ext) if last else min(max_length, 255) # a file or folder name holds 255 bytes, the file's with its extension
             if len(os.fsencode(part)) > limit:
                 part = part[:limit]
+                while len(part) > 0 and name_size(part.replace('  ', ' ') + (ext if last else '')) > 255: # characters that take more than one byte: cut further, one whole character at a time; measured with double spaces joined, as the name is written below
+                    part = part[:-1]
             newparts.append(part)
         fn = str(Path(*newparts))
         fn = prefix + fn.replace('  ', ' ').strip().rstrip('-.')
