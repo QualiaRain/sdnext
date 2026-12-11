@@ -2585,11 +2585,13 @@ def test_corrupt_stream_stops_with_warning():
         return 'no corruption of the fixture made libav raise'
     with capture_log() as logs:
         read, err = call_and_catch(video.read_video, damaged)
+        repeats = [len(video.read_video(damaged)) for _ in range(24)] if err is None else []  # the reader hung about one read in five: the decoder was released while a frame thread still logged the damage
     warned = logs.find(os.path.basename(damaged), level=logging.WARNING)
-    verdict('test_corrupt_stream_stops_with_warning', 'PASS', decodable=decodable, read=len(read) if read is not None else None, raised=repr(err) if err else None, warned=bool(warned))
+    verdict('test_corrupt_stream_stops_with_warning', 'PASS', decodable=decodable, read=len(read) if read is not None else None, raised=repr(err) if err else None, warned=bool(warned), repeats=len(repeats))
     assert err is None, f'reader raised {err!r}'
     assert len(read) == decodable, f'reader returned {len(read)} frames, {decodable} decode before the damage'
     assert warned, 'no warning names the damaged file'
+    assert all(count == decodable for count in repeats), f'repeated reads returned {sorted(set(repeats))} frames, {decodable} decode before the damage'
     return True
 
 

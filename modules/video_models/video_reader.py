@@ -227,6 +227,10 @@ def iter_frames(fn: str, num_frames: int = -1, skip_frames: int = 0) -> Iterator
                     break
             index += 1
     finally:
+        try:
+            stream.codec_context.flush_buffers() # waits for the decoder's frame threads with the GIL released: one that is still decoding logs through a callback that takes the GIL, and freeing the decoder waits for it while holding the GIL
+        except Exception as e:
+            debug(f'Video decode: file="{fn}" flush {e}')
         container.close()
 
 
