@@ -104,9 +104,11 @@ def check_updates(_id_task, disable_list, search_text, sort_column):
     assert type(disabled) == list, f"wrong disable_list data for apply_and_restart: {disable_list}"
     exts = [ext for ext in extensions.extensions if ext.remote is not None and ext.name not in disabled]
     log.info(f'Extensions update check: update={len(exts)} disabled={len(disable_list)}')
-    shared.state.job_count = len(exts)
+    if call_queue.SideJob.owns_state(): # beside a running request the job state is that request's: its counters and info text are left as they are
+        shared.state.job_count = len(exts)
     for ext in exts:
-        shared.state.textinfo = ext.name
+        if call_queue.SideJob.owns_state():
+            shared.state.textinfo = ext.name
         try:
             ext.check_updates()
             if ext.can_update:
@@ -122,7 +124,8 @@ def check_updates(_id_task, disable_list, search_text, sort_column):
                 raise
         except Exception as e:
             errors.display(e, f'extensions check update: {ext.name}')
-        shared.state.nextjob()
+        if call_queue.SideJob.owns_state():
+            shared.state.nextjob()
     return create_html(search_text, sort_column), "Extension update complete | Restart required"
 
 
@@ -240,10 +243,12 @@ def uninstall_extension(extension_path, search_text, sort_column):
 
 def update_extension(extension_path, search_text, sort_column):
     exts = [extension for extension in extensions.extensions if os.path.abspath(extension.path) == os.path.abspath(extension_path)]
-    shared.state.job_count = len(exts)
+    if call_queue.SideJob.owns_state(): # beside a running request the job state is that request's: its counters and info text are left as they are
+        shared.state.job_count = len(exts)
     for ext in exts:
         log.debug(f'Extensions update start: {ext.name} {ext.commit_hash} {ext.commit_date}')
-        shared.state.textinfo = ext.name
+        if call_queue.SideJob.owns_state():
+            shared.state.textinfo = ext.name
         try:
             ext.check_updates()
             if ext.can_update:
@@ -261,7 +266,8 @@ def update_extension(extension_path, search_text, sort_column):
             log.error(f'Extensions update failed: {ext.name}')
             errors.display(e, f'extensions check update: {ext.name}')
         log.debug(f'Extensions update finish: {ext.name} {ext.commit_hash} {ext.commit_date}')
-        shared.state.nextjob()
+        if call_queue.SideJob.owns_state():
+            shared.state.nextjob()
     return create_html(search_text, sort_column), f"Extension updated | {extension_path} | Restart required"
 
 

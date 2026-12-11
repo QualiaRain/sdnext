@@ -44,14 +44,24 @@ def is_locked():
 class SideJob:
     """Job of a call that runs outside the queue, such as a save or delete click, an extension operation or an api preprocess.
     While a request holds the queue the job state is that request's: begin and end would reset its name, counters, results and its stop, skip and error flags, so the call then writes its History entries only."""
+    local = threading.local() # job: the side job of the call that runs in this thread
 
     def __init__(self, title: str, task_id=0, api=None):
         self.title = title
         self.timestamp = time.time()
         self.record = shared.state.record(title) if _queue_lock.locked() else None
         self.id = shared.state.begin(title, task_id=task_id, api=api) if self.record is None else self.record.id
+        SideJob.local.job = self
+
+    @classmethod
+    def owns_state(cls) -> bool:
+        """False while the call that runs in this thread is a side job and the job state is not its own: a request held the queue when it started, or a job has begun or ended since.
+        A handler that counts its progress on the job state checks this before each write."""
+        job = getattr(cls.local, 'job', None)
+        return job is None or (job.record is None and shared.state.id == job.id)
 
     def end(self, api=None):
+        SideJob.local.job = None
         if self.record is not None:
             self.record.end()
         elif _queue_lock.locked() and shared.state.id != self.id: # a request took the queue while this job ran and has begun its own; a holder that begins no job, such as a model unload, leaves this one to end
