@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import HTTPException
 from modules.api.helpers import decode_base64_to_image, encode_pil_to_base64
-from modules import errors, shared, postprocessing
+from modules import errors, shared, postprocessing, call_queue
 from modules.ui_common import infotext_to_html
 from modules.api import models, helpers
 
@@ -84,12 +84,12 @@ class APIProcess:
         for k, v in (req.params or {}).items():
             if k not in processors.config[processor.processor_id]['params']:
                 return JSONResponse(status_code=400, content={"error": f"Processor invalid parameter: id={req.model} {k}={v}"})
-        jobid = shared.state.begin('API-PRE', api=True)
+        job = call_queue.SideJob('API-PRE', api=True) # the processor runs beside a queued request, whose job state is left as it is
         try:
             processed = processor(image, local_config=req.params)
             image = encode_pil_to_base64(processed)
         finally:
-            shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
+            job.end(api=False) # also when the request raises: a job left open reads as running until the next one begins
         return ResPreprocess(model=processor.processor_id, image=image)
 
     def get_mask(self):
@@ -114,12 +114,12 @@ class APIProcess:
                 return JSONResponse(status_code=400, content={"error": f"Mask invalid parameter: {k}={v}"})
             else:
                 setattr(masking.opts, k, v)
-        jobid = shared.state.begin('API-MASK', api=True)
-        try:
-            with self.queue_lock:
+        with self.queue_lock:
+            jobid = shared.state.begin('API-MASK', api=True) # once the request has the queue: begun while it waits, the job resets the state of the request that is running
+            try:
                 processed = masking.run_mask(input_image=image, input_mask=mask, return_type=req.type)
-        finally:
-            shared.state.end(jobid, api=False)
+            finally:
+                shared.state.end(jobid, api=False)
         if processed is None:
             return JSONResponse(status_code=400, content={"error": "Mask is none"})
         image = encode_pil_to_base64(processed)
@@ -128,14 +128,14 @@ class APIProcess:
     def post_detect(self, req: ReqFace):
         """Detect faces/objects in an image using YOLO. Returns bounding boxes, labels, scores, and cropped images."""
         image = decode_base64_to_image(req.image)
-        jobid = shared.state.begin('API-FACE', api=True)
         images = []
         scores = []
         classes = []
         boxes = []
         labels = []
-        try:
-            with self.queue_lock:
+        with self.queue_lock:
+            jobid = shared.state.begin('API-FACE', api=True) # once the request has the queue, as above
+            try:
                 items = shared.detailer.predict(req.model, req.model, image)
                 for item in items:
                     images.append(encode_pil_to_base64(item.item))
@@ -143,8 +143,8 @@ class APIProcess:
                     classes.append(item.cls)
                     labels.append(item.label)
                     boxes.append(item.box)
-        finally:
-            shared.state.end(jobid, api=False)
+            finally:
+                shared.state.end(jobid, api=False)
         return ResFace(classes=classes, labels=labels, scores=scores, boxes=boxes, images=images)
 
     def post_detail(self, req: models.ReqDetail):
@@ -189,37 +189,36 @@ class APIProcess:
             if val is not None:
                 overrides[p_attr] = val
 
-        jobid = shared.state.begin('API-DETAIL', api=True)
-        try:
-            p = shared.detailer.make_processing(
-                image,
-                prompt=req.detailer_prompt or '',
-                negative=req.detailer_negative or '',
-                steps=req.detailer_steps if req.detailer_steps is not None else 10,
-                strength=req.detailer_strength if req.detailer_strength is not None else 0.3,
-                resolution=req.detailer_resolution if req.detailer_resolution is not None else 1024,
-                seed=req.seed if req.seed is not None else -1,
-                classes=req.detailer_classes if req.detailer_classes is not None else None,
-                overrides=overrides,
-            )
-
-            with self.queue_lock:
+        with self.queue_lock:
+            jobid = shared.state.begin('API-DETAIL', api=True) # once the request has the queue, as above
+            try:
+                p = shared.detailer.make_processing(
+                    image,
+                    prompt=req.detailer_prompt or '',
+                    negative=req.detailer_negative or '',
+                    steps=req.detailer_steps if req.detailer_steps is not None else 10,
+                    strength=req.detailer_strength if req.detailer_strength is not None else 0.3,
+                    resolution=req.detailer_resolution if req.detailer_resolution is not None else 1024,
+                    seed=req.seed if req.seed is not None else -1,
+                    classes=req.detailer_classes if req.detailer_classes is not None else None,
+                    overrides=overrides,
+                )
                 result = shared.detailer.restore(np.array(image), p)
+            finally:
+                shared.state.end(jobid, api=False)
 
-            annotated_b64 = None
-            if isinstance(result, list) and len(result) > 0:
-                out_image = Image.fromarray(result[0])
-                if len(result) > 1 and result[1] is not None:
-                    annotated = result[1] if isinstance(result[1], Image.Image) else Image.fromarray(result[1])
-                    annotated_b64 = encode_pil_to_base64(annotated)
-            elif isinstance(result, np.ndarray):
-                out_image = Image.fromarray(result)
-            else:
-                return JSONResponse(status_code=500, content={"error": "detailer produced no result"})
+        annotated_b64 = None
+        if isinstance(result, list) and len(result) > 0:
+            out_image = Image.fromarray(result[0])
+            if len(result) > 1 and result[1] is not None:
+                annotated = result[1] if isinstance(result[1], Image.Image) else Image.fromarray(result[1])
+                annotated_b64 = encode_pil_to_base64(annotated)
+        elif isinstance(result, np.ndarray):
+            out_image = Image.fromarray(result)
+        else:
+            return JSONResponse(status_code=500, content={"error": "detailer produced no result"})
 
-            return models.ResDetail(image=encode_pil_to_base64(out_image), detections=annotated_b64, seed=p.all_seeds[0])
-        finally:
-            shared.state.end(jobid, api=False)
+        return models.ResDetail(image=encode_pil_to_base64(out_image), detections=annotated_b64, seed=p.all_seeds[0])
 
     def post_prompt_enhance(self, req: models.ReqPromptEnhance):
         """Enhance a prompt using an LLM. Supports text, image-conditioned, and video prompt enhancement modes."""

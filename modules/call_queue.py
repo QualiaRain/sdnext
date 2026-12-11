@@ -41,6 +41,26 @@ def is_locked():
     return _queue_lock.locked()
 
 
+class SideJob:
+    """Job of a call that runs outside the queue, such as a save or delete click, an extension operation or an api preprocess.
+    While a request holds the queue the job state is that request's: begin and end would reset its name, counters, results and its stop, skip and error flags, so the call then writes its History entries only."""
+
+    def __init__(self, title: str, task_id=0, api=None):
+        self.title = title
+        self.timestamp = time.time()
+        self.record = shared.state.record(title) if _queue_lock.locked() else None
+        self.id = shared.state.begin(title, task_id=task_id, api=api) if self.record is None else self.record.id
+
+    def end(self, api=None):
+        if self.record is not None:
+            self.record.end()
+        elif _queue_lock.locked() and shared.state.id != self.id: # a request took the queue while this job ran and has begun its own; a holder that begins no job, such as a model unload, leaves this one to end
+            now = time.time()
+            shared.state.history('end', self.id, title=self.title, timestamp=now, duration=round(now - self.timestamp, 3))
+        else:
+            shared.state.end(self.id, api=api)
+
+
 def wrap_queued_call(func):
     def f(*args, **kwargs):
         with Queue():
@@ -88,7 +108,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
                 task_id = args[0]
             else:
                 task_id = 0
-            jobid = shared.state.begin(job_name, task_id=task_id)
+            job = SideJob(job_name, task_id=task_id) # not queued: a request that is running keeps its job state
         try:
             if shared.cmd_opts.profile:
                 errors.profile_stop()
@@ -111,7 +131,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
             res = extra_outputs_array or []
             res.append(f"<div class='error'>{html.escape(type(e).__name__+': '+str(e))}</div>")
         if track_state:
-            shared.state.end(jobid)
+            job.end()
         if not add_stats:
             return tuple(res)
         elapsed = time.perf_counter() - t
