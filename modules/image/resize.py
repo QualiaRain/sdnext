@@ -160,9 +160,13 @@ def resize_image(resize_mode: int, im: Image.Image | torch.Tensor, width: int, h
     elif resize_mode == 3: # fill
         res = fill(im)
     elif resize_mode == 4: # edge
-        from modules import masking
         res = fill(im, color=0)
-        res, _mask = masking.outpaint(res)
+        box = fill(Image.new('L', im.size, 255), color=0).getbbox() # the fitted area from the geometry itself: black pixels of the image are content, not border
+        if box is not None and box != (0, 0, res.width, res.height):
+            x1, y1, x2, y2 = box
+            arr = np.array(res)[y1:y2, x1:x2]
+            pad = ((y1, res.height - y2), (x1, res.width - x2)) + ((0, 0),) * (arr.ndim - 2)
+            res = Image.fromarray(np.pad(arr, pad, mode='edge'))
     elif resize_mode == 5: # context-aware
         res = context_aware(im, width, height, context)
     else:

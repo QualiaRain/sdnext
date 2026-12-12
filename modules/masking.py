@@ -355,8 +355,10 @@ def outpaint(input_image: Image.Image, outpaint_type: str = 'Edge'):
     h0, w0 = image.shape[:2]
     empty = (image == 0).all(axis=2) # pylint: disable=no-member
     y0, x0 = np.where(~empty) # non empty
-    x1, x2 = min(x0), max(x0)
-    y1, y2 = min(y0), max(y0)
+    if len(x0) == 0: # nothing to extend: an all-black image has no content and its mask is empty
+        return input_image, Image.new('L', input_image.size, 0)
+    x1, x2 = min(x0), max(x0) + 1 # exclusive ends: the last non-empty row and column are content
+    y1, y2 = min(y0), max(y0) + 1
     cropped = image[y1:y2, x1:x2]
 
     mask = cv2.copyMakeBorder(cropped, y1, h0-y2, x1, w0-x2, cv2.BORDER_CONSTANT, value=(0, 0, 0))
