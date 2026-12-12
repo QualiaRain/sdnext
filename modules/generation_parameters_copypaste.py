@@ -312,6 +312,11 @@ def connect_paste(button, local_paste_fields, input_comp, override_settings_comp
                         res.append(gr.update(choices=choices, value=v))
                         applied[key] = v
                         continue
+                if getattr(output, 'elem_id', '').endswith('_resize_mode') and isinstance(v, int): # the infotext records a resize mode as its index, the dropdown takes the name
+                    if isinstance(v, bool) or not 0 <= v < len(shared.resize_modes):
+                        res.append(gr.update())
+                        continue
+                    v = shared.resize_modes[v]
                 if isinstance(v, str) and v.strip() == '' and key in {'Prompt', 'Negative prompt'}:
                     debug(f'Paste skip empty: "{key}"')
                     res.append(gr.update())

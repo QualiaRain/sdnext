@@ -288,6 +288,8 @@ def create_ui():
                 (hr_sampler_index, "Hires sampler"),
                 (hr_resize_mode, "Hires mode"),
                 (hr_resize_context, "Hires context"),
+                (hr_resize_mode, "HiRes mode"), # the spelling the infotext writes
+                (hr_resize_context, "HiRes context"),
                 (hr_upscaler, "Hires upscaler"),
                 (hr_force, "Hires force"),
                 (hr_second_pass_steps, "Hires steps"),
