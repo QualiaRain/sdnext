@@ -132,7 +132,8 @@ class APIProcess:
 
     def post_detect(self, req: ReqFace):
         """Detect faces/objects in an image using YOLO. Returns bounding boxes, labels, scores, and cropped images."""
-        if req.model and req.model not in shared.detailer.list and not any(family in req.model for family in ('LocateAnything', 'Qwen3-VL', 'Florence-2', 'Grounding-DINO', 'Rex-Omni', 'Facebook-SAM3')): # a name the yolo loader does not list loads nothing and reads as no detections; the other families load by repo name
+        is_yolo = not any(family in (req.model or '') for family in ('LocateAnything', 'Qwen3-VL', 'Florence-2', 'Grounding-DINO', 'Rex-Omni', 'Facebook-SAM3')) # the other families load by repo name
+        if req.model and req.model not in shared.detailer.list and is_yolo: # a name the yolo loader does not list loads nothing and reads as no detections
             return JSONResponse(status_code=400, content={"error": f"Detect model not found: id={req.model}"})
         image = decode_base64_to_image(req.image)
         images = []
@@ -152,6 +153,11 @@ class APIProcess:
                     boxes.append(item.box)
             finally:
                 shared.state.end(jobid, api=False)
+        if is_yolo and len(items) == 0:
+            from modules.detailer import yolo
+            name = req.model or yolo.default_model
+            if name not in shared.detailer.models: # the yolo loader logs a load failure and returns no detections, the same as nothing found
+                return JSONResponse(status_code=500, content={"error": f"Detect model failed to load: id={name}"})
         return ResFace(classes=classes, labels=labels, scores=scores, boxes=boxes, images=images)
 
     def post_detail(self, req: models.ReqDetail):

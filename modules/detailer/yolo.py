@@ -9,6 +9,7 @@ from modules import shared, devices
 
 
 load_lock = threading.Lock()
+default_model = 'yolo11m' # runs when no detector is named
 
 
 def dependencies():
@@ -77,7 +78,7 @@ def predict(
         offload = shared.opts.detailer_unload
 
     if model is None or (isinstance(model, str) and len(model) == 0):
-        model = 'yolo11m'
+        model = default_model
     result = []
     if isinstance(model, str):
         cached = self.models.get(model, None)
