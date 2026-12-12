@@ -251,8 +251,11 @@ class Detailer():
         image = None
 
         # detailer_prompt/negative are the same for every model in the chain, so resolve them once
-        orig_prompt: str = orig_p.get('all_prompts', [''])[0]
-        orig_negative: str = orig_p.get('all_negative_prompts', [''])[0]
+        prompt_index = p.iteration * p.batch_size + p.batch_index # the image of the request being detailed: its own prompt, wildcards and per-image prompts included
+        all_prompts: list = orig_p.get('all_prompts', [''])
+        all_negative_prompts: list = orig_p.get('all_negative_prompts', [''])
+        orig_prompt: str = all_prompts[prompt_index] if prompt_index < len(all_prompts) else all_prompts[0]
+        orig_negative: str = all_negative_prompts[prompt_index] if prompt_index < len(all_negative_prompts) else all_negative_prompts[0]
         prompt: str = orig_p.get('detailer_prompt', '') or ''
         negative: str = orig_p.get('detailer_negative', '') or ''
         # '[SKIP=name]' lines in either detailer prompt are directives: take them out first so a prompt with only skip lines still falls back to the main prompt
