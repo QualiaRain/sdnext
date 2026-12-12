@@ -87,7 +87,7 @@ class ScriptPostprocessingUpscale(scripts_postprocessing.ScriptPostprocessing):
             upscaler1 = next(iter([x for x in shared.sd_upscalers if x.name == upscaler_1_name]), None)
             if not upscaler1 and upscaler_1_name is not None:
                 log.warning(f"Could not find upscaler: {upscaler_1_name or '<empty string>'}")
-            return
+                return
         upscaled_image = self.upscale(pp.image, pp.info, upscaler1, upscale_mode, upscale_by, upscale_to_width, upscale_to_height, upscale_crop)
         pp.info["Postprocess upscaler"] = upscaler1.name
 
