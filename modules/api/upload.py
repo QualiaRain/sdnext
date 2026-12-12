@@ -42,12 +42,20 @@ def check_file(filename, path, overwrite):
     fn = namegen.sanitize(fn)
     if os.path.isabs(fn):
         raise HTTPException(status_code=400, detail="Absolute paths are not allowed")
+    name = fn
     if Path(fn).parent == Path('.'): # just filename, no path
         fn = os.path.join(tempfile.gettempdir(), fn)
     else:
         fn = os.path.join(paths.data_path, fn)
     from modules.api import helpers
     fn = helpers.validate_path(fn, allowed_file=True)
+    stem, ext = os.path.splitext(os.path.basename(fn))
+    if os.path.basename(fn) != os.path.basename(name) and os.path.basename(name).startswith(stem) and os.path.basename(name).endswith(ext) and len(overwrite) == 0: # the path limit cut the name again, after sanitize looked for a free name: number the stored name by the same test
+        folder, counter = os.path.dirname(name), 1
+        while os.path.lexists(os.path.join(folder, os.path.basename(fn))):
+            suffix = f'-{counter}'
+            fn = os.path.join(os.path.dirname(fn), stem[:len(stem) - len(suffix)] + suffix + ext) # same length, so the name still fits
+            counter += 1
     if os.path.exists(fn) and len(overwrite) == 0:
         raise HTTPException(status_code=400, detail="File exists")
     return fn
