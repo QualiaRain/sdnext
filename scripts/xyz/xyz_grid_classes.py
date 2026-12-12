@@ -123,6 +123,7 @@ class SharedSettingsStackHelper():
     disable_apply_metadata = None
     disable_apply_params = None
     sdnq_quant_mode = None
+    sdnq_quant_mode_te = None
     attention_settings = None
     samples_format = None
     save_requests = 0
@@ -164,6 +165,7 @@ class SharedSettingsStackHelper():
         self.disable_apply_metadata = shared.opts.disable_apply_metadata
         self.disable_apply_params = shared.opts.disable_apply_params
         self.sdnq_quant_mode = shared.opts.sdnq_quantize_weights_mode
+        self.sdnq_quant_mode_te = shared.opts.sdnq_quantize_weights_mode_te
         self.samples_format = shared.opts.samples_format
         self.attention_settings = save_attention()
         self.save_requests = shared.opts.save_requests
@@ -181,6 +183,10 @@ class SharedSettingsStackHelper():
     def restore(self):
         # Restore overridden settings after plot generation
         reloaded = {'sd_model_checkpoint', 'sd_model_refiner', 'sd_vae', 'sd_unet', 'sd_text_encoder', 'sdnq_quantize_weights_mode', *attention_options()} # compared and restored below, each with the reload it needs
+        quantized = shared.opts.sdnq_quantize_weights # the parts the quantization modes apply to: a mode changes nothing on a model that has none of them quantized
+        quant_mode = self.sdnq_quant_mode != shared.opts.sdnq_quantize_weights_mode
+        quant_mode_te = self.sdnq_quant_mode_te != shared.opts.sdnq_quantize_weights_mode_te # read here: the loop below puts this option back
+        quant_reload = (quant_mode and len(quantized) > 0) or (quant_mode_te and ('TE' in quantized or 'LLM' in quantized)) # the last cell loaded the model quantized another way than the restored options name
         for key, value in option_changes.items(): # every other option an axis wrote, such as the server options axis with any key
             if key in reloaded:
                 continue
@@ -221,6 +227,8 @@ class SharedSettingsStackHelper():
         shared.opts.data["todo_ratio"] = self.todo_ratio
         shared.opts.data["teacache_thresh"] = self.teacache_thresh
 
+        if quant_mode:
+            shared.opts.data["sdnq_quantize_weights_mode"] = self.sdnq_quant_mode # before any load below, which quantizes as the options say
         if self.sd_model_checkpoint != shared.opts.sd_model_checkpoint:
             shared.opts.data["sd_model_checkpoint"] = self.sd_model_checkpoint
             if getattr(sd_models.model_data.sd_model, 'restore_pipeline', None) is not None: # control units run on a pipeline that wraps the last cell's model
@@ -228,11 +236,12 @@ class SharedSettingsStackHelper():
                 run.release_pipeline()
             if sd_models.reload_model_weights(op='model') is not None: # None: that checkpoint is still the loaded one, under another spelling of its name, and keeps the last cell's VAE
                 vae_applied = False # the model was loaded again, with the VAE the option names
+                quant_reload = False # and with the quantization they name
         if self.sd_model_refiner != shared.opts.sd_model_refiner:
             shared.opts.data["sd_model_refiner"] = self.sd_model_refiner
             sd_models.reload_model_weights(op='refiner')
         from modules.control import run
-        run.release_reloaded(vae_applied or self.sd_text_encoder != shared.opts.sd_text_encoder or self.sd_unet != shared.opts.sd_unet or self.sdnq_quant_mode != shared.opts.sdnq_quantize_weights_mode) # with control units the cells changed these parts on the model under the Control pipeline: they are put back there, and a reload must not unload the units' models
+        run.release_reloaded(vae_applied or self.sd_text_encoder != shared.opts.sd_text_encoder or self.sd_unet != shared.opts.sd_unet or quant_mode or quant_reload) # with control units the cells changed these parts on the model under the Control pipeline: they are put back there, and a reload must not unload the units' models
         if self.sd_vae != shared.opts.sd_vae or vae_applied:
             shared.opts.data["sd_vae"] = self.sd_vae
             sd_vae.reload_vae_weights()
@@ -242,9 +251,8 @@ class SharedSettingsStackHelper():
         if self.sd_unet != shared.opts.sd_unet:
             shared.opts.data["sd_unet"] = self.sd_unet
             sd_unet.load_unet(shared.sd_model)
-        if self.sdnq_quant_mode != shared.opts.sdnq_quantize_weights_mode:
-            shared.opts.data["sdnq_quantize_weights_mode"] = self.sdnq_quant_mode
-            sd_models.reload_model_weights(op='model')
+        if quant_mode or quant_reload:
+            sd_models.reload_model_weights(op='model', force=quant_reload) # forced: the checkpoint is the loaded one, which a plain call keeps as the last cell left it
         restore_attention(self.attention_settings)
 
 
