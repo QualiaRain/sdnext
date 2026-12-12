@@ -473,7 +473,7 @@ def parse_prompt_attention(text):
             sep = sep.rstrip() if sep else ''
             if not sep:
                 continue
-        if not merged or previous_index in protected_breaks or i in protected_breaks or merged[-1][1] != weight:
+        if not merged or previous_index in protected_breaks or i in protected_breaks or previous_index in breaks or i in breaks or merged[-1][1] != weight: # a BREAK marker stays a separate entry, also next to another BREAK or a fragment of the same weight
             merged.append([sep.lstrip() + part, weight] if sep else res[i])
         else:
             previous = merged[-1]
@@ -481,7 +481,7 @@ def parse_prompt_attention(text):
                 if (previous_index in trailing_brackets or i in leading_brackets) and i not in breaks:
                     sep = separators.get(i, ' ')
                 else:
-                    tail = previous[0][-1:] if literal_spans else previous[0][-1]
+                    tail = previous[0][-1:] # a lone backslash leaves an empty section
                     sep = whitespace if tail.isalnum() else ''
             previous[0] += sep + part
         previous_index = i
