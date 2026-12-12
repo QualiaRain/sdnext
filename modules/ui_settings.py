@@ -153,7 +153,7 @@ def run_settings(loaded_json, *args):
             # default = shared.opts.data_labels[key].default
             # log.warning(f'Setting skip: key={key} value={value} actual={actual} default={default} comp={comp}')
             continue
-        if not shared.opts.same_type(value, shared.opts.data_labels[key].default):
+        if not shared.opts.same_type(value, shared.opts.data_labels[key].default) or (value is None and shared.opts.data_labels[key].default is not None): # a cleared number field sends None
             log.error(f'Setting bad value: {key}={value} expecting={type(shared.opts.data_labels[key].default).__name__}')
             continue
         if key in loaded and loaded[key] == value: # not edited in this page: keep the current value, which the api or another page may have changed since this page loaded it
@@ -200,7 +200,7 @@ def looks_like_custom_model_value(value):
 
 
 def run_settings_single(value, key, progress=False, force=False):
-    if not shared.opts.same_type(value, shared.opts.data_labels[key].default):
+    if not shared.opts.same_type(value, shared.opts.data_labels[key].default) or (value is None and shared.opts.data_labels[key].default is not None):
         return gr.update(visible=True), shared.opts.dumpjson()
     if key in model_keys_validated and not force and isinstance(value, str):
         # Guard against editable dropdowns committing a partial filter string (e.g. user typed "a")

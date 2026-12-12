@@ -37,9 +37,7 @@ def changes_queued_option(req: dict[str, Any]):
         info = opts.data_labels.get(k)
         if info is None or not getattr(getattr(info, 'onchange', None), 'queued', False):
             continue
-        current = opts.secrets.get(k) if k in opts.secrets else opts.data.get(k)
-        if current is None:
-            current = info.default
+        current = opts.secrets[k] if k in opts.secrets else opts.data[k] if k in opts.data else info.default
         if current != v:
             return True
     return False

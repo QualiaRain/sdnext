@@ -144,15 +144,14 @@ class Options:
     def set(self, key, value, force=False):
         """sets an option and calls its onchange callback, returning True if the option changed and False otherwise"""
         if key in self.secrets:
-            oldval = self.secrets.get(key, None)
+            oldval = self.secrets[key]
+        elif key in self.data: # a stored None is a value: setting the default replaces it
+            oldval = self.data[key]
+        elif key in self.data_labels:
+            oldval = self.data_labels[key].default
         else:
-            oldval = self.data.get(key, None)
-        if oldval is None:
-            if key in self.data_labels:
-                oldval = self.data_labels[key].default
-            else:
-                log.warning(f'Settings: key={key} value={value} unknown')
-                return False
+            log.warning(f'Settings: key={key} value={value} unknown')
+            return False
         if oldval == value and not force:
             return False
         if self.refused(key): # not stored: report no change and run no onchange
@@ -282,7 +281,7 @@ class Options:
             if info is not None:
                 if not info.validate(k, v):
                     self.data[k] = info.default
-            if info is not None and not self.same_type(info.default, v):
+            if info is not None and (not self.same_type(info.default, v) or (v is None and info.default is not None)):
                 log.warning(f"Setting validation: {k}={v} ({type(v).__name__} expected={type(info.default).__name__})")
                 self.data[k] = info.default
             if info is None and k not in compatibility_opts and not k.startswith('uiux_'):
