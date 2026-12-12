@@ -50,7 +50,7 @@ def get_script_info(script_name: str | None = None):
 
 def get_script(script_name, script_runner):
     if script_name is None or script_name == "" or script_name == 'none':
-        return None, None
+        return None
     script_idx = script_name_to_index(script_name, script_runner.scripts)
     if script_idx is None:
         return None
