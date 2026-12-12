@@ -1542,7 +1542,8 @@ class VQA:
         self.last_annotated_image = None
         self.last_detection_data = None
         self._generation_overrides = generation_kwargs  # Set per-request overrides
-        jobid = shared.state.begin('VLM')
+        from modules.call_queue import SideJob
+        job = SideJob('VLM') # beside a running request the job state is that request's: this call writes its History entries only
         t0 = time.time()
         model_name = model_name or shared.opts.caption_vlm_model
         prefill = vlm_prefill if prefill is None else prefill  # Use provided prefill when specified
@@ -1556,7 +1557,7 @@ class VQA:
         if image is None:
             log.error(f'LLM: model="{model_name}" error="No input image provided"')
             self._generation_overrides = None
-            shared.state.end(jobid)
+            job.end()
             return 'Error: No input image provided. Please upload or select an image.'
 
         # Convert friendly prompt names to internal tokens/commands
@@ -1565,7 +1566,7 @@ class VQA:
             if not prompt or len(prompt.strip()) < 2:
                 log.error(f'LLM: model="{model_name}" error="Please enter a prompt"')
                 self._generation_overrides = None
-                shared.state.end(jobid)
+                job.end()
                 return 'Error: Please enter a question or instruction in the Prompt field.'
             question = prompt
         elif question in vlm_prompt_mapping:
@@ -1576,7 +1577,7 @@ class VQA:
                 if not prompt or len(prompt.strip()) < 2:
                     log.error(f'LLM: model="{model_name}" error="Please specify what to find in the prompt field"')
                     self._generation_overrides = None
-                    shared.state.end(jobid)
+                    job.end()
                     return 'Error: Please specify what to find in the prompt field (e.g., "the red car" or "faces").'
             # Convert friendly name to internal token (handles Point/Detect prefix)
             question = get_internal_prompt(question, prompt)
@@ -1584,12 +1585,12 @@ class VQA:
 
         if model_name is None:
             log.error(f'LLM: type=vlm model="{model_name}" no model selected')
-            shared.state.end(jobid)
+            job.end()
             return 'Error: No model selected.'
         vqa_model = get_vlm_repo(model_name)
         if vqa_model == model_name and model_name not in vlm_models.values():
             log.error(f'LLM: type=vlm model="{model_name}" unknown')
-            shared.state.end(jobid)
+            job.end()
             return f'Error: Unknown model "{model_name}".'
         if isinstance(image, str):
             image = Image.open(image)
@@ -1683,7 +1684,7 @@ class VQA:
         except Exception as e:
             errors.display(e, 'VQA')
             self._generation_overrides = None
-            shared.state.end(jobid)
+            job.end()
             return f'Error: {type(e).__name__}: {e}'
         finally:
             sd_models.set_huggingface_options(quiet=True)
@@ -1708,7 +1709,7 @@ class VQA:
             model_name = model_name.split(' ')[0] if model_name else 'None'
             log.debug(f'LLM: type=vlm model="{model_name}" repo="{vqa_model}" args={get_kwargs(self.model)} time={t1-t0:.2f}')
         self._generation_overrides = None  # Clear per-request overrides
-        shared.state.end(jobid)
+        job.end()
         return answer
 
     def analyze(
@@ -1761,7 +1762,8 @@ class VQA:
         if len(files) == 0:
             log.warning('LLM batch: type=vlm no images')
             return ''
-        jobid = shared.state.begin('LLM batch')
+        from modules.call_queue import SideJob
+        job = SideJob('LLM batch') # beside a running request the job state is that request's: this call writes its History entries only
         prompts = []
         if save_txt:
             mode = 'w' if not append_txt else 'a'
@@ -1813,7 +1815,7 @@ class VQA:
             self._batch_thread = None
             offload_aux('vqa')
             devices.torch_gc(force=True, reason='vqa batch')
-        shared.state.end(jobid)
+        job.end()
         return '\n\n'.join(prompts)
 
 

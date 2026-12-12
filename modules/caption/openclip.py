@@ -235,7 +235,8 @@ def caption_image(image, clip_model, blip_model, mode, overrides=None):
     if image is None:
         log.error('CLIP: image=None')
         return 'CLIP error: no image provided'
-    jobid = shared.state.begin('Caption CLiP')
+    from modules.call_queue import SideJob
+    job = SideJob('Caption CLiP') # beside a running request the job state is that request's: this call writes its History entries only
     t0 = time.time()
     log.info(f'CLIP caption: mode="{mode}" clip="{clip_model}" blip="{blip_model}" image_size={image.size if image else None}')
     if overrides:
@@ -263,7 +264,7 @@ def caption_image(image, clip_model, blip_model, mode, overrides=None):
     finally:
         # Clear per-request overrides
         _clip_overrides = None
-    shared.state.end(jobid)
+    job.end()
     return prompt
 
 
@@ -282,7 +283,8 @@ def caption_batch(batch_files, batch_folder, batch_str, clip_model, blip_model, 
     t0 = time.time()
     log.info(f'CLIP batch: mode="{mode}" images={len(files)} clip="{clip_model}" blip="{blip_model}" write={write} append={append}')
     debug_log(f'CLIP batch: recursive={recursive} files={files[:5]}{"..." if len(files) > 5 else ""}')
-    jobid = shared.state.begin('Caption batch')
+    from modules.call_queue import SideJob
+    job = SideJob('Caption batch') # beside a running request the job state is that request's: this call writes its History entries only
     prompts = []
 
     load_captioner(clip_model, blip_model)
@@ -311,7 +313,7 @@ def caption_batch(batch_files, batch_folder, batch_str, clip_model, blip_model, 
         writer.close()
     ci.config.quiet = False
     unload_clip_model()
-    shared.state.end(jobid)
+    job.end()
     log.info(f'CLIP batch: complete images={len(prompts)} time={time.time()-t0:.2f}')
     return '\n\n'.join(prompts)
 

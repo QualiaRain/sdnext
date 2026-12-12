@@ -375,7 +375,8 @@ def tag(image: Image.Image, model_name: str | None = None, **kwargs) -> str:
         Formatted tag string
     """
     t0 = time.time()
-    jobid = shared.state.begin('WaifuDiffusion Tag')
+    from modules.call_queue import SideJob
+    job = SideJob('WaifuDiffusion Tag') # beside a running request the job state is that request's: this call writes its History entries only
     log.info(f'WaifuDiffusion: model="{model_name or tagger.model_name or shared.opts.waifudiffusion_model}" image_size={image.size if image else None}')
 
     try:
@@ -391,7 +392,7 @@ def tag(image: Image.Image, model_name: str | None = None, **kwargs) -> str:
         log.error(f'WaifuDiffusion: {e}')
         errors.display(e, 'WaifuDiffusion Tag')
 
-    shared.state.end(jobid)
+    job.end()
     return result
 
 
@@ -445,7 +446,8 @@ def batch(
         return ''
 
     t0 = time.time()
-    jobid = shared.state.begin('WaifuDiffusion Batch')
+    from modules.call_queue import SideJob
+    job = SideJob('WaifuDiffusion Batch') # beside a running request the job state is that request's: this call writes its History entries only
     log.info(f'WaifuDiffusion batch: model="{tagger.model_name}" images={len(image_files)} write={save_output} append={save_append} recursive={recursive}')
     debug_log(f'WaifuDiffusion batch: files={[str(f) for f in image_files[:5]]}{"..." if len(image_files) > 5 else ""}')
 
@@ -480,6 +482,6 @@ def batch(
 
     elapsed = time.time() - t0
     log.info(f'WaifuDiffusion batch: complete images={len(results)} time={elapsed:.1f}s')
-    shared.state.end(jobid)
+    job.end()
 
     return '\n'.join(results)

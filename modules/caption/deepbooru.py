@@ -166,7 +166,8 @@ def tag(image, **kwargs) -> str:
     """
     import time
     t0 = time.time()
-    jobid = shared.state.begin('DeepBooru Tag')
+    from modules.call_queue import SideJob
+    job = SideJob('DeepBooru Tag') # beside a running request the job state is that request's: this call writes its History entries only
     log.info(f'DeepBooru: image_size={image.size if image else None}')
 
     try:
@@ -176,7 +177,7 @@ def tag(image, **kwargs) -> str:
         result = f"Exception {type(e)}"
         log.error(f'DeepBooru: {e}')
 
-    shared.state.end(jobid)
+    job.end()
     return result
 
 
@@ -229,7 +230,8 @@ def batch(
         return ''
 
     t0 = time.time()
-    jobid = shared.state.begin('DeepBooru Batch')
+    from modules.call_queue import SideJob
+    job = SideJob('DeepBooru Batch') # beside a running request the job state is that request's: this call writes its History entries only
     log.info(f'DeepBooru batch: images={len(image_files)} write={save_output} append={save_append} recursive={recursive}')
 
     results = []
@@ -264,6 +266,6 @@ def batch(
     model.stop()
     elapsed = time.time() - t0
     log.info(f'DeepBooru batch: complete images={len(results)} time={elapsed:.1f}s')
-    shared.state.end(jobid)
+    job.end()
 
     return '\n'.join(results)

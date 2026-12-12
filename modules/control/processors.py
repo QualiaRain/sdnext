@@ -254,6 +254,7 @@ class Processor:
     def load(self, processor_id: str | None = None, force: bool = True) -> str:
         from modules.shared import state
         jobid = None
+        record = None
         try:
             t0 = time.time()
             processor_id = processor_id or self.processor_id
@@ -277,7 +278,11 @@ class Processor:
                 cls = config[processor_id]['class']
             # log.debug(f'Control Processor loading: id="{processor_id}" class={cls.__name__}')
             debug(f'Control Processor config={self.load_config}')
-            jobid = state.begin('Load processor')
+            from modules.call_queue import SideJob
+            if SideJob.owns_state():
+                jobid = state.begin('Load processor')
+            else: # a reload inside a call outside the queue, such as an api preprocess, beside a running request: the job state is that request's
+                record = state.record('Load processor')
             if processor_id in ('DWPose', 'RTMW', 'RTMO'):
                 model_type = {'DWPose': 'DWPose', 'RTMW': 'RTMW-l', 'RTMO': 'RTMO-l'}[processor_id]
                 self.model = cls.from_pretrained(model_type, detector=config[processor_id].get('detector', 'm'), pose_size=config[processor_id].get('pose_size', 'l'), **self.load_config)
@@ -306,6 +311,8 @@ class Processor:
         finally:
             if jobid is not None: # also when the load raises or the model type is unknown: a job left open reads as running until the next one begins
                 state.end(jobid)
+            if record is not None:
+                record.end()
 
     def __call__(self, image_input: Image.Image, mode: str = 'RGB', width: int = 0, height: int = 0, resize_mode: int = 0, resize_name: str = 'None', scale_tab: int = 1, scale_by: float = 1.0, local_config: dict | None = None):
         """Run the preprocessor on an input image and return the processed control map.
