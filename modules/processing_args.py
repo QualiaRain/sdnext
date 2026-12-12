@@ -302,8 +302,17 @@ def set_pipeline_args(p, model, prompts:list, negative_prompts:list, prompts_2:l
     debug_log(f'Pipeline: cls={cls} possible={possible}')
     steps = kwargs.get("num_inference_steps", None) or len(getattr(p, 'timesteps', ['1']))
     clip_skip = kwargs.pop("clip_skip", 1)
+    strength = kwargs.get('strength', None) if 'strength' in kwargs else (p.denoising_strength if len(getattr(p, 'init_images', None) or []) > 0 else None)
+    if 'strength' in possible and isinstance(strength, (int, float)) and 0 < strength < 1 and not ('denoising_start' in possible and kwargs.get('denoising_start', None) is not None):
+        if 'StableDiffusion3' in cls or 'Flux' in cls: # img2img and hires run only the last steps x strength of num_inference_steps: prompt editing counts the steps that run
+            schedule_steps = steps - int(max(steps - min(steps * strength, steps), 0)) # get_timesteps of these pipelines rounds the executed count up
+        else:
+            schedule_steps = int(steps * strength) # sd and sdxl pipelines round it down
+        schedule_steps = max(1, min(schedule_steps, steps))
+    else:
+        schedule_steps = steps
 
-    prompt_attention, args = set_prompt(p, args, possible, cls, prompt_attention, steps, clip_skip, prompts, negative_prompts, prompts_2, negative_prompts_2)
+    prompt_attention, args = set_prompt(p, args, possible, cls, prompt_attention, schedule_steps, clip_skip, prompts, negative_prompts, prompts_2, negative_prompts_2)
 
     if 'clip_skip' in possible:
         if clip_skip == 1:
