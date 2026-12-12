@@ -9,6 +9,7 @@ debug = log.trace if os.environ.get('SD_DOWNLOAD_DEBUG', None) is not None else 
 orig_http_get = None
 orig_xet_get = None
 orig_build_hf_headers = None
+orig_find_adapter_config_file = None
 
 
 @lru_cache(maxsize=2)
@@ -129,9 +130,19 @@ def build_hf_headers_hijack(*args, **kwargs):
     return headers
 
 
+def find_adapter_config_file_hijack(*args, **kwargs):
+    # transformers Auto* classes probe for adapter_config.json without the call's cache_dir and local_files_only, so the probe looked in HF_HOME/hub and online in offline mode
+    from modules.shared import opts
+    if kwargs.get('cache_dir', None) is None:
+        kwargs['cache_dir'] = opts.hfcache_dir
+    if not kwargs.get('local_files_only', False):
+        kwargs['local_files_only'] = opts.offline_mode
+    return orig_find_adapter_config_file(*args, **kwargs)
+
+
 def init_hijack():
     from huggingface_hub import file_download
-    global orig_http_get, orig_xet_get, orig_build_hf_headers # pylint: disable=global-statement
+    global orig_http_get, orig_xet_get, orig_build_hf_headers, orig_find_adapter_config_file # pylint: disable=global-statement
     if orig_http_get is None or orig_xet_get is None:
         orig_http_get = file_download.http_get
         orig_xet_get = file_download.xet_get
@@ -139,3 +150,10 @@ def init_hijack():
         file_download.http_get = http_get_hijack
         file_download.xet_get = xet_get_hijack
         file_download.build_hf_headers = build_hf_headers_hijack # pylint: disable=protected-access
+    try:
+        from transformers.models.auto import auto_factory
+        if orig_find_adapter_config_file is None and hasattr(auto_factory, 'find_adapter_config_file'):
+            orig_find_adapter_config_file = auto_factory.find_adapter_config_file
+            auto_factory.find_adapter_config_file = find_adapter_config_file_hijack
+    except Exception as e:
+        log.debug(f'Huggingface hijack: adapter config error={e}')
