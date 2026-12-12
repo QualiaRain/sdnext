@@ -104,7 +104,7 @@ class OutpaintingScript(scripts_manager.Script):
         return "Outpainting"
 
     def show(self, is_img2img):
-        return is_img2img
+        return is_img2img and not self.is_control # the Control tab lists what either tab shows, and the inputs below are built for img2img only: a run from there got no arguments
 
     def ui(self, is_img2img):
         if not is_img2img:
