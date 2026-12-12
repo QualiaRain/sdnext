@@ -97,8 +97,10 @@ def resize_image(resize_mode: int, im: Image.Image | torch.Tensor, width: int, h
                 res.paste(resized.resize((fill_width, height), box=(resized.width, 0, resized.width, height)), box=(fill_width + src_w, 0))
         return res
         """
-        ratio = min(width / im.width, height / im.height)
-        im = resize(im, int(im.width * ratio), int(im.height * ratio))
+        if width * im.height <= height * im.width: # integer arithmetic: a float ratio can leave the binding axis one pixel short
+            im = resize(im, width, im.height * width // im.width)
+        else:
+            im = resize(im, im.width * height // im.height, height)
         res = Image.new(im.mode, (width, height), color=color)
         res.paste(im, box=((width - im.width)//2, (height - im.height)//2))
         return res
