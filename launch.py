@@ -72,7 +72,8 @@ def get_custom_args():
         if 'PS1' in env:
             del env['PS1']
         log.trace(f'Environment: {installer.print_dict(env)}')
-    env = [f'{k}={v}' for k, v in os.environ.items() if k.startswith('SD_')]
+    secret_env = [f"SD_{name.replace('_', '').upper()}" for name in installer.secret_args] # SD_AUTH
+    env = [f'{k}=***' if (k in secret_env and v) else f'{k}={v}' for k, v in os.environ.items() if k.startswith('SD_')]
     ld = [f'{k}={v}' for k, v in os.environ.items() if k.startswith('LD_')]
     log.debug(f'Flags: sd={env} ld={ld}')
     rec('args')
