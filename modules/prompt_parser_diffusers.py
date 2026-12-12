@@ -495,6 +495,20 @@ def normalize_prompt(pairs: list):
     return pairs
 
 
+def pad_encoder_embeds(embeds, providers, zeros_pad, device):
+    """pads the embeds of each text encoder with empty chunks to the longest one, so that they can be joined along the feature axis"""
+    max_token_count = max(embed.shape[1] for embed in embeds)
+    for i, embed in enumerate(embeds):
+        if embed.shape[1] < max_token_count:
+            if zeros_pad:
+                empty = torch.zeros((1, 77, embed.shape[2]), device=embed.device, dtype=embed.dtype)
+            else:
+                empty = providers[i].get_embeddings_for_weighted_prompt_fragments(text_batch=[[""]], fragment_weights_batch=[[1]], should_return_tokens=False, device=device)
+            empty = empty.to(device=embed.device, dtype=embed.dtype).repeat(embed.shape[0], (max_token_count - embed.shape[1]) // empty.shape[1], 1)
+            embeds[i] = torch.cat([embed, empty], dim=1)
+    return embeds
+
+
 def get_prompts_with_weights(pipe, prompt: str, prompt_mean_norm=None):
     t0 = time.time()
     manager = DiffusersTextualInversionManager(pipe, pipe.tokenizer or pipe.tokenizer_2)
@@ -663,7 +677,7 @@ def get_weighted_text_embeddings(pipe, prompt: str = "", neg_prompt: str = "", c
 
     _zeros_pad = diffusers_zeros_prompt_pad if diffusers_zeros_prompt_pad is not None else shared.opts.diffusers_zeros_prompt_pad
     _te_pooled = te_pooled_embeds if te_pooled_embeds is not None else shared.opts.te_pooled_embeds
-    if prompt != prompt_2:
+    if prompt != prompt_2 or neg_prompt.strip() != neg_prompt_2.strip(): # a 'TE2:' section in either prompt; split_prompts returns ' ' for an empty second prompt
         ps = [get_prompts_with_weights(pipe, p, prompt_mean_norm=prompt_mean_norm) for p in [prompt, prompt_2]]
         ns = [get_prompts_with_weights(pipe, p, prompt_mean_norm=prompt_mean_norm) for p in [neg_prompt, neg_prompt_2]]
     else:
@@ -753,6 +767,9 @@ def get_weighted_text_embeddings(pipe, prompt: str = "", neg_prompt: str = "", c
                 negative_pooled_prompt_embeds = None
         debug(f'Prompt: pooled shape={pooled_prompt_embeds[0].shape if pooled_prompt_embeds is not None else None} time={(time.time() - t0):.3f}')
 
+    if len(prompt_embeds) > 1: # a 'TE2:' section or BREAK in the text of one encoder only can need another chunk count than the other encoder
+        prompt_embeds = pad_encoder_embeds(prompt_embeds, embedding_providers, _zeros_pad, device)
+        negative_prompt_embeds = pad_encoder_embeds(negative_prompt_embeds, embedding_providers, _zeros_pad, device)
     prompt_embeds = torch.cat(prompt_embeds, dim=-1) if len(prompt_embeds) > 1 else prompt_embeds[0]
     negative_prompt_embeds = torch.cat(negative_prompt_embeds, dim=-1) if len(negative_prompt_embeds) > 1 else \
         negative_prompt_embeds[0]
