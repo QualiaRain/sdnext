@@ -59,7 +59,11 @@ def create_setting_component(key, is_quicksettings=False):
 
     info = shared.opts.data_labels[key]
     t = type(info.default)
-    args = (info.component_args() if callable(info.component_args) else info.component_args) or {}
+    try:
+        args = (info.component_args() if callable(info.component_args) else info.component_args) or {}
+    except Exception as e:
+        log.error(f'Error creating setting: {key} {e}')
+        return None
     if 'settings' in shared.opts.ui_disabled:
         args['visible'] = False
     if info.component is not None:
@@ -105,6 +109,7 @@ def create_setting_component(key, is_quicksettings=False):
             log.error(f'Quicksetting: component={res} {e}')
         if dirty_indicator is not None:
             dirty_indicator.click(fn=lambda: shared.opts.get_default(key), _js=f'() => resetLoadedSettings(["{key}"])', outputs=[res], show_progress='hidden') # _js: apply the reset even when the default equals the value this page loaded
+    if not is_quicksettings:
         dirtyable_setting.__exit__()
 
     return res
@@ -319,7 +324,7 @@ def create_ui(disabled_tabs=None):
                                         component = create_setting_component(key)
                                         shared.settings_components[key] = component
                                         current_items.append(key)
-                                        components.append(component)
+                                        components.append(component if component is not None else dummy_component) # a setting that failed to build is skipped by apply
                                         settings_keys.append(key)
                         create_dirty_indicator(section_id, current_items, elem_id=f"settings_section_indicator_{section_id}") # own prefix: a section id can equal an option key (extra_networks), whose per-key indicator is modification_indicator_{key}
                 components_count = len(components)
@@ -411,6 +416,8 @@ def create_quicksettings(interfaces):
                 quicksetting_components.append(component)
                 quicksetting_keys.append(k)
                 shared.settings_components[k] = component
+            quicksetting_keys = [k for k, component in zip(quicksetting_keys, quicksetting_components, strict=True) if component is not None] # a quick setting that failed to build is left out of the reset
+            quicksetting_components = [component for component in quicksetting_components if component is not None]
             quicksetting_keys = gr.State(value=','.join(quicksetting_keys), elem_id="quicksettings_keys")
             btn_reset = ui_components.ToolButton(value=ui_symbols.clear, visible=True, elem_id="quicksettings_clear")
             btn_reset.click(fn=reset_quicksettings, inputs=[quicksetting_keys], outputs=quicksetting_components)
@@ -443,6 +450,8 @@ def create_quicksettings(interfaces):
 
         for k, _item in quicksettings_list:
             component = shared.settings_components[k]
+            if component is None:
+                continue
             info = shared.opts.data_labels[k]
             if isinstance(component, gr.components.Textbox):
                 change_handlers = [component.blur, component.submit]
@@ -537,7 +546,7 @@ def create_quicksettings(interfaces):
             inputs=[shared.settings_components['sd_model_checkpoint']],
             outputs=[shared.settings_components['sd_model_checkpoint']],
         )
-        component_keys = [k for k in shared.opts.data_labels.keys() if k in shared.settings_components]
+        component_keys = [k for k in shared.opts.data_labels.keys() if shared.settings_components.get(k) is not None] # one update per output component
 
         def get_settings_values():
             updates = [get_value_for_setting(key) for key in component_keys]
@@ -546,7 +555,7 @@ def create_quicksettings(interfaces):
         ui_app.load(
             fn=get_settings_values,
             inputs=[],
-            outputs=[settings_loaded] + [shared.settings_components[k] for k in component_keys if shared.settings_components[k] is not None],
+            outputs=[settings_loaded] + [shared.settings_components[k] for k in component_keys],
             queue=False,
         )
 
