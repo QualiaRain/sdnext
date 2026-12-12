@@ -477,6 +477,12 @@ class XYZGridScript(scripts_manager.Script):
             from modules.control import run
             if 'control' in getattr(p, 'ops', []) and run.pipe_pending is not None: # control units wait for a checkpoint of the model axis and none loaded: the request reports that, where its own batch loop would make an image on the selected model without the units
                 p.n_iter = 0
+            elif len(failed) > 0 and not stopped: # every cell failed: the request returns this empty result with the first cell's error, as a failed plain request does, where its own batch loop would make an image with none of the axis values
+                p.n_iter = 1 # as below: the cells ran every batch
+                processed.xyz_failed = True
+                xyz_results_cache = processed
+                p.xyz_results = processed
+                p.xyz_error = failed[0]
             return processed # something broke, no further handling needed.
 
         have_grid = 1 if include_grid else 0
@@ -540,7 +546,7 @@ class XYZGridScript(scripts_manager.Script):
     def process_images(self, p, *args): # pylint: disable=W0221, W0613
         if getattr(p, 'xyz_results', None) is not xyz_results_cache: # the cached grid is not this request's: its own process hook failed or did not run
             return None
-        if xyz_results_cache is not None and len(xyz_results_cache.images) > 0:
+        if xyz_results_cache is not None and (len(xyz_results_cache.images) > 0 or getattr(xyz_results_cache, 'xyz_failed', False)): # a grid whose every cell failed returns no image
             p.detailer_enabled = False
             p.color_corrections = None
             # p.scripts = None
