@@ -29,11 +29,11 @@ class LoopbackScript(scripts_manager.Script):
 
     def run(self, p, loops, final_denoising_strength, denoising_curve, randomize_seed): # pylint: disable=arguments-differ
         processing.fix_seed(p)
-        request = (p.denoising_strength, p.seed)
+        request = (p.denoising_strength, p.seed, p.n_iter)
         try:
             return self.run_loops(p, loops, final_denoising_strength, denoising_curve, randomize_seed)
         finally:
-            p.denoising_strength, p.seed = request # a list of inputs, as in the img2img batch tab, runs this script again on the same p: each run starts from the request's strength and seed, not from where the last loop left them
+            p.denoising_strength, p.seed, p.n_iter = request # a list of inputs, as in the img2img batch tab or the control tab, runs this script again on the same p: each run starts from the request's strength, seed and batch count, not from where the last loop left them
 
     def run_loops(self, p, loops, final_denoising_strength, denoising_curve, randomize_seed):
         initial_batch_count = p.n_iter
