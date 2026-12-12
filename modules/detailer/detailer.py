@@ -482,6 +482,7 @@ class Detailer():
                 pc.enable_hr = False
                 pc.do_not_save_samples = True
                 pc.do_not_save_grid = True
+                pc.include_mask = False # the pass result must be the picture alone: with a mask it is [mask, picture] and the mask would replace the picture
                 # set recursion flag to avoid nested detailer calls
                 pc.recursion = True
 
