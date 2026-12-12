@@ -181,7 +181,9 @@ def restore_checkpoint(p, selected):
 
 
 def terminate(msg):
+    global original_pipeline # pylint: disable=global-statement
     restore_pipeline()
+    original_pipeline = None # the run has ended, as where control_run ends
     log.error(f'Control terminated: {msg}')
     return msg
 
@@ -587,7 +589,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     if scheduler != 'none':
         log.debug('Scheduler: start task')
-    global pipe, pipe_pending # pylint: disable=global-statement
+    global pipe, pipe_pending, original_pipeline # pylint: disable=global-statement
     if 'refine' in state:
         enable_hr = True
 
@@ -1043,6 +1045,7 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     p.close()
     restore_pipeline()
+    original_pipeline = None # the run has ended: the restore hook stays on a model that ran without units, and a later request must not get this object back, which lacks the parts the loaded model is given after (a VAE selected in settings or by an xyz axis)
     pipe_pending = None # no later checkpoint of this run loaded
     debug_log(f'Ready: {image_txt}')
 
