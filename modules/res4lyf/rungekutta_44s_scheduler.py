@@ -100,7 +100,17 @@ class RungeKutta44Scheduler(SchedulerMixin, ConfigMixin):
         self.num_inference_steps = num_inference_steps
 
         # 1. Base sigmas
-        timesteps = np.linspace(0, self.config.num_train_timesteps - 1, num_inference_steps, dtype=float)[::-1].copy()
+        if self.config.timestep_spacing == "linspace":
+            timesteps = np.linspace(0, self.config.num_train_timesteps - 1, num_inference_steps, dtype=float)[::-1].copy()
+        elif self.config.timestep_spacing == "leading":
+            step_ratio = self.config.num_train_timesteps // num_inference_steps
+            timesteps = (np.arange(0, num_inference_steps) * step_ratio).round()[::-1].copy().astype(float)
+        elif self.config.timestep_spacing == "trailing":
+            step_ratio = self.config.num_train_timesteps / num_inference_steps
+            timesteps = (np.arange(self.config.num_train_timesteps, 0, -step_ratio)).round().copy().astype(float)
+            timesteps -= 1
+        else:
+            raise ValueError(f"timestep_spacing must be one of 'linspace', 'leading', or 'trailing', got {self.config.timestep_spacing}")
         sigmas = np.array(((1 - self.alphas_cumprod) / self.alphas_cumprod) ** 0.5)
         if self.config.interpolation_type == "linear":
             sigmas = np.interp(timesteps, np.arange(len(sigmas)), sigmas)
@@ -117,6 +127,22 @@ class RungeKutta44Scheduler(SchedulerMixin, ConfigMixin):
             min_inv_rho = sigma_min ** (1 / rho)
             max_inv_rho = sigma_max ** (1 / rho)
             sigmas = (max_inv_rho + ramp * (min_inv_rho - max_inv_rho)) ** rho
+        elif self.config.use_exponential_sigmas:
+            from .scheduler_utils import get_sigmas_exponential
+            sigma_min = self.config.sigma_min if self.config.sigma_min is not None else sigmas[-1]
+            sigma_max = self.config.sigma_max if self.config.sigma_max is not None else sigmas[0]
+            sigmas = get_sigmas_exponential(num_inference_steps, sigma_min, sigma_max, dtype=torch.float64).numpy()
+        elif self.config.use_beta_sigmas:
+            from .scheduler_utils import get_sigmas_beta
+            sigma_min = self.config.sigma_min if self.config.sigma_min is not None else sigmas[-1]
+            sigma_max = self.config.sigma_max if self.config.sigma_max is not None else sigmas[0]
+            sigmas = get_sigmas_beta(num_inference_steps, sigma_min, sigma_max, dtype=torch.float64).numpy()
+        elif self.config.use_flow_sigmas:
+            sigmas = np.linspace(1.0, 1 / 1000, num_inference_steps)
+            if self.config.use_dynamic_shifting and mu is not None:
+                sigmas = mu * sigmas / (1 + (mu - 1) * sigmas)
+            elif self.config.shift is not None:
+                sigmas = self.config.shift * sigmas / (1 + (self.config.shift - 1) * sigmas)
 
         # 2. Add sub-step sigmas for multi-stage RK
         # RK4 has c = [0, 1/2, 1/2, 1]
