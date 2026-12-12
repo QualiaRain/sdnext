@@ -122,7 +122,7 @@ def apply_curly_braces_to_prompt(prompt, seed=-1):
     return prompt
 
 
-def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0, seed=-1, p: StableDiffusionProcessing | None = None):
+def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0, seed=-1, p: StableDiffusionProcessing | None = None): # pylint: disable=unused-argument
     if not_found is None:
         not_found = []
     if replaced is None:
@@ -130,13 +130,22 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
 
     def check_wildcard_files(prompt, wildcard, files, file_only=True):
         trimmed = wildcard.replace('\\', os.path.sep).replace('/', os.path.sep).strip().lower()
-        for file in files:
-            if file_only:
-                paths = [os.path.splitext(file)[0].lower(), os.path.splitext(os.path.basename(file).lower())[0]] # fullname and basename
+        folder = trimmed.endswith(os.path.sep) # the documented folder form: __color/__
+        trimmed = trimmed.strip(os.path.sep)
+        if len(trimmed) == 0: # an empty name, such as a fill-in blank ____, names no file
+            return prompt, False
+        root = os.path.join(files_cache.real_path(shared.opts.wildcards_dir) or '', '')
+        def relname(file):
+            return os.path.splitext(file[len(root):] if file.startswith(root) else os.path.basename(file))[0].lower() # path under the wildcards folder: folders above it never match
+        candidates = sorted(files, key=lambda file: relname(file) != trimmed) if file_only and os.path.sep in trimmed else files # nsp/color.txt under the wildcards folder before a deeper pack/nsp/color.txt
+        for file in candidates:
+            name = relname(file)
+            if file_only and not folder:
+                matched = name == trimmed or name.endswith(os.path.sep + trimmed) # the base name, or the path ending in folder and file name
             else:
-                paths = [os.path.splitext(p.lower())[0] for p in os.path.normpath(file).split(os.path.sep)] # every path component
-            paths.insert(0, os.path.splitext(file)[0].lower())
-            if (trimmed in paths) or (os.path.sep in trimmed and trimmed in paths[0]):
+                folders = os.path.sep + os.path.dirname(name) + os.path.sep
+                matched = os.path.sep + trimmed + os.path.sep in folders # a folder under the wildcards folder
+            if matched:
                 try:
                     with open(file, encoding='utf-8') as f:
                         lines = f.readlines()
@@ -158,7 +167,7 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
         return check_wildcard_files(prompt, wildcard, files, file_only=False)
 
     def get_wildcards(prompt):
-        matches = re.findall(r'__(.*?)__', prompt, re.DOTALL)
+        matches = re.findall(r'__(.*?)__', prompt)
         matches = [m for m in matches if m not in not_found]
         # matches = [m for m in matches if m not in replaced]
         return matches
