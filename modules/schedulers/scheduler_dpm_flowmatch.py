@@ -20,16 +20,18 @@ class BatchedBrownianTree:
         import torchsde
         t0, t1, self.sign = self.sort(t0, t1)
         w0 = kwargs.get("w0", torch.zeros_like(x))
+        n = x.shape[0]
         if seed is None:
-            seed = [torch.randint(0, 2**63 - 1, []).item()]
-        seed = [s.initial_seed() if isinstance(s, torch.Generator) else s for s in seed]
-        self.batched = True
-        try:
-            assert len(seed) == x.shape[0]
-            w0 = w0[0]
-        except TypeError:
+            seed = []
+        elif not isinstance(seed, (list, tuple)):
             seed = [seed]
-            self.batched = False
+        seed = [s.initial_seed() if isinstance(s, torch.Generator) else s for s in seed]
+        if len(seed) == 0: # unseeded: one random seed for each item of the batch
+            seed = [torch.randint(0, 2**63 - 1, []).item() for _ in range(n)]
+        elif len(seed) != n: # one seed or a list of another length: the rest of the batch follows with consecutive seeds
+            seed = [seed[i % len(seed)] + i // len(seed) for i in range(n)]
+        self.batched = True
+        w0 = w0[0]
         self.trees = [
             torchsde.BrownianInterval(
                 t0=t0,
