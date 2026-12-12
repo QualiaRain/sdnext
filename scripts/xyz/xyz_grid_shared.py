@@ -82,6 +82,8 @@ def apply_options(p, x, xs):
         found = 'existing' if v in shared.opts.data else 'new'
         set_option(k, v)
         log.debug(f'XYZ grid apply options: type={found} {k}={type(v)}:{v} ')
+        if k in model_options: # these act on the loaded model only when they are applied: written alone, they change nothing until a later load
+            model_options[k](p, v, xs)
 
 
 def apply_setting(field):
@@ -339,6 +341,9 @@ def apply_vae(p, x, xs):
     remember_option('sd_vae') # the file is loaded onto the model while the option stays as it was: this tells the settings helper to load the VAE the option names again
     reload_model(p, lambda: sd_vae.reload_vae_weights(shared.sd_model, vae_file=find_vae(x)))
     log.debug(f'XYZ grid apply VAE: "{x}"')
+
+
+model_options = {'sd_vae': apply_vae, 'sdnq_quantize_weights_mode': apply_sdnq_quant, 'sdnq_quantize_weights_mode_te': apply_sdnq_quant_te} # options the server options axis applies as their own axes do
 
 
 def apply_axes(p, axes: list):
