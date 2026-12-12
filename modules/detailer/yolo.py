@@ -12,6 +12,13 @@ load_lock = threading.Lock()
 default_model = 'yolo11m' # runs when no detector is named
 
 
+class Failed(list):
+    """No detections because the inference raised: an empty list for callers that carry on without detections, with the error for the one that reports it"""
+    def __init__(self, error: str = ''):
+        super().__init__()
+        self.error = error
+
+
 def dependencies():
     from installer import install
     install('ultralytics==8.4.67', ignore=True, quiet=True)
@@ -113,7 +120,7 @@ def predict(
             model.to('cpu')
     except Exception as e:
         log.error(f'Detailer predict: {e}')
-        return result
+        return Failed(str(e))
 
     classes = detailer_opt(p, 'detailer_classes') or ''
     desired = classes.split(',')

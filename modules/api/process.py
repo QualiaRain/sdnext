@@ -158,6 +158,8 @@ class APIProcess:
             name = req.model or yolo.default_model
             if name not in shared.detailer.models: # the yolo loader logs a load failure and returns no detections, the same as nothing found
                 return JSONResponse(status_code=500, content={"error": f"Detect model failed to load: id={name}"})
+            if isinstance(items, yolo.Failed): # the detector loaded and its inference raised: logged, and no detections, the same as nothing found
+                return JSONResponse(status_code=500, content={"error": f"Detect model failed to run: id={name}"})
         return ResFace(classes=classes, labels=labels, scores=scores, boxes=boxes, images=images)
 
     def post_detail(self, req: models.ReqDetail):
