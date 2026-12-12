@@ -253,6 +253,9 @@ def process_base(p: processing.StableDiffusionProcessing):
             if hasattr(shared.sd_model, 'tgate') and getattr(p, 'gate_step', -1) > 0:
                 base_args['gate_step'] = p.gate_step
                 result = shared.sd_model.tgate(**base_args) # pylint: disable=not-callable
+            elif base_args.get('strength', None) == 0 and base_args.get('mask_image', None) is not None: # nothing to denoise: inpaint pipelines refuse zero steps, the input stays the output as for img2img
+                log.debug(f'Pipeline: cls={shared.sd_model.__class__.__name__} strength=0 inpaint skipped')
+                result = SimpleNamespace(images=[])
             else:
                 taskid = shared.state.begin('Inference')
                 try:
