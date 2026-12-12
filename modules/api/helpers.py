@@ -59,7 +59,7 @@ def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mod
         # from modules import errors
         # errors.display(e, 'API cannot decode image')
         if not quiet:
-            raise HTTPException(status_code=500, detail="Invalid encoded image") from e
+            raise HTTPException(status_code=400, detail="Invalid encoded image") from e # data the client sent that cannot be decoded is a client error, like an unknown upload reference
         return None
 
 

@@ -313,6 +313,8 @@ class APIProcess:
         """Upscale or postprocess a batch of images using the configured upscaler pipeline."""
         reqDict, script_args = self.set_upscalers(req)
         image_list = reqDict.pop('imageList', [])
+        if not image_list: # nothing to process is a client error, not a failed run
+            raise HTTPException(status_code=400, detail="Image list is empty")
         image_folder = [helpers.decode_base64_to_image(x.data) for x in image_list]
         with self.queue_lock:
             result = postprocessing.run_extras(extras_mode=1, image_folder=image_folder, image="", input_dir="", output_dir="", video="", save_output=False, script_args=script_args, **reqDict)
