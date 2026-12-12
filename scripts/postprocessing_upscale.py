@@ -7,6 +7,19 @@ import modules.ui_symbols as symbols
 from modules.logger import log
 
 
+def resolve_name(name):
+    """listed upscaler name for a name that matches case-insensitively and with '-' as ' ', as resize_image matches; None for a latent upscaler, which takes latents, not images"""
+    if not name:
+        return name
+    if name not in [x.name for x in shared.sd_upscalers]: # an exact name wins over a name that only matches loosely
+        key = name.lower().replace('-', ' ')
+        name = next(iter([x.name for x in shared.sd_upscalers if x.name.lower().replace('-', ' ') == key]), name)
+    if name.lower().startswith('latent'):
+        log.warning(f'Upscale: upscaler="{name}" latent upscalers do not apply to images')
+        return None
+    return name
+
+
 class ScriptPostprocessingUpscale(scripts_postprocessing.ScriptPostprocessing):
     name = "Upscale"
     order = 1000
@@ -78,6 +91,7 @@ class ScriptPostprocessingUpscale(scripts_postprocessing.ScriptPostprocessing):
     def process(self, pp: scripts_postprocessing.PostprocessedImage, upscale_mode=1, upscale_by=2.0, upscale_to_width=None, upscale_to_height=None, upscale_crop=False, upscaler_1_name=None, upscaler_2_name=None, upscaler_2_visibility=0.0): # pylint: disable=arguments-differ
         if upscaler_1_name == "None":
             upscaler_1_name = None
+        upscaler_1_name = resolve_name(upscaler_1_name)
         if not upscaler_1_name:
             return
         upscaler1 = next(iter([x for x in shared.sd_upscalers if x.name == upscaler_1_name]), None)
@@ -93,6 +107,7 @@ class ScriptPostprocessingUpscale(scripts_postprocessing.ScriptPostprocessing):
 
         if upscaler_2_name == "None":
             upscaler_2_name = None
+        upscaler_2_name = resolve_name(upscaler_2_name)
         upscaler2 = next(iter([x for x in shared.sd_upscalers if x.name == upscaler_2_name and x.name != "None"]), None)
         if not upscaler2 and (upscaler_2_name is not None):
             log.warning(f"Could not find upscaler: {upscaler_2_name or '<empty string>'}")
@@ -123,6 +138,7 @@ class ScriptPostprocessingUpscaleSimple(ScriptPostprocessingUpscale):
     def process(self, pp: scripts_postprocessing.PostprocessedImage, upscale_by=2.0, upscaler_name=None): # pylint: disable=arguments-differ
         if upscaler_name is None or upscaler_name == "None":
             return
+        upscaler_name = resolve_name(upscaler_name)
         upscaler1 = next(iter([x for x in shared.sd_upscalers if x.name == upscaler_name]), None)
         if upscaler1 is None:
             log.debug(f"Upscaler not found: {upscaler_name}")

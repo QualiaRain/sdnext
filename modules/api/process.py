@@ -298,6 +298,16 @@ class APIProcess:
         return result
 
     def set_upscalers(self, req: dict):
+        for name in (req.upscaler_1, req.upscaler_2 if req.extras_upscaler_2_visibility > 0 else None): # an upscaler that cannot run would answer 200 with the image unchanged
+            if name in (None, '', 'None'):
+                continue
+            key = name.lower().replace('-', ' ')
+            if key not in [x.name.lower().replace('-', ' ') for x in shared.sd_upscalers]:
+                from modules.modelloader import load_upscalers # pick up model files added since the list was built
+                load_upscalers()
+            usable = [x.name for x in shared.sd_upscalers if not x.name.lower().startswith('latent')]
+            if key not in [x.lower().replace('-', ' ') for x in usable]:
+                raise HTTPException(status_code=400, detail=f"Invalid upscaler: {name}, needs to be one of these: {' , '.join(usable)}")
         reqDict = vars(req)
         script_args = reqDict.pop('script_args', None)
         reqDict['extras_upscaler_1'] = reqDict.pop('upscaler_1', None)
