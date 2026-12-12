@@ -472,11 +472,9 @@ class StyleDatabase:
         if seeds is None or not isinstance(seeds, list):
             log.error(f'Styles invalid seeds: {seeds}')
             return prompts, negatives
-        if p is not None:
-            if p.all_templates is None or len(p.all_templates) < len(prompts):
-                p.all_templates = prompts
-            if p.all_negative_templates is None or len(p.all_negative_templates) < len(negatives):
-                p.all_negative_templates = negatives
+        if p is not None: # new lists on every call: copies of p, such as the cells of an xyz grid, share the lists of the first call
+            p.all_templates = list(prompts)
+            p.all_negative_templates = list(negatives)
 
         jobid = shared.state.begin('Styles')
         parsed_positive = []
