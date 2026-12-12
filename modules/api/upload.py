@@ -76,8 +76,8 @@ def put_upload(request: Request,
               ) -> ResUpload:
     fn = check_file(filename, path, overwrite)
     try:
-        from asyncio import run
-        content = run(request.body())
+        from anyio import from_thread
+        content = from_thread.run(request.body) # read on the server loop: a new loop in this worker thread waits forever when the body arrives after the headers
         with open(fn, 'wb') as f:
             f.write(content)
         res = ResUpload(input=filename, output=fn, mime=filetype, size=len(content), overwrite=len(overwrite) > 0)
