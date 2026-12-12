@@ -753,6 +753,13 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
             crop_mask = mask.crop(crop_region)
             self.image_mask = images.resize_image(resize_mode=3, im=crop_mask, width=self.width, height=self.height) # the same geometry as the init crop below
             self.paste_to = (x1, y1, x2-x1, y2-y1)
+        elif self.image_mask is not None and self.resize_mode == 4 and self.image_mask.size != (self.width, self.height): # full image inpaint with outpaint: the mask is placed like the image and the border outpaint adds is masked
+            fitted = images.resize_image(resize_mode=3, im=self.image_mask.convert('L'), width=self.width, height=self.height)
+            area = images.resize_image(resize_mode=3, im=Image.new('L', self.image_mask.size, 255), width=self.width, height=self.height)
+            self.image_mask = Image.composite(fitted, Image.new('L', fitted.size, 255), area.point(lambda x: 255 if x == 255 else 0))
+            np_mask = np.array(self.image_mask)
+            np_mask = np.clip((np_mask.astype(np.float32)) * 2, 0, 255).astype(np.uint8)
+            self.mask_for_overlay = Image.fromarray(np_mask)
         elif self.image_mask is not None: # full image inpaint
             self.image_mask = images.resize_image(resize_mode=self.resize_mode, im=self.image_mask, width=self.width, height=self.height)
             np_mask = np.array(self.image_mask)
