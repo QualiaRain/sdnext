@@ -65,6 +65,8 @@ def readfile(filename: str | os.PathLike[str], silent: bool = False, error: bool
         try:
             t0 = time.time()
             b = read_bytes(filename)
+            if b.startswith(b"\xef\xbb\xbf"): # UTF-8 byte order mark, written by Windows PowerShell 5 and some editors: orjson refuses it
+                b = b[3:]
             if len(b) == 0:
                 if not silent:
                     log.warning(f'Read: file="{filename}" empty')

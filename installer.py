@@ -2186,7 +2186,7 @@ def read_options():
     t_start = time.time()
     global opts # pylint: disable=global-statement
     if args.config and os.path.isfile(args.config):
-        with open(args.config, encoding="utf8") as file:
+        with open(args.config, encoding="utf-8-sig") as file: # utf-8-sig also reads a file with a byte order mark
             try:
                 opts = json.load(file)
                 if type(opts) is str:
@@ -2197,7 +2197,7 @@ def read_options():
             log.error(f'Error reading options file: {args.config} type={type(opts).__name__} not an object')
             opts = {}
     if args.secrets and os.path.isfile(args.secrets):
-        with open(args.secrets, encoding="utf8") as file:
+        with open(args.secrets, encoding="utf-8-sig") as file: # utf-8-sig also reads a file with a byte order mark
             try:
                 secrets = json.load(file)
                 if type(secrets) is str:
