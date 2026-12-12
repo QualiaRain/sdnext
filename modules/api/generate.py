@@ -163,6 +163,8 @@ class APIGenerate:
             populate.sampler_index = None  # prevent a warning later on
         args = self.sanitize_args(populate)
         send_images = args.pop('send_images', True)
+        if len(init_images) == 0 and selectable_scripts is None and 'init_images' not in (getattr(img2imgreq, 'extra', None) or {}): # an empty list would run txt2img; a selectable script such as the folder batch brings its own images
+            return JSONResponse(status_code=400, content={"error": "Init image is none"})
         with self.queue_lock:
             p = StableDiffusionProcessingImg2Img(sd_model=shared.sd_model, **args)
             if p.abort: # the request's sd_model_checkpoint matches no checkpoint: nothing would run and the answer would be 200 with no images
