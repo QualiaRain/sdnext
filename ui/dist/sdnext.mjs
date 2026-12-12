@@ -11973,6 +11973,9 @@ function currentImageResolutionimg2img(_a, _b, scaleBy) {
   const img = gradioApp().querySelector('#mode_img2img > div[style="display: block;"] img');
   return img ? [img.naturalWidth, img.naturalHeight, scaleBy] : [0, 0, scaleBy];
 }
+function currentImageResolutiontxt2img(_a, _b, scaleBy) {
+  return [0, 0, scaleBy];
+}
 function currentImageResolutioncontrol(_a, _b, scaleBy) {
   if (window.kanvas) {
     const active2 = window.kanvas.stages?.getActiveStage();
@@ -12076,6 +12079,7 @@ window.consumeDesiredVAEName = consumeDesiredVAEName;
 window.consumeDesiredUNetName = consumeDesiredUNetName;
 window.getDesiredCheckpointName = getDesiredCheckpointName;
 window.currentImageResolutionimg2img = currentImageResolutionimg2img;
+window.currentImageResolutiontxt2img = currentImageResolutiontxt2img;
 window.currentImageResolutioncontrol = currentImageResolutioncontrol;
 window.updateImg2imgResizeToTextAfterChangingImage = updateImg2imgResizeToTextAfterChangingImage;
 window.create_submit_args = create_submit_args;
