@@ -50,7 +50,9 @@ def write_encoded_file(fn: str, encoded: bytes, exif_bytes: bytes | None, fmt: s
         encoded = avif_build_container(encoded, exif_bytes)
     with open(fn, 'wb') as f:
         f.write(encoded)
-    if exif_bytes and fmt in {'JPEG', 'WEBP'}:
+    if exif_bytes and fmt == 'JPEG' and len(exif_bytes) > 65533: # a jpeg exif segment holds at most 65533 bytes: keep the image without it, as the pillow save does
+        log.warning(f'Save: format=JPEG exif={len(exif_bytes)} max=65533 metadata too long for jpeg, saved without it')
+    elif exif_bytes and fmt in {'JPEG', 'WEBP'}:
         import piexif
         piexif.insert(exif_bytes, fn)
 

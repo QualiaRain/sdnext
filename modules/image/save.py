@@ -129,7 +129,9 @@ def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metad
             'optimize': True,
             'quality': shared.opts.jpeg_quality,
         }
-        if exif_bytes:
+        if exif_bytes and len(exif_bytes) > 65533: # a jpeg exif segment holds at most 65533 bytes and pillow refuses a longer one: save the image without it, the text stays in the txt file and the save log
+            log.warning(f'Save: format=JPEG exif={len(exif_bytes)} max=65533 text={len(exifinfo)} metadata too long for jpeg, saved without it')
+        elif exif_bytes:
             save_args['exif'] = exif_bytes
     elif fmt == 'WEBP':
         if image.mode == 'I;16':
