@@ -53,9 +53,16 @@ def apply_styles_to_prompt(prompt, styles):
 
 def select_from_weighted_list(inner: str) -> str:
     def _split_weight(p: str):
-        """Split 'name:weight' where the colon separator must not be inside brackets. Returns (name, wstr) or None."""
+        """Split 'name:weight' or 'name:weight:' where the colon separator must not be inside brackets. Returns (name, weight); text after the colon that is not a finite number stays part of the name."""
+        def _number(text: str):
+            try:
+                w = float(text)
+            except ValueError:
+                return None
+            return w if w - w == 0 else None # inf and nan are text, not weights
+
         depth = 0
-        last_colon = -1
+        colons = []
         for i, c in enumerate(p):
             if c in '<([{':
                 depth += 1
@@ -63,10 +70,15 @@ def select_from_weighted_list(inner: str) -> str:
                 if depth > 0:
                     depth -= 1
             elif c == ':' and depth == 0:
-                last_colon = i
-        if last_colon < 0:
+                colons.append(i)
+        if len(colons) == 0:
             return p, 1.0
-        return p[:last_colon].strip(), p[last_colon + 1:].strip()
+        name, wstr = p[:colons[-1]].strip(), p[colons[-1] + 1:].strip()
+        if len(wstr) == 0: # a trailing colon: the documented 'name:weight:' form, otherwise the colon is dropped
+            w = _number(p[colons[-2] + 1:colons[-1]]) if len(colons) > 1 else None
+            return (p[:colons[-2]].strip(), w) if w is not None else (name, 1.0)
+        w = _number(wstr)
+        return (name, w) if w is not None else (p, 1.0) # 'style: anime' is one choice
 
     if not inner or len(inner.strip()) == 0:
         return ''
@@ -75,16 +87,19 @@ def select_from_weighted_list(inner: str) -> str:
     weighted: dict[str, float] = {}
 
     for p in parts:
-        name, weight = _split_weight(p)
-        try:
-            w = float(weight)
-        except Exception:
-            w = 1.0
+        name, w = _split_weight(p)
         weighted[name] = weighted.get(name, 0.0) + max(0.0, w)
 
     W = sum(weighted.values())
-    if len(weighted) == 0 or W <= 0.0:
+    if len(weighted) == 0:
         return inner
+    if W == float('inf'): # finite weights whose sum overflows
+        top = max(weighted.values())
+        weighted = {k: v / top for k, v in weighted.items()}
+        W = sum(weighted.values())
+    if W <= 0.0: # every weight is zero: equal chances
+        weighted = dict.fromkeys(weighted, 1.0)
+        W = float(len(weighted))
     weighted = {k: v / W for k, v in weighted.items()} # normalize to sum=1
     names, weights = zip(*weighted.items(), strict=False)
     choice = random.choices(names, weights=weights, k=1)[0]
