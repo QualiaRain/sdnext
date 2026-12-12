@@ -55,6 +55,7 @@ class LoopbackScript(scripts_manager.Script):
         first_seed = p.seed
         state.job_count = loops * initial_batch_count
         history = []
+        error = '' # of the first pass that failed: the passes after it begin their jobs with the error cleared
 
         def calculate_denoising_strength(loop):
             strength = initial_denoising_strength
@@ -85,6 +86,7 @@ class LoopbackScript(scripts_manager.Script):
                 if opts.img2img_color_correction:
                     p.color_corrections = initial_color_corrections
                 processed = processing.process_images(p)
+                error = error or state.error
                 if processed is None:
                     log.error("Loopback: processing output is none")
                     return Processed(p, [], None, None)
@@ -118,6 +120,8 @@ class LoopbackScript(scripts_manager.Script):
             if state.interrupted:
                 break
 
+        if error and not state.error:
+            state.error = error # reported with the result, as the failed batch of a plain request is
         if len(history) > 1:
             grid = images.image_grid(history, rows=1)
             if opts.grid_save and p.loopback_save_grid:
