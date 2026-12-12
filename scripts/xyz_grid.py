@@ -8,7 +8,7 @@ from itertools import permutations
 from PIL import Image
 import numpy as np
 import gradio as gr
-from scripts.xyz.xyz_grid_shared import str_permutations, list_to_csv_string, split_values, re_range # pylint: disable=no-name-in-module
+from scripts.xyz.xyz_grid_shared import str_permutations, list_to_csv_string, split_values, re_range, apply_axes # pylint: disable=no-name-in-module
 from scripts.xyz.xyz_grid_classes import axis_options, AxisOption, SharedSettingsStackHelper # pylint: disable=no-name-in-module
 from scripts.xyz.xyz_grid_draw import draw_xyz_grid # pylint: disable=no-name-in-module
 from modules import shared, errors, scripts_manager, images, video, processing
@@ -395,9 +395,7 @@ class XYZGridScript(scripts_manager.Script):
                 pc.seed = -1
                 processing.fix_seed(pc)
                 pc.all_seeds = None
-            x_opt.apply(pc, x, xs)
-            y_opt.apply(pc, y, ys)
-            z_opt.apply(pc, z, zs)
+            apply_axes(pc, [(x_opt, x, xs), (y_opt, y, ys), (z_opt, z, zs)])
             if interrupt_requested(): # while an axis value was applied, such as a model load
                 stopped = True
                 log.warning('XYZ grid: Interrupted')

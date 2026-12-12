@@ -341,6 +341,18 @@ def apply_vae(p, x, xs):
     log.debug(f'XYZ grid apply VAE: "{x}"')
 
 
+def apply_axes(p, axes: list):
+    """Apply a cell's axis values in the order given, except that a VAE axis waits for the axes that can load the model again: such a load puts back the VAE the options name."""
+    loads = (apply_checkpoint, apply_te, apply_sdnq_quant, apply_sdnq_quant_te)
+    axes = list(axes)
+    last = max((i for i, axis in enumerate(axes) if axis[0].apply in loads), default=-1)
+    first = next((i for i, axis in enumerate(axes) if axis[0].apply is apply_vae), last)
+    if first < last:
+        axes.insert(last, axes.pop(first))
+    for opt, x, xs in axes:
+        opt.apply(p, x, xs)
+
+
 def list_lora():
     import sys
     lora = [v for k, v in sys.modules.items() if k == 'networks' or k == 'modules.lora.lora_load'][0]
