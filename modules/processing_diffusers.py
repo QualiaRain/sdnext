@@ -531,6 +531,12 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
                     result = SimpleNamespace(**result)
                 outputs.append(result)
                 sd_models_compile.openvino_post_compile(op="refiner")
+                if getattr(result, 'images', None) is not None and len(result.images) == 0: # a pass shorter than one step (steps x strength below 1) returns no image: the base output is kept
+                    log.warning(f'Refiner: steps={refiner_args.get("num_inference_steps", None)} strength={refiner_args.get("strength", None)} no image returned, base image kept')
+                    outputs.pop()
+                    if 'refine' in p.ops:
+                        p.ops.remove('refine')
+                    break
             except AssertionError as e:
                 log.info(e)
             except RuntimeError as e:
@@ -585,7 +591,7 @@ def process_decode(p: processing.StableDiffusionProcessing, output):
         if (output.images is not None) and (len(output.images) > 0) and isinstance(output.images[0], Image.Image):
             sd_models.offload_ondemand(shared.sd_model) # in-pipe decode paths return materialized frames; the vae seam in processing_vae never runs
             return attach_audio(output.images, audio)
-        model = shared.sd_model if not is_refiner_enabled(p) else shared.sd_refiner
+        model = shared.sd_refiner if is_refiner_enabled(p) and ('refine' in p.ops) else shared.sd_model # a refiner pass that returned no image leaves the base latent, which only the base model decodes
         if not hasattr(model, 'vae'):
             if hasattr(model, 'pipe') and hasattr(model.pipe, 'vae'):
                 model = model.pipe
