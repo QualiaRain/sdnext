@@ -56,10 +56,18 @@ class ScriptPostprocessingUpscale(scripts_postprocessing.ScriptPostprocessing):
             return None
         if upscale_mode == 1:
             upscale_by = max(upscale_to_width / image.width, upscale_to_height / image.height)
+            if upscale_to_width * image.height >= upscale_to_height * image.width: # integer arithmetic: the binding axis is exactly the target
+                dest = (upscale_to_width, image.height * upscale_to_width // image.width)
+            else:
+                dest = (image.width * upscale_to_height // image.height, upscale_to_height)
             info["Postprocess upscale to"] = f"{upscale_to_width}x{upscale_to_height}"
         else:
+            dest = (int(image.width * upscale_by), int(image.height * upscale_by))
             info["Postprocess upscale by"] = upscale_by
         image = upscaler.scaler.upscale(image, upscale_by, upscaler.name)
+        if isinstance(image, Image.Image) and image.size != dest and dest[0] > 0 and dest[1] > 0: # an upscaler with a fixed factor or a truncated float size: resample to the requested size
+            from modules.image import sharpfin
+            image = sharpfin.resize(image, dest)
         if upscale_mode == 1 and upscale_crop:
             cropped = Image.new("RGB", (upscale_to_width, upscale_to_height))
             cropped.paste(image, box=(upscale_to_width // 2 - image.width // 2, upscale_to_height // 2 - image.height // 2))
