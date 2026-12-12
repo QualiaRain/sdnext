@@ -11,27 +11,34 @@ def env_flag(name, default=False):
     return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+def env_value(name, default=None):
+    value = os.environ.get(name)
+    if value is None or len(value.strip()) == 0: # an empty variable (SD_PORT= in compose and .env templates) counts as not set
+        return default
+    return value
+
+
 def get_argv():
     return shlex.split(" ".join(sys.argv[1:])) if "USED_VSCODE_COMMAND_PICKARGS" in os.environ else sys.argv[1:]
 
 
 def add_core_args(p):
-    p.add_argument("--ckpt", type=str, default=os.environ.get("SD_MODEL", None), help="Path to model checkpoint to load immediately, default: %(default)s")
+    p.add_argument("--ckpt", type=str, default=env_value("SD_MODEL", None), help="Path to model checkpoint to load immediately, default: %(default)s")
     p.add_argument("--data-dir", type=str, default=os.environ.get("SD_DATADIR", ''), help="Base path where all user data is stored, default: %(default)s")
-    p.add_argument("--models-dir", type=str, default=os.environ.get("SD_MODELSDIR", None), help="Base path where all models are stored, default: %(default)s")
-    p.add_argument("--embeddings-dir", type=str, default=os.environ.get("SD_EMBEDDINGSDIR", None), help="Base path where all embeddings are stored, default: %(default)s")
-    p.add_argument("--vae-dir", type=str, default=os.environ.get("SD_VAEDIR", None), help="Base path where all VAEs are stored, default: %(default)s")
-    p.add_argument("--lora-dir", type=str, default=os.environ.get("SD_LORADIR", None), help="Base path where all LoRAs are stored, default: %(default)s")
-    p.add_argument("--extensions-dir", type=str, default=os.environ.get("SD_EXTENSIONSDIR", None), help="Base path where all extensions are stored, default: %(default)s")
+    p.add_argument("--models-dir", type=str, default=env_value("SD_MODELSDIR", None), help="Base path where all models are stored, default: %(default)s")
+    p.add_argument("--embeddings-dir", type=str, default=env_value("SD_EMBEDDINGSDIR", None), help="Base path where all embeddings are stored, default: %(default)s")
+    p.add_argument("--vae-dir", type=str, default=env_value("SD_VAEDIR", None), help="Base path where all VAEs are stored, default: %(default)s")
+    p.add_argument("--lora-dir", type=str, default=env_value("SD_LORADIR", None), help="Base path where all LoRAs are stored, default: %(default)s")
+    p.add_argument("--extensions-dir", type=str, default=env_value("SD_EXTENSIONSDIR", None), help="Base path where all extensions are stored, default: %(default)s")
 
 
 def add_config_arg(p, data_dir):
-    p.add_argument("--config", type=str, default=os.environ.get("SD_CONFIG", os.path.join(data_dir, 'config.json')), help="Use specific server configuration file, default: %(default)s")
-    p.add_argument("--secrets", type=str, default=os.environ.get("SD_SECRETS", os.path.join(data_dir, 'secrets.json')), help="Use specific server secrets file, default: %(default)s")
+    p.add_argument("--config", type=str, default=env_value("SD_CONFIG", os.path.join(data_dir, 'config.json')), help="Use specific server configuration file, default: %(default)s")
+    p.add_argument("--secrets", type=str, default=env_value("SD_SECRETS", os.path.join(data_dir, 'secrets.json')), help="Use specific server secrets file, default: %(default)s")
 
 
 def add_compute_args(p):
-    p.add_argument("--device-id", type=str, default=os.environ.get("SD_DEVICEID", None), help="Select the default GPU device to use, default: %(default)s")
+    p.add_argument("--device-id", type=str, default=env_value("SD_DEVICEID", None), help="Select the default GPU device to use, default: %(default)s")
     p.add_argument("--use-cuda", default=env_flag("SD_USECUDA", False), action='store_true', help="Force use nVidia CUDA backend, default: %(default)s")
     p.add_argument("--use-ipex", default=env_flag("SD_USEIPEX", False), action='store_true', help="Force use Intel OneAPI XPU backend, default: %(default)s")
     p.add_argument("--use-rocm", default=env_flag("SD_USEROCM", False), action='store_true', help="Force use AMD ROCm backend, default: %(default)s")
@@ -44,27 +51,27 @@ def add_compute_args(p):
 
 
 def add_ui_args(p):
-    p.add_argument('--theme', type=str, default=os.environ.get("SD_THEME", None), help='Override UI theme')
-    p.add_argument('--locale', type=str, default=os.environ.get("SD_LOCALE", None), help='Override UI locale')
+    p.add_argument('--theme', type=str, default=env_value("SD_THEME", None), help='Override UI theme')
+    p.add_argument('--locale', type=str, default=env_value("SD_LOCALE", None), help='Override UI locale')
     p.add_argument("--enso", default=env_flag("SD_ENSO", False), action="store_true", help="Enable Enso frontend, default: %(default)s")
 
 
 def add_network_args(p):
     p.add_argument("--offline", default=env_flag("SD_OFFLINE", False), action='store_true', help="Enable offline mode, default: %(default)s")
-    p.add_argument("--server-name", type=str, default=os.environ.get("SD_SERVERNAME", None), help="Sets hostname of server, default: %(default)s")
-    p.add_argument("--tls-keyfile", type=str, default=os.environ.get("SD_TLSKEYFILE", None), help="Enable TLS and specify key file, default: %(default)s")
-    p.add_argument("--tls-certfile", type=str, default=os.environ.get("SD_TLSCERTFILE", None), help="Enable TLS and specify cert file, default: %(default)s")
+    p.add_argument("--server-name", type=str, default=env_value("SD_SERVERNAME", None), help="Sets hostname of server, default: %(default)s")
+    p.add_argument("--tls-keyfile", type=str, default=env_value("SD_TLSKEYFILE", None), help="Enable TLS and specify key file, default: %(default)s")
+    p.add_argument("--tls-certfile", type=str, default=env_value("SD_TLSCERTFILE", None), help="Enable TLS and specify cert file, default: %(default)s")
     p.add_argument("--tls-selfsign", action="store_true", default=env_flag("SD_TLSSELFSIGN", False), help="Enable TLS with self-signed certificates, default: %(default)s")
-    p.add_argument("--cors-origins", type=str, default=os.environ.get("SD_CORSORIGINS", None), help="Allowed CORS origins as comma-separated list, default: %(default)s")
-    p.add_argument("--cors-regex", type=str, default=os.environ.get("SD_CORSREGEX", None), help="Allowed CORS origins as regular expression, default: %(default)s")
-    p.add_argument('--subpath', type=str, default=os.environ.get("SD_SUBPATH", None), help='Customize the URL subpath for usage with reverse proxy')
+    p.add_argument("--cors-origins", type=str, default=env_value("SD_CORSORIGINS", None), help="Allowed CORS origins as comma-separated list, default: %(default)s")
+    p.add_argument("--cors-regex", type=str, default=env_value("SD_CORSREGEX", None), help="Allowed CORS origins as regular expression, default: %(default)s")
+    p.add_argument('--subpath', type=str, default=env_value("SD_SUBPATH", None), help='Customize the URL subpath for usage with reverse proxy')
     p.add_argument("--autolaunch", default=env_flag("SD_AUTOLAUNCH", False), action='store_true', help="Open the UI URL in the system's default browser upon launch")
-    p.add_argument("--auth", type=str, default=os.environ.get("SD_AUTH", None), help='Set access authentication like "user:pwd,user:pwd""')
-    p.add_argument("--auth-file", type=str, default=os.environ.get("SD_AUTHFILE", None), help='Set access authentication using file, default: %(default)s')
+    p.add_argument("--auth", type=str, default=env_value("SD_AUTH", None), help='Set access authentication like "user:pwd,user:pwd""')
+    p.add_argument("--auth-file", type=str, default=env_value("SD_AUTHFILE", None), help='Set access authentication using file, default: %(default)s')
     p.add_argument("--allowed-paths", nargs='+', default=[], type=str, required=False, help="add additional paths to paths allowed for web access")
     p.add_argument("--insecure", default=env_flag("SD_INSECURE", False), action='store_true', help="Enable extensions tab regardless of other options, default: %(default)s")
     p.add_argument("--listen", default=env_flag("SD_LISTEN", False), action='store_true', help="Launch web server using public IP address, default: %(default)s")
-    p.add_argument("--port", type=int, default=os.environ.get("SD_PORT", 7860), help="Launch web server with given server port, default: %(default)s")
+    p.add_argument("--port", type=int, default=env_value("SD_PORT", 7860), help="Launch web server with given server port, default: %(default)s")
 
 
 def add_diag_args(p):
@@ -74,12 +81,12 @@ def add_diag_args(p):
     p.add_argument('--safe', default=env_flag("SD_SAFE", False), action='store_true', help="Run in safe mode with no user extensions")
     p.add_argument('--test', default=env_flag("SD_TEST", False), action='store_true', help="Run test only and exit")
     p.add_argument('--version', default=False, action='store_true', help="Print version information")
-    p.add_argument("--monitor", type=float, default=float(os.environ.get("SD_MONITOR", -1)), help="Run memory monitor, default: %(default)s")
-    p.add_argument("--status", type=float, default=float(os.environ.get("SD_STATUS", -1)), help="Run server is-alive status, default: %(default)s")
+    p.add_argument("--monitor", type=float, default=float(env_value("SD_MONITOR", -1)), help="Run memory monitor, default: %(default)s")
+    p.add_argument("--status", type=float, default=float(env_value("SD_STATUS", -1)), help="Run server is-alive status, default: %(default)s")
 
 
 def add_log_args(p):
-    p.add_argument("--log", type=str, default=os.environ.get("SD_LOG", None), help="Set log file, default: %(default)s")
+    p.add_argument("--log", type=str, default=env_value("SD_LOG", None), help="Set log file, default: %(default)s")
     p.add_argument('--debug', default=not env_flag("SD_NODEBUG", False), action='store_true', help="Run with debug logging, default: %(default)s")
     p.add_argument("--trace", default=env_flag("SD_TRACE", False), action='store_true', help="Run with trace logging, default: %(default)s")
     p.add_argument("--profile", default=env_flag("SD_PROFILE", False), action='store_true', help="Run profiler, default: %(default)s")
@@ -108,7 +115,7 @@ def main_args():
     add_core_args(group_paths)
     group_config = parser.add_argument_group('Configuration')
     add_config_arg(group_config, data_path)
-    group_config.add_argument("--ui-config", type=str, default=os.environ.get("SD_UICONFIG", os.path.join(data_path, 'ui-config.json')), help="Use specific UI configuration file, default: %(default)s")
+    group_config.add_argument("--ui-config", type=str, default=env_value("SD_UICONFIG", os.path.join(data_path, 'ui-config.json')), help="Use specific UI configuration file, default: %(default)s")
     group_config.add_argument("--freeze", default=env_flag("SD_FREEZE", False), action='store_true', help="Disable editing settings")
     group_config.add_argument("--medvram", default=env_flag("SD_MEDVRAM", False), action='store_true', help="Split model stages and keep only active part in VRAM, default: %(default)s")
     group_config.add_argument("--lowvram", default=env_flag("SD_LOWVRAM", False), action='store_true', help="Split model components and keep only active part in VRAM, default: %(default)s")
@@ -142,7 +149,7 @@ def compatibility_args():
     group_compat.add_argument("--enable_insecure_extension_access", default=env_flag("SD_INSECURE", False), action='store_true', help=argparse.SUPPRESS)
     group_compat.add_argument("--use-cpu", nargs='+', default=[], type=str.lower, help=argparse.SUPPRESS)
     group_compat.add_argument("-f", action='store_true', help=argparse.SUPPRESS)  # allows running as root; implemented outside of webui
-    group_compat.add_argument('--vae', type=str, default=os.environ.get("SD_VAE", None), help=argparse.SUPPRESS)
+    group_compat.add_argument('--vae', type=str, default=env_value("SD_VAE", None), help=argparse.SUPPRESS)
     group_compat.add_argument("--ui-settings-file", type=str, help=argparse.SUPPRESS, default=os.path.join(data_path, 'config.json'))
     group_compat.add_argument("--ui-config-file", type=str, help=argparse.SUPPRESS, default=os.path.join(data_path, 'ui-config.json'))
     group_compat.add_argument("--hide-ui-dir-config", action='store_true', help=argparse.SUPPRESS, default=False)
@@ -158,7 +165,7 @@ def compatibility_args():
     group_compat.add_argument("--no-metadata", default=env_flag("SD_NOMETADATA", False), action='store_true', help=argparse.SUPPRESS)
     group_compat.add_argument("--precision", type=str, choices=["full", "autocast"], default="autocast", help=argparse.SUPPRESS)
     group_compat.add_argument("--upcast-sampling", default=env_flag("SD_UPCASTSAMPLING", False), action='store_true', help=argparse.SUPPRESS)
-    group_compat.add_argument("--hypernetwork-dir", type=str, default=os.environ.get("SD_HYPERNETWORKDIR", None), help=argparse.SUPPRESS)
+    group_compat.add_argument("--hypernetwork-dir", type=str, default=env_value("SD_HYPERNETWORKDIR", None), help=argparse.SUPPRESS)
     group_compat.add_argument("--share", default=env_flag("SD_SHARE", False), action="store_true", help=argparse.SUPPRESS)
 
 
@@ -169,7 +176,7 @@ def settings_args(opts, args):
     group_compat.add_argument("--allow-code", default=env_flag("SD_ALLOWCODE", False), action='store_true', help=argparse.SUPPRESS)
     group_compat.add_argument("--use-cpu", nargs='+', default=[], type=str.lower, help=argparse.SUPPRESS)
     group_compat.add_argument("-f", action='store_true', help=argparse.SUPPRESS)  # allows running as root; implemented outside of webui
-    group_compat.add_argument('--vae', type=str, default=os.environ.get("SD_VAE", None), help=argparse.SUPPRESS)
+    group_compat.add_argument('--vae', type=str, default=env_value("SD_VAE", None), help=argparse.SUPPRESS)
     group_compat.add_argument("--ui-settings-file", type=str, help=argparse.SUPPRESS, default=os.path.join(data_path, 'config.json'))
     group_compat.add_argument("--ui-config-file", type=str, help=argparse.SUPPRESS, default=os.path.join(data_path, 'ui-config.json'))
     group_compat.add_argument("--hide-ui-dir-config", action='store_true', help=argparse.SUPPRESS, default=False)
