@@ -159,6 +159,8 @@ class LangevinDynamicsScheduler(SchedulerMixin, ConfigMixin):
         temperature = self.config.temperature
         friction = self.config.friction
 
+        if generator is None: # pipelines pass none: a fixed generator keeps the schedule the same for every seed and batch position
+            generator = torch.Generator().manual_seed(0)
         for _ in range(num_inference_steps - 1):
             v = v - dt * friction * v - dt * grad_U(x) / 2
             x = x + dt * v
