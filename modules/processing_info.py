@@ -85,12 +85,11 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
             unet_hash = hashes.sha256_from_cache(shared.opts.sd_unet, f"unet/{shared.opts.sd_unet}")
             args["UNet hash"] = unet_hash[0:10] if unet_hash else None
 
-    if p.vae_type == 'Full':
+    from modules.vae import sd_vae_taesd
+    if p.vae_type == 'Full' or p.vae_type == 'Micro' or (p.vae_type == 'Tiny' and sd_vae_taesd.fallback): # images have no micro decode, and a tiny decoder that cannot be loaded falls back: both run the full decode
         args["VAE"] = (None if sd_vae.loaded_vae_file is None else os.path.splitext(os.path.basename(sd_vae.loaded_vae_file))[0])
     elif p.vae_type == 'Tiny':
         args["VAE"] = 'TAESD'
-    elif p.vae_type == 'Micro':
-        args["VAE"] = 'Micro'
     elif p.vae_type == 'Repa': # the decode type an sd_vae override of 'REPA-E' sets and the decode runs
         args["VAE"] = 'REPA-E'
     elif p.vae_type == 'Remote':

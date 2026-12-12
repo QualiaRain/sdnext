@@ -16,6 +16,7 @@ warned = False
 loaded_vae = None
 loaded_cls = None
 loaded_type = None
+fallback = False # the last load_failed() was true: that decode ran the full vae
 dtype = devices.dtype_vae if (devices.dtype_vae != torch.bfloat16) else torch.float16 # taesd does not play nice with bfloat16
 
 
@@ -95,11 +96,14 @@ def load_model():
 
 def load_failed():
     """Try to load the tiny decoder; True when that raised, for example because the decoder could not be downloaded"""
+    global fallback # pylint: disable=global-statement
     try:
         load_model()
     except Exception as e:
         log.error(f'Decode: type=Tiny error="{e}" fallback=full')
+        fallback = True
         return True
+    fallback = False
     return False
 
 

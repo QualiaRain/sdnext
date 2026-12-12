@@ -182,6 +182,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             log.warning(f"Override not found: refiner={p.override_settings.get('sd_model_refiner', None)}")
             p.override_settings.pop('sd_model_refiner', None)
             sd_models.reload_model_weights()
+        from modules.vae import sd_vae_taesd
+        sd_vae_taesd.fallback = False # set again by a tiny decode of this request: an infotext written before it, or by a request without one, records the tiny decoder as before
         if p.override_settings.get('sd_vae', None) is not None:
             if p.override_settings.get('sd_vae', None) == 'TAESD':
                 p.vae_type = 'Tiny'
@@ -189,6 +191,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             if p.override_settings.get('sd_vae', None) == 'REPA-E':
                 p.vae_type = 'Repa'
                 p.override_settings.pop('sd_vae', None)
+            if p.override_settings.get('sd_vae', None) in ('Micro', 'Remote') and p.override_settings['sd_vae'] not in sd_vae.vae_dict: # the other decode-type words the infotext writes; a vae file with that name is selected, as styles do
+                p.vae_type = p.override_settings.pop('sd_vae')
         if p.override_settings.get('Hires upscaler', None) is not None:
             p.enable_hr = True
         if len(p.override_settings.keys()) > 0:
