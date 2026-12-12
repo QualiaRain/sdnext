@@ -135,6 +135,16 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
             args['Resize mode'] = shared.resize_modes[p.resize_mode] if shared.resize_modes[p.resize_mode] != 'None' else None
         if args["Size"] is None:
             args["Size"] = args["Init image size"]
+    if 'inpaint' in p.ops and getattr(p, 'image_mask', None) is not None and 'Control' not in p.__class__.__name__: # the mask settings decide the pixels; the img2img tab sets these keys itself
+        mask_args = {
+            "Mask blur": getattr(p, 'mask_blur', None),
+            "Mask padding": getattr(p, 'inpaint_full_res_padding', None),
+            "Mask invert": 'invert' if getattr(p, 'inpainting_mask_invert', 0) else 'masked',
+            "Mask area": 'masked' if getattr(p, 'inpaint_full_res', False) else 'full',
+        }
+        for k, v in mask_args.items():
+            if k not in p.extra_generation_params:
+                args[k] = v
     if p.resize_mode_before != 0 and p.resize_name_before != 'None' and hasattr(p, 'init_images') and p.init_images is not None and len(p.init_images) > 0:
         args['Resize before'] = f"{p.width_before}x{p.height_before}"
         args['Resize mode before'] = p.resize_mode_before
