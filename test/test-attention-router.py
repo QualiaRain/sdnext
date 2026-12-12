@@ -533,7 +533,7 @@ def test_escape_hatch_bypasses_the_router():
 def test_reapply_options_cover_declared_backend_options():
     from modules import shared
     names = attention.reapply_options()
-    assert names[:2] == ['sdp_options'], names
+    assert names[:2] == ['sdp_options', 'cross_attention_optimization'], names
     declared = attention.registry.options()
     assert set(declared) <= set(names), (declared, names)
     assert attention.registry.backends['sdnq'].options and set(attention.registry.backends['sdnq'].options) <= set(declared)

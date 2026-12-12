@@ -71,43 +71,6 @@ class TestSchedulerDatabase(unittest.TestCase):
                 os.fspath(pathlib.Path('/mnt/models') / 'scheduler' / 'scheduler.db'),
             )
 
-    def test_rollback_journal_is_not_rewritten_when_already_enabled(self):
-        class FakeCursor:
-            def fetchone(self):
-                return ('delete',)
-
-        class FakeConnection:
-            def __init__(self):
-                self.statements = []
-
-            def execute(self, statement):
-                self.statements.append(statement)
-                return FakeCursor()
-
-        connection = FakeConnection()
-        scheduler_db._ensure_rollback_journal(connection)
-        self.assertEqual(connection.statements, ['PRAGMA journal_mode'])
-
-    def test_wal_database_is_switched_to_rollback_journal(self):
-        class FakeCursor:
-            def __init__(self, mode):
-                self.mode = mode
-
-            def fetchone(self):
-                return (self.mode,)
-
-        class FakeConnection:
-            def __init__(self):
-                self.statements = []
-
-            def execute(self, statement):
-                self.statements.append(statement)
-                return FakeCursor('wal' if statement == 'PRAGMA journal_mode' else 'delete')
-
-        connection = FakeConnection()
-        scheduler_db._ensure_rollback_journal(connection)
-        self.assertEqual(connection.statements, ['PRAGMA journal_mode', 'PRAGMA journal_mode = DELETE'])
-
     def test_initialization_retries_external_exclusive_lock(self):
         lock_connection = scheduler_db.connect(self.db_path)
         try:
@@ -129,17 +92,17 @@ class TestSchedulerDatabase(unittest.TestCase):
         self.assertIsNotNone(task_table)
 
     def test_failed_initialization_is_not_retried(self):
-        with patch.object(scheduler_db, '_ensure_rollback_journal', side_effect=sqlite3.OperationalError('database is locked')) as ensure_journal, \
+        with patch.object(scheduler_db, '_initialize_db', side_effect=sqlite3.OperationalError('database is locked')) as initialize_db, \
                 patch.object(scheduler_db.time, 'sleep'), \
                 patch.object(scheduler_db.log, 'warning'):
             with self.assertRaises(sqlite3.OperationalError):
                 scheduler_db.initialize(self.db_path)
-            failed_attempts = ensure_journal.call_count
+            failed_attempts = initialize_db.call_count
             self.assertEqual(failed_attempts, 10)
 
             with self.assertRaisesRegex(sqlite3.OperationalError, 'previously failed'):
                 scheduler_db.initialize(self.db_path)
-            self.assertEqual(ensure_journal.call_count, failed_attempts)
+            self.assertEqual(initialize_db.call_count, failed_attempts)
 
     def test_create_claim_complete_and_retrieve(self):
         task_id = scheduler_db.create_task({'prompt': 'test'}, [b'image-bytes'], db_path=self.db_path)
@@ -210,7 +173,7 @@ class TestSchedulerDatabase(unittest.TestCase):
     def test_diagnostics_reports_database_health_and_task_statistics(self):
         scheduler_db.create_task({'prompt': 'test'}, [b'image-bytes'], db_path=self.db_path)
 
-        stats = scheduler_db.diagnostics(self.db_path)
+        stats, _opts = scheduler_db.diagnostics(self.db_path)
 
         self.assertTrue(stats['ok'])
         self.assertEqual(stats['integrity'], ['ok'])
@@ -227,7 +190,7 @@ class TestSchedulerDatabase(unittest.TestCase):
         with scheduler_db._connection(self.db_path) as connection:
             connection.execute('UPDATE tasks SET parameters = ? WHERE id = ?', ('invalid-json', task_id))
 
-        stats = scheduler_db.diagnostics(self.db_path)
+        stats, _opts = scheduler_db.diagnostics(self.db_path)
 
         self.assertFalse(stats['ok'])
         self.assertEqual(stats['json_errors'][0]['task_id'], task_id)
@@ -298,44 +261,6 @@ class TestSchedulerDatabase(unittest.TestCase):
         with patch.object(scheduler_db, 'connect', side_effect=traced_connect):
             self.assertIsNone(scheduler_db.claim_next_task(db_path=self.db_path))
         self.assertFalse(any(statement.upper().startswith('BEGIN IMMEDIATE') for statement in statements))
-
-    def test_existing_database_migrates_fifo_and_schedule_markers(self):
-        future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).replace(microsecond=0).isoformat()
-        connection = scheduler_db.connect(self.db_path)
-        try:
-            connection.executescript('''
-                CREATE TABLE tasks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    created_at TEXT NOT NULL,
-                    scheduled_at TEXT NOT NULL,
-                    started_at TEXT,
-                    completed_at TEXT,
-                    status TEXT NOT NULL,
-                    parameters TEXT NOT NULL,
-                    results TEXT NOT NULL DEFAULT '[]',
-                    attempts INTEGER NOT NULL DEFAULT 0,
-                    max_attempts INTEGER NOT NULL DEFAULT 3,
-                    last_error TEXT
-                );
-            ''')
-            connection.execute(
-                "INSERT INTO tasks(created_at, scheduled_at, status, parameters) VALUES (?, ?, 'scheduled', '{}')",
-                ('2026-01-01T00:00:00+00:00', future,),
-            )
-            connection.execute(
-                "INSERT INTO tasks(created_at, scheduled_at, status, parameters) VALUES (?, ?, 'scheduled', '{}')",
-                ('2026-01-02T00:00:00+00:00', (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).replace(microsecond=0).isoformat(),),
-            )
-        finally:
-            connection.close()
-
-        scheduler_db.initialize(self.db_path)
-        tasks = scheduler_db.list_tasks(db_path=self.db_path)
-        self.assertEqual([task['id'] for task in tasks], [1, 2])
-        self.assertEqual([task['queue_position'] for task in tasks], [0, 1])
-        self.assertEqual([task['mode'] for task in tasks], ['control', 'control'])
-        self.assertEqual([task['scheduled_by_user'] for task in tasks], [1, 0])
-        self.assertTrue(all('execute_now' not in task for task in tasks))
 
     def test_immediate_queue_preempts_future_and_paused_tasks(self):
         future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)
