@@ -39,9 +39,9 @@ class ExtraNetworkParams:
         for item in self.items:
             parts = item.split('=', 2) if isinstance(item, str) else [item]
             if len(parts) == 2:
-                self.named[parts[0]] = parts[1]
+                self.named[parts[0].strip().lower()] = parts[1] # keys as the readers look them up: <lora:name:TE=0.5> is te
             else:
-                self.positional.append(item)
+                self.positional.append(item.strip() if isinstance(item, str) else item) # <lora: name :1.0> names the file name
 
     def __eq__(self, other):
         if not isinstance(other, ExtraNetworkParams):

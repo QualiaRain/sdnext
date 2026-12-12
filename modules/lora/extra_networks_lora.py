@@ -132,6 +132,8 @@ def parse(p, params_list, step=0):
         default_multiplier = params.positional[1] if len(params.positional) > 1 else shared.opts.extra_networks_default_multiplier
         default_multiplier = to_float(default_multiplier)
         if isinstance(default_multiplier, str) and "@" not in default_multiplier:
+            if default_multiplier.lower() not in COMPONENT_TAGS: # a component word such as high selects where it applies, any other text is a typo
+                log.warning(f'Network load: type=LoRA name="{name}" weight="{default_multiplier}" not a number, using default={shared.opts.extra_networks_default_multiplier}')
             default_multiplier = shared.opts.extra_networks_default_multiplier
 
         te_multiplier = params.named.get("te", default_multiplier)
