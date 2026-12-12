@@ -39,16 +39,24 @@ def check_file(filename, path, overwrite):
         raise HTTPException(status_code=400, detail="Invalid filename")
     namegen = FilenameGenerator()
     fn = os.path.join(path, fn)
-    fn = namegen.sanitize(fn)
+    parts = len(Path(fn).parts)
+    fn = namegen.sanitize(fn, unique=len(overwrite) == 0) # with overwrite, the name a first upload gets
     if os.path.isabs(fn):
         raise HTTPException(status_code=400, detail="Absolute paths are not allowed")
+    if len(Path(fn).parts) < parts: # the file name sanitized to nothing: the folder would be taken as the name
+        raise HTTPException(status_code=400, detail="Invalid filename")
     name = fn
     if Path(fn).parent == Path('.'): # just filename, no path
         fn = os.path.join(tempfile.gettempdir(), fn)
     else:
         fn = os.path.join(paths.data_path, fn)
     from modules.api import helpers
+    cut = helpers.sanitize_filename(fn) # the path check cuts a long path to this
+    too_long = len(os.path.abspath(fn)) > 256 # the path check cuts a path only above this length
+    requested = Path(os.path.dirname(fn)).resolve()
     fn = helpers.validate_path(fn, allowed_file=True)
+    if Path(cut).parent.resolve() != requested or os.path.basename(cut) == os.path.splitext(os.path.basename(name))[1]: # the path limit cut the whole name, or into the folder
+        raise HTTPException(status_code=400, detail="Path too long" if too_long else "Invalid filename") # a short path that loses its name has a name the path check strips, such as CON
     stem, ext = os.path.splitext(os.path.basename(fn))
     if os.path.basename(fn) != os.path.basename(name) and os.path.basename(name).startswith(stem) and os.path.basename(name).endswith(ext) and len(overwrite) == 0: # the path limit cut the name again, after sanitize looked for a free name: number the stored name by the same test
         folder, counter = os.path.dirname(name), 1

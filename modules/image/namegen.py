@@ -222,9 +222,10 @@ class FilenameGenerator:
             counter += 1
         return fn + ext
 
-    def sanitize(self, filename, base: str | None = None):
+    def sanitize(self, filename, base: str | None = None, unique: bool = True):
         # starting reference: <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file>
         # base is a configured output folder: kept as given, only the path below it is sanitized
+        # unique: number the name when it exists; without it the name is returned as it would be for a new file
         invalid_chars = (
             "#<>\"'`"                         # ASCII quote and backtick
             "’‚‛\u2018\u2019\u201B"           # smart single quotes and variants # noqa: RUF001
@@ -262,7 +263,7 @@ class FilenameGenerator:
             newparts.append(part)
         fn = str(Path(*newparts))
         fn = prefix + fn.replace('  ', ' ').strip().rstrip('-.')
-        fn = self.finalize(fn, ext, max_length)
+        fn = self.finalize(fn, ext, max_length) if unique else fn + ext
         debug_log(f'Filename sanitize: input="{filename}" base="{base}" parts={parts} output="{fn}" ext={ext} max={max_length} len={len(fn)}')
         return fn
 
