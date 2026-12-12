@@ -334,6 +334,8 @@ def connect_paste(button, local_paste_fields, input_comp, override_settings_comp
                     debug(f'Paste: "{key}"="{v}" type={valtype} var={vars(output)}')
                     if valtype == bool:
                         val = False if str(v).lower() == "false" else True
+                    elif valtype == list and key == 'Styles' and isinstance(v, str) and (';' in v or v.strip() in shared.prompt_styles.styles):
+                        val = [item.strip() for item in v.split(';') if item.strip()] # the infotext joins styles with '; ', a style name may hold a comma
                     elif valtype == list:
                         val = v if isinstance(v, list) else [item.strip() for item in v.split(',')]
                     else:
