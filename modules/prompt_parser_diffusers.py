@@ -647,6 +647,26 @@ def split_prompts(pipe, prompt, SD3 = False):
     return prompt, prompt2, prompt3, prompt4
 
 
+def encode_chunks(provider, texts, weights, device):
+    """one encode per BREAK-separated chunk, joined along the sequence; returns the embeds and the tokens of the last chunk"""
+    texts = [*texts, 'BREAK']
+    weights = [*weights, -1]
+    chunks = []
+    tokens = 0
+    while 'BREAK' in texts:
+        pos = texts.index('BREAK')
+        debug(f'Prompt: section="{texts[:pos]}" len={len(texts[:pos])} weights={weights[:pos]}')
+        if len(texts[:pos]) > 0:
+            embed, tokens = provider.get_embeddings_for_weighted_prompt_fragments(text_batch=[texts[:pos]], fragment_weights_batch=[weights[:pos]], device=device, should_return_tokens=True)
+            chunks.append(embed)
+        texts = texts[pos + 1:]
+        weights = weights[pos + 1:]
+    if len(chunks) == 0: # a prompt of only BREAK encodes as the empty prompt
+        embed, tokens = provider.get_embeddings_for_weighted_prompt_fragments(text_batch=[['']], fragment_weights_batch=[[1.0]], device=device, should_return_tokens=True)
+        chunks.append(embed)
+    return torch.cat(chunks, dim=1), tokens
+
+
 def get_weighted_text_embeddings(pipe, prompt: str = "", neg_prompt: str = "", clip_skip: int | None = None, prompt_mean_norm=None, diffusers_zeros_prompt_pad=None, te_pooled_embeds=None):
     device = devices.device
     if prompt is None:
@@ -709,26 +729,12 @@ def get_weighted_text_embeddings(pipe, prompt: str = "", neg_prompt: str = "", c
         if i >= len(positives): # te may be missing/unloaded
             break
         t0 = time.time()
-        text = list(positives[i])
-        weights = list(positive_weights[i])
-        text.append('BREAK')
-        weights.append(-1)
-        provider_embed = []
-        ptokens = 0
-        while 'BREAK' in text:
-            pos = text.index('BREAK')
-            debug(f'Prompt: section="{text[:pos]}" len={len(text[:pos])} weights={weights[:pos]}')
-            if len(text[:pos]) > 0:
-                embed, ptokens = embedding_providers[i].get_embeddings_for_weighted_prompt_fragments(text_batch=[text[:pos]], fragment_weights_batch=[weights[:pos]], device=device, should_return_tokens=True)
-                provider_embed.append(embed)
-            text = text[pos + 1:]
-            weights = weights[pos + 1:]
-        prompt_embeds.append(torch.cat(provider_embed, dim=1))
-        # negative prompt has no keywords
-        if _zeros_pad and len(negatives[i]) == 1 and negatives[i][0] in {"", " "}:
-            embed, ntokens = torch.zeros_like(embed), torch.zeros_like(ptokens)
+        embed, ptokens = encode_chunks(embedding_providers[i], positives[i], positive_weights[i], device)
+        prompt_embeds.append(embed)
+        if _zeros_pad and all(text in {"", " ", "BREAK"} for text in negatives[i]): # empty, also when it holds only BREAK
+            embed, ntokens = torch.zeros_like(embed[:, -ptokens.shape[-1]:]), torch.zeros_like(ptokens) # shaped like the last positive chunk
         else:
-            embed, ntokens = embedding_providers[i].get_embeddings_for_weighted_prompt_fragments(text_batch=[negatives[i]], fragment_weights_batch=[negative_weights[i]], device=device, should_return_tokens=True)
+            embed, ntokens = encode_chunks(embedding_providers[i], negatives[i], negative_weights[i], device)
         negative_prompt_embeds.append(embed)
         debug(f'Prompt: unpadded={prompt_embeds[0].shape} TE{i+1} ptokens={torch.count_nonzero(ptokens)} ntokens={torch.count_nonzero(ntokens)} time={(time.time() - t0):.3f}')
     if SD3:
