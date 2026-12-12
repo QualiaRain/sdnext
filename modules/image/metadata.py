@@ -4,7 +4,7 @@ import json
 from PIL import Image, ExifTags, TiffTags
 
 
-def safe_decode_string(s: bytes):
+def safe_decode_string(s: bytes, keep_controls: bool = False):
     remove_prefix = lambda text, prefix: text[len(prefix):] if text.startswith(prefix) else text  # pylint: disable=unnecessary-lambda-assignment
     s = remove_prefix(s, b'UNICODE')
     s = remove_prefix(s, b'ASCII')
@@ -15,7 +15,7 @@ def safe_decode_string(s: bytes):
                 if not (len(s) >= 2 and len(s) % 2 == 0 and all(b == 0 for b in s[1 : min(len(s), 20) : 2])): # not utf-16-le
                     continue
             val = s.decode(encoding, errors="strict")
-            val = re.sub(r'[\x00-\x09]', '', val).strip() # remove remaining special characters
+            val = re.sub(r'\x00' if keep_controls else r'[\x00-\x09]', '', val).strip() # remove remaining special characters; text such as the infotext keeps its tabs and drops only nul padding
             if len(val) == 0: # remove empty strings
                 val = None
             # debug(f'Metadata: decode="{val}" encoding="{encoding}"')
@@ -150,7 +150,7 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
             if isinstance(subkey, dict):
                 for key, val in subkey.items():
                     if isinstance(val, bytes): # decode bytestring
-                        val = safe_decode_string(val)
+                        val = safe_decode_string(val, keep_controls=ExifTags.TAGS.get(key) == 'UserComment')
                     if isinstance(val, tuple) and isinstance(val[0], int) and isinstance(val[1], int) and val[1] > 0: # convert camera ratios
                         val = round(val[0] / val[1], 2)
                     if val is not None and key in ExifTags.TAGS: # add known tags
