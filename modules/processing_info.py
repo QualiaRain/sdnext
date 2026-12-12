@@ -15,7 +15,7 @@ def get_last_args():
     return args, infotext
 
 
-def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=None, comments=None, iteration=0, position_in_batch=0, index=None, all_negative_prompts=None, grid=None):
+def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=None, comments=None, iteration=0, position_in_batch=0, index=None, all_negative_prompts=None, grid=None, job_index=None):
     global args, infotext # pylint: disable=global-statement
     if p is None:
         log.warning('Processing info: no data')
@@ -28,6 +28,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         index = position_in_batch + iteration * p.batch_size
     if all_prompts is None:
         all_prompts = p.all_prompts or [p.prompt]
+    request_negatives = all_negative_prompts is None # the request's list holds every image, read at the image's position in the request
     if all_negative_prompts is None:
         all_negative_prompts = p.all_negative_prompts or [p.negative_prompt]
     if all_seeds is None:
@@ -44,6 +45,11 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
     if p.all_negative_templates is not None:
         while len(p.all_negative_templates) <= index:
             p.all_negative_templates.append('')
+    if job_index is None or job_index < 0 or job_index >= job_size: # the position of the image in the request when the lists passed in are the slices of one batch
+        job_index = index
+
+    def per_image(values):
+        return values[job_index] if job_index < len(values) else values[index]
 
     comment = ', '.join(comments) if comments is not None and type(comments) is list else None
     ops = list(dict.fromkeys(p.ops)) # first-use order: a set orders by string hash, which changes with every process
@@ -224,7 +230,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
 
     for k, v in p.extra_generation_params.items():
         if isinstance(v, (list, tuple)) and (job_size > index) and (len(v) > 1) and (len(v) == job_size): # likely a per-job param
-            args[k] = v[index]
+            args[k] = v[job_index]
         else:
             args[k] = v
 
@@ -250,12 +256,13 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
     if hasattr(p, 'original_negative'):
         args['Original negative'] = p.original_negative
 
-    template = p.all_templates[index] if p.all_templates is not None and p.all_templates[index] else None
-    negative_template = p.all_negative_templates[index] if p.all_negative_templates is not None and p.all_negative_templates[index] else None
+    template = per_image(p.all_templates) if p.all_templates is not None else None
+    negative_template = per_image(p.all_negative_templates) if p.all_negative_templates is not None else None
     template_text = f"\nTemplate: {template}" if template else ''
     negative_template_text = f"\nNegative template: {negative_template}" if negative_template else ''
 
-    negative_prompt_text = f"\nNegative prompt: {all_negative_prompts[index] if all_negative_prompts[index] else ''}"
+    negative_prompt = per_image(all_negative_prompts) if request_negatives else all_negative_prompts[index]
+    negative_prompt_text = f"\nNegative prompt: {negative_prompt if negative_prompt else ''}"
     infotext = f"{all_prompts[index]}{negative_prompt_text}{template_text}{negative_template_text}\n{params_text}".strip()
 
     debug(f'Infotext: "{infotext}"')

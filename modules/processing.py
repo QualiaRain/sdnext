@@ -340,6 +340,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
     out_infotexts = []
     if not isinstance(samples, list):
         return samples, []
+    job_offset = p.iteration * p.batch_size if len(samples) <= p.batch_size else 0 # position of the batch in the request; a caller that passes every image of the request (dlss) already counts from its start
     for i, sample in enumerate(samples):
         debug(f'Processing result: index={i+1}/{len(samples)} sample={type(sample)}')
         sample = validate_sample(sample)
@@ -360,7 +361,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if p.detailer_enabled:
                 p.ops.append('detailer')
                 if not p.do_not_save_samples and get_opt(p, 'save_images_before_detailer'):
-                    info = create_infotext(p, p.prompts, p.seeds, index=i)
+                    info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
                     images.save_image(image, path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=get_opt(p, 'samples_format'), info=info, p=p, suffix="-before-detailer")
                 sample = shared.detailer.restore(sample, p)
                 if isinstance(sample, list):
@@ -377,7 +378,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
                 p.ops.append('color')
                 if not p.do_not_save_samples and get_opt(p, 'save_images_before_color_correction'):
                     image_without_cc = apply_overlay(image, p.paste_to, i, p.overlay_images)
-                    info = create_infotext(p, p.prompts, p.seeds, index=i)
+                    info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
                     images.save_image(image_without_cc, path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=get_opt(p, 'samples_format'), info=info, p=p, suffix="-before-color-correct")
                 method = p.color_correction_method if p.color_correction_method is not None else getattr(shared.opts, 'color_correction_method', 'histogram')
                 image = apply_color_correction(p.color_corrections[i], image, method=method)
@@ -437,7 +438,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if _inc_mask is None:
                 _inc_mask = shared.opts.include_mask
             if _inc_mask:
-                info = create_infotext(p, p.prompts, p.seeds, index=i)
+                info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
                 if _overlay and p.overlay_images is not None and len(p.overlay_images) > 0:
                     if p.overlay_images[0].mode == 'RGBA': # the overlay alpha is the unmasked area, also when it is fully opaque because nothing is masked
                         p.image_mask = p.overlay_images[0].split()[-1].convert("L").point(lambda x: 255 if x > 128 else 0)
@@ -459,7 +460,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if p.resize_mode_after != 0 and p.resize_name_after != 'None':
                 image = images.resize_image(p.resize_mode_after, image, p.width_after, p.height_after, p.resize_name_after, context=p.resize_context_after)
 
-        info = create_infotext(p, p.prompts, p.seeds, index=i)
+        info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
         if get_opt(p, 'samples_save') and not p.do_not_save_samples and p.outpath_samples is not None:
             saved_path, _, _ = images.save_image(image, p.outpath_samples, "", p.seeds[i], p.prompts[i], get_opt(p, 'samples_format'), info=info, p=p, raw=samples[i]) # main save image
             if saved_path:
