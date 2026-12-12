@@ -231,6 +231,9 @@ def restart_server(restart=True):
 
 
 def restore_defaults(restart=True):
+    if cmd_opts.freeze:
+        log.warning(f'Settings are frozen: config="{cmd_opts.config}" restore defaults disabled')
+        return
     if os.path.exists(cmd_opts.config):
         log.info('Restoring server defaults')
         os.remove(cmd_opts.config)

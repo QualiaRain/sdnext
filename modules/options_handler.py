@@ -116,11 +116,7 @@ class Options:
 
     def __setattr__(self, key, value):  # pylint: disable=inconsistent-return-statements
         if (key in self.data_labels) or (key in self.data) or (key in self.secrets):
-            if cmd_opts.freeze:
-                log.warning(f"Settings are frozen: {key}")
-                return
-            if cmd_opts.hide_ui_dir_config and key in self.restricted:
-                log.warning(f"Settings key is restricted: {key}")
+            if self.refused(key):
                 return
             if self.debug:
                 log.trace(f"Settings set: {key}={value}")
@@ -135,6 +131,16 @@ class Options:
             return
         return super().__setattr__(key, value)  # pylint: disable=super-with-arguments
 
+    def refused(self, key):
+        """whether a write of the key is refused by --freeze or --hide-ui-dir-config, logging the reason"""
+        if cmd_opts.freeze:
+            log.warning(f"Settings are frozen: {key}")
+            return True
+        if cmd_opts.hide_ui_dir_config and key in self.restricted:
+            log.warning(f"Settings key is restricted: {key}")
+            return True
+        return False
+
     def set(self, key, value, force=False):
         """sets an option and calls its onchange callback, returning True if the option changed and False otherwise"""
         if key in self.secrets:
@@ -148,6 +154,8 @@ class Options:
                 log.warning(f'Settings: key={key} value={value} unknown')
                 return False
         if oldval == value and not force:
+            return False
+        if self.refused(key): # not stored: report no change and run no onchange
             return False
         try:
             setattr(self, key, value)
