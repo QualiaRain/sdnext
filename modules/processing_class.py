@@ -770,6 +770,8 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
         if not isinstance(self.init_images, list):
             self.init_images = [self.init_images]
         condition_set = sd_models.takes_condition_set()
+        if self.image_mask is not None and not condition_set and len(self.init_images) > self.batch_size and 'Control' not in self.__class__.__name__: # img2img uses the first batch_size images; inpaint pipelines encode every image with its own generator and fail on the surplus
+            self.init_images = self.init_images[:self.batch_size]
         for img in self.init_images:
             if img is None:
                 continue
