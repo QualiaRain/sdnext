@@ -57,7 +57,7 @@ re_attention_v2 = re.compile(r"""
 \\               |      # Removes '\'
 \(               |      # Start '('
 \[               |      # Start '['
-:([+-]?[.\d]+)\) |      # Weight ':', followed by an optional sign and a number, and then ')'
+:\s*([+-]?[.\d]+)\s*\) |  # Weight ':', followed by an optional sign and a number, and then ')', whitespace allowed around the number
 \)               |      # End ')'
 \]               |      # End ']'
 [^\\()\[\]:]+    |      # Content matches any character except '\', '(', ')', '[', ']', ':'
@@ -73,7 +73,7 @@ re_attention_v1 = re.compile(r"""
 \\|
 \(|
 \[|
-:([+-]?[.\d]+)\)|
+:\s*([+-]?[.\d]+)\s*\)|
 \)|
 ]|
 [^\\()\[\]:]+|
