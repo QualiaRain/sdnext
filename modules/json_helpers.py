@@ -99,6 +99,9 @@ def readfile(filename: str | os.PathLike[str], silent: bool = False, error: bool
             return []
         log.warning(f"Read: Expected list from '{filename}' but got dictionary")
         return [data]
+    if (as_type == "dict" and not isinstance(data, dict)) or (as_type == "list" and not isinstance(data, list)): # null, a number or a string
+        log.warning(f"Read: Expected {as_type} from '{filename}' but got {type(data).__name__}")
+        return {} if as_type == "dict" else []
     return data
 
 

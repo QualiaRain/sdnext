@@ -22,9 +22,11 @@ try:
         config = json.load(f)
 except Exception:
     config = {}
+if not isinstance(config, dict): # a list, null or number counts as unreadable, as in json_helpers.readfile
+    config = {}
 
 temp_dir = config.get('temp_dir', '')
-if len(temp_dir) == 0:
+if not isinstance(temp_dir, str) or len(temp_dir) == 0:
     os_env = os.environ.get('GRADIO_TEMP_DIR', '')
     if len(os_env) > 0:
         temp_dir = os_env
@@ -34,7 +36,7 @@ reference_path = os.path.join('models', 'Reference')
 modules_path = os.path.dirname(os.path.realpath(__file__))
 script_path = os.path.dirname(modules_path)
 data_path = cli.data_dir
-models_config = cli.models_dir or config.get('models_dir') or 'models'
+models_config = cli.models_dir or (config.get('models_dir') if isinstance(config.get('models_dir'), str) else None) or 'models'
 models_path = models_config if os.path.isabs(models_config) else os.path.join(data_path, models_config)
 params_path = os.environ.get('SD_PATH_PARAMS', os.path.join(data_path, "params.txt"))
 probe_cache_file = os.path.join(data_path, "data", "signatures.json")

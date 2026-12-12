@@ -2193,6 +2193,9 @@ def read_options():
                     opts = json.loads(opts)
             except Exception as e:
                 log.error(f'Error reading options file: {file} {e}')
+        if not isinstance(opts, dict): # a list, null, number or string counts as unreadable, as in json_helpers.readfile
+            log.error(f'Error reading options file: {args.config} type={type(opts).__name__} not an object')
+            opts = {}
     if args.secrets and os.path.isfile(args.secrets):
         with open(args.secrets, encoding="utf8") as file:
             try:
@@ -2202,6 +2205,10 @@ def read_options():
                 opts = opts | secrets
             except Exception as e:
                 log.error(f"Error reading secrets file: {file} {e}")
+    for key, expected in {'disabled_extensions': list, 'torch_gc_threshold': (int, float), 'server_status': (int, float), 'server_monitor': (int, float)}.items():
+        if key in opts and not isinstance(opts[key], expected): # read before Options.load resets a wrong-typed value: drop it so that the default applies
+            log.warning(f'Setting validation: {key}={opts[key]} ({type(opts[key]).__name__}) ignored')
+            del opts[key]
     ts('options', t_start)
 
 
