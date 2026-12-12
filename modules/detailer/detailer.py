@@ -83,6 +83,7 @@ class Detailer():
             augment: bool | None = None,
             offload: bool | None = None,
             p = None,
+            top_n: bool = True,
         ) -> list[DetailerResult]:
         jobid = shared.state.begin('Detect')
         if 'LocateAnything' in name:
@@ -105,7 +106,7 @@ class Detailer():
             results = sam.predict(self, name, image, device=device, mask=mask, offload=offload, p=p)
         else:
             from modules.detailer import yolo
-            results = yolo.predict(self, model, image, imgsz=imgsz, half=half, device=device, agnostic=agnostic, retina=retina, mask=mask, augment=augment, offload=offload, p=p)
+            results = yolo.predict(self, model, image, imgsz=imgsz, half=half, device=device, agnostic=agnostic, retina=retina, mask=mask, augment=augment, offload=offload, p=p, top_n=top_n)
         shared.state.end(jobid)
         return results
 
@@ -324,7 +325,7 @@ class Detailer():
 
             if image is None:
                 image = Image.fromarray(np_image)
-            items = self.predict(name, model, image, p=p)
+            items = self.predict(name, model, image, p=p, top_n=False) # uncut: max detected applies in filter, after the size limits and skipped classes
             skipped = []
             detected = len(items)
             if len(skip_requested) > 0:

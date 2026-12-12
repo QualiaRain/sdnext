@@ -78,6 +78,7 @@ def predict(
         augment: bool | None = None,
         offload: bool | None = None,
         p = None,
+        top_n: bool = True,
     ) -> list[DetailerResult]:
     if augment is None:
         augment = detailer_opt(p, 'detailer_augment')
@@ -159,6 +160,6 @@ def predict(
                 args=args,
             )
             result.append(res)
-            if len(result) >= (detailer_opt(p, 'detailer_max') or 2):
+            if top_n and len(result) >= (detailer_opt(p, 'detailer_max') or 2): # the detailer applies max detected itself, after its size and skip filters
                 break
     return result
