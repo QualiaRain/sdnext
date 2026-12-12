@@ -74,6 +74,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
         window_size = 1
         btcrept = p.batch_size
         log.info(f"Process batch: inputs={len(image_files)} outputs={p.n_iter*p.batch_size}x{len(image_files)}")
+    error = '' # first error a file ended with
     for i in range(0, len(image_files), window_size):
         if shared.state.skipped:
             shared.state.skipped = False
@@ -137,6 +138,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             log.error(f'Process batch: {e}')
             errors.display(e, 'batch')
             processed = None
+        error = error or shared.state.error # a script reports a failed pass with its result and the batch goes on: the next file's job begins with the error cleared
 
         if processed is None or len(processed.images) == 0:
             log.warning(f'Process batch: i={i+1}/{len(image_files)} no images processed')
@@ -166,6 +168,8 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             images.save_image(image, path=output_dir, basename=basename, seed=None, prompt=None, extension=ext, info=info, grid=False, pnginfo_section_name="extras", existing_info=image.info, forced_filename=forced_filename)
         processed = scripts_manager.scripts_img2img.after(p, processed, *args)
         log.debug(f'Processed: images={len(batch_image_files)} memory={memory_stats()} batch')
+    if error and not shared.state.error:
+        shared.state.error = error # reported when the batch ends, as the failed pass of a single input is
 
 
 def img2img(id_task: str, state: str, mode: int,
