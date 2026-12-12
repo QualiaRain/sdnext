@@ -381,6 +381,8 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
 
         if has_changed:
             sd_hijack_te.prompt_cache.cache.clear()
+            fused = l.last_fuse if load_method == 'native' else (load_method == 'diffusers' and bool(shared.opts.lora_fuse_diffusers) and not lora_overrides.disable_fuse())
+            l.last_applied = (load_method, fused) # the prompt-embed cache keys on how the set was applied
 
         bound = load_method in ('diffusers', 'nunchaku') or any(len(n.modules) > 0 for n in l.loaded_networks) # not applied_layers: a pass over layers already carrying the set writes none
         if len(l.loaded_networks) > 0 and bound and step == 0:
