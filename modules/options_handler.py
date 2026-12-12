@@ -150,15 +150,15 @@ class Options:
         components = [k for k, v in self.data_labels.items() if v.visible]
         return components
 
-    def save_atomic(self, silent=False, request=None):
-        with save_lock: # one save at a time, each from the values at its turn: the file ends with the newest values whichever save thread finishes last
-            if request is not None and request <= self.save_written: # a save thread that runs after a newer write: its values are on disk, and taking them again later could catch another request's overrides
+    def save_atomic(self, silent=False, request=None, values=None):
+        with save_lock: # one save at a time: the file ends with the newest values whichever save thread finishes last
+            if request is not None and request <= self.save_written: # a save thread that runs after a newer write: newer values are on disk
                 return
-            written = self.save_requests
-            self.save_data(silent)
+            written = request if values is not None and request else self.save_requests # a save thread writes the values of its own request, a direct call the values as they are now
+            self.save_data(silent, values)
             super().__setattr__('save_written', written)
 
-    def save_data(self, silent=False):
+    def save_data(self, silent=False, values=None):
         if self.debug:
             log.debug(f'Settings: save settings="{self.filename}" secrets="{self.secretsfn}" cmd="{cmd_opts.config}" cwd="{os.getcwd()}"')
         filename = os.path.abspath(self.filename)
@@ -171,7 +171,7 @@ class Options:
             if self.debug:
                 log.debug(f'Settings: total={len(self.data.keys())} secrets={len(self.secrets.keys())} known={len(self.data_labels.keys())}')
 
-            all_options = self.data | self.secrets
+            all_options = self.data | self.secrets if values is None else values
             diff = {}
             for k, v in all_options.items():
                 if k in self.data_labels:
@@ -212,7 +212,7 @@ class Options:
 
     def save(self, silent=False):
         super().__setattr__('save_requests', self.save_requests + 1) # not through __setattr__, which would store it as an option if a stored key had this name
-        threading.Thread(target=self.save_atomic, args=(silent, self.save_requests)).start()
+        threading.Thread(target=self.save_atomic, args=(silent, self.save_requests, self.data | self.secrets)).start() # with the values as they are now: the thread may only run after the next request has applied its overrides
 
     def same_type(self, x, y):
         if x is None or y is None:

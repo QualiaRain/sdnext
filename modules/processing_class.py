@@ -609,12 +609,15 @@ class StableDiffusionProcessing:
                 self.abort = True
             else:
                 selected = shared.opts.sd_model_checkpoint
+                save_requests = shared.opts.save_requests
                 shared.opts.sd_model_checkpoint = sd_model_checkpoint
                 sd_models.reload_model_weights()
                 if sd_models.model_data.sd_model is None: # the checkpoint did not load: the selection goes back, as for an override that fails to load, so later requests do not fail on it
                     shared.opts.sd_model_checkpoint = selected
                     sd_models.reload_model_weights()
                     raise RuntimeError(f'Checkpoint failed to load: {sd_model_checkpoint}')
+                if shared.opts.save_requests != save_requests and shared.opts.sd_model_checkpoint != sd_model_checkpoint: # the load saved the options while they held the request's spelling: write the title they hold now, as a change through the settings does
+                    shared.opts.save_atomic(silent=True) # written here and not on a save thread, which could take its values after this request has applied its overrides
 
     def __repr__(self):
         return f'{self.__class__.__name__}({", ".join([f"{k}={v}" for k, v in self.__dict__.items() if k not in ["scripts_value", "script_args_value"]])})'
