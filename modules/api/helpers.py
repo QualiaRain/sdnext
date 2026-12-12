@@ -35,7 +35,7 @@ def validate_sampler_name(name):
     raise HTTPException(status_code=404, detail="Sampler not found")
 
 
-def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mode=False):
+def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mode=False, metadata=False):
     if encoding is None:
         return None
     if isinstance(encoding, str) and encoding.startswith("upload:"):
@@ -49,6 +49,9 @@ def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mod
         decoded = base64.b64decode(encoding)
         data = io.BytesIO(decoded)
         image = Image.open(data)
+        if metadata: # the image as opened: a converted copy keeps image.info but not the tiff tags
+            image.load()
+            return image
         if preserve_mode:
             image.load()
             return image.copy()

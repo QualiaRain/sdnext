@@ -386,13 +386,23 @@ def get_deleteimage(file: str):
         log.error(f'Delete: image="{fn}" error: {e}')
         raise HTTPException(status_code=500, detail=f"error deleting image {fn}: {str(e)}") from e
 
+def pnginfo_items(items: dict) -> dict:
+    from PIL.TiffImagePlugin import IFDRational
+    def plain(val): # tiff tags hold rationals such as the resolution, which json cannot encode
+        if isinstance(val, IFDRational):
+            return float(val) if val.denominator else None
+        if isinstance(val, tuple):
+            return tuple(plain(v) for v in val)
+        return val
+    return {key: plain(val) for key, val in items.items()}
+
 def get_pnginfo(file: str):
     """Extract generation parameters from a image file path. Returns raw info string and parsed parameters dict."""
     import os
     from PIL import Image
     from modules import images, infotext
     fn = helpers.validate_path(file)
-    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
+    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff", ".tif", ".jp2", ".jxl", ".avif"):
         raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     image = None
     try:
@@ -406,14 +416,14 @@ def get_pnginfo(file: str):
     if geninfo is None:
         geninfo = ""
     params = infotext.parse(geninfo)
-    return models.ResImageInfo(info=geninfo, items=items, parameters=params)
+    return models.ResImageInfo(info=geninfo, items=pnginfo_items(items), parameters=params)
 
 def post_pnginfo(req: models.ReqImageInfo):
     """Extract generation parameters from a PNG image's metadata. Returns raw info string and parsed parameters dict."""
     from modules import images, script_callbacks, infotext
     if not req.image.strip():
         return models.ResImageInfo(info="", items={}, parameters={})
-    image = helpers.decode_base64_to_image(req.image.strip())
+    image = helpers.decode_base64_to_image(req.image.strip(), metadata=True)
     if image is None:
         return models.ResImageInfo(info="", items={}, parameters={})
     geninfo, items = images.read_info_from_image(image)
@@ -421,7 +431,7 @@ def post_pnginfo(req: models.ReqImageInfo):
         geninfo = ""
     params = infotext.parse(geninfo)
     script_callbacks.infotext_pasted_callback(geninfo, params)
-    return models.ResImageInfo(info=geninfo, items=items, parameters=params)
+    return models.ResImageInfo(info=geninfo, items=pnginfo_items(items), parameters=params)
 
 def get_control_models(unit_type: str = "controlnet"):
     """
