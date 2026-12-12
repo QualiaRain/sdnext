@@ -36,6 +36,31 @@ def migrate_removed_values(data: dict) -> list:
     return migrated
 
 
+def keep_unreadable(filename: str):
+    """copy a settings file that exists but does not parse to <file>.bad, before the first save writes the defaults over it"""
+    try:
+        with open(filename, 'rb') as f:
+            content = f.read()
+    except Exception:
+        return
+    if len(content.strip()) == 0:
+        return
+    try:
+        import orjson
+        if isinstance(orjson.loads(content), (dict, list)): # pylint: disable=no-member
+            return
+        reason = 'not an object'
+    except Exception as e:
+        reason = str(e)
+    backup = f'{filename}.bad'
+    try:
+        import shutil
+        shutil.copy2(filename, backup)
+        log.warning(f'Settings: file="{filename}" unreadable, copy="{backup}" {reason}')
+    except Exception as e:
+        log.error(f'Settings: file="{filename}" unreadable, copy="{backup}" failed: {e}')
+
+
 class Options:
     data_labels: dict[str, OptionInfo | LegacyOption]
     data: dict[str, Any]
@@ -230,6 +255,9 @@ class Options:
             return
         self.data = readfile(filename, lock=True, as_type="dict")
         self.secrets = readfile(secretsfn, lock=True, as_type="dict")
+        for fn, data in ((filename, self.data), (secretsfn, self.secrets)):
+            if not data:
+                keep_unreadable(fn)
         if self.data.get('quicksettings') is not None and self.data.get('quicksettings_list') is None:
             self.data['quicksettings_list'] = [i.strip() for i in self.data.get('quicksettings', '').split(',')]
         migrated = migrate_removed_values(self.data)
