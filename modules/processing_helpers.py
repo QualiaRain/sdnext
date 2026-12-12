@@ -403,6 +403,17 @@ def resize_init_images(p):
     return p.width, p.height
 
 
+def is_latent_upscaler(name: str):
+    """a registered latent upscaler: an unknown name that starts with latent (A1111's 'Latent') takes the image path, where resize falls back to a resample"""
+    name = name.lower().replace('-', ' ')
+    if not name.startswith('latent'):
+        return False
+    if not any(x.name.lower().replace('-', ' ') == name for x in shared.sd_upscalers): # refresh before failing, as resize does
+        from modules.modelloader import load_upscalers
+        load_upscalers()
+    return any(x.name.lower().replace('-', ' ') == name for x in shared.sd_upscalers)
+
+
 def resize_hires(p, latents): # input=latents output=pil if not latent_upscaler else latent
     if (p.hr_upscale_to_x == 0 or p.hr_upscale_to_y == 0) and hasattr(p, 'init_hr'):
         log.error('Hires: missing upscaling dimensions')
@@ -410,7 +421,7 @@ def resize_hires(p, latents): # input=latents output=pil if not latent_upscaler 
 
     jobid = shared.state.begin('Resize')
 
-    if p.hr_upscaler.lower().startswith('latent'):
+    if p.hr_upscaler.lower().startswith('latent') and ((p.hr_upscale_to_x <= p.width and p.hr_upscale_to_y <= p.height) or is_latent_upscaler(p.hr_upscaler)): # an unknown latent name takes the image path only when the image grows
         if isinstance(latents, list):
             try:
                 for i in range(len(latents)):
