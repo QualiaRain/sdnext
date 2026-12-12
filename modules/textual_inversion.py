@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import inspect
 import torch
@@ -114,6 +115,27 @@ def deref_tokenizers(tokens, tokenizers):
                 del tokenizer._added_tokens_encoder[last_token.replace(str(suffix), str(newsuffix))] # pylint: disable=protected-access
                 tokenizer._added_tokens_decoder[idx].content = str(time.time()) # pylint: disable=protected-access
                 newsuffix += 1
+
+
+def unmatch_tokens(tokens: set, tokenizers: list):
+    """
+    Stop each tokenizer from matching the given added tokens, such as those of an embedding file that was deleted or now holds fewer vectors.
+    A tokenizer cannot drop an added token, so it is renamed to text no prompt contains: token ids, the vocabulary size and every other token stay as they are.
+    """
+    for tokenizer in tokenizers:
+        backend = getattr(tokenizer, '_tokenizer', None)
+        if backend is None or not hasattr(backend, 'to_str'):
+            continue
+        try:
+            data = json.loads(backend.to_str())
+            renamed = [added for added in data.get('added_tokens', []) if added.get('content') in tokens and added.get('id', -1) >= backend.get_vocab_size(with_added_tokens=False)] # a name that is also a vocabulary word keeps that word's id
+            for added in renamed:
+                added['content'] = f'\x00removed-{added["id"]}'
+            if len(renamed) > 0:
+                tokenizer._tokenizer = type(backend).from_str(json.dumps(data)) # pylint: disable=protected-access
+                debug(f'Textual inversion: unmatch tokens={[added["id"] for added in renamed]}')
+        except Exception as e:
+            log.error(f'Textual inversion: unmatch tokens={sorted(tokens)} {e}')
 
 
 def insert_tokens(embeddings: list, tokenizers: list):
@@ -372,6 +394,7 @@ class EmbeddingDatabase:
                     break
             if not need_reload:
                 return
+        previous = {token for embedding in self.word_embeddings.values() if embedding.filename is not None for token in (embedding.tokens or [])}
         self.ids_lookup.clear()
         self.word_embeddings.clear()
         self.skipped_embeddings.clear()
@@ -379,6 +402,9 @@ class EmbeddingDatabase:
         for embdir in self.embedding_dirs.values():
             self.load_from_dir(embdir)
             embdir.update()
+        removed = previous.difference(token for embedding in self.word_embeddings.values() for token in (embedding.tokens or []))
+        if len(removed) > 0: # tokens of a file that was deleted, failed to load or holds fewer vectors now would keep its old vectors until the model reloads
+            unmatch_tokens(removed, get_text_encoders()[1])
 
         # re-sort word_embeddings because load_from_dir may not load in alphabetic order.
         # using a temporary copy so we don't reinitialize self.word_embeddings in case other objects have a reference to it.
