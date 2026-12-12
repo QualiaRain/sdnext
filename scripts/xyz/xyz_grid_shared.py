@@ -443,7 +443,7 @@ def apply_detailer(p, opt, x):
 
 def apply_control(field):
     def fun(p, x, xs):
-        init_images = getattr(p, 'orig_init_images', None) or getattr(p, 'init_images', None) or getattr(p, 'orig_init_images', None) or []
+        init_images = [p.control_input] if getattr(p, 'control_input', None) is not None else getattr(p, 'orig_init_images', None) or getattr(p, 'init_images', None) or getattr(p, 'orig_init_images', None) or [] # the input this pass of a control run processes: of a file list, the current file
         if init_images is None or len(init_images) == 0:
             log.error('XYZ grid apply control: init image is required')
             return
@@ -455,14 +455,14 @@ def apply_control(field):
                 model_id = x
                 process_id = run.unit.current[0].process_id if len(run.unit.current) > 0 else None
             elif field == 'processor':
-                model_id = run.unit.current[0].model_id if len(run.unit.current) > 0 else None
+                model_id = (getattr(run.unit.current[0].controlnet, 'model_id', None) or run.unit.current[0].model_id) if len(run.unit.current) > 0 else None # the loaded model: a unit of the control tab holds its dropdown in model_id
                 process_id = x
             else:
                 model_id = None
                 process_id = None
             start = run.unit.current[0].start if len(run.unit.current) > 0 else 0
             end = run.unit.current[0].end if len(run.unit.current) > 0 else 1.0
-            strength = run.unit.current[0].model_strength if len(run.unit.current) > 0 else 1.0
+            strength = run.unit.current[0].strength if len(run.unit.current) > 0 else 1.0 # the unit's value: model_strength is the ui slider, which an api unit does not have
             unit = run.unit.Unit(
                     index = 0,
                     enabled = True,
@@ -483,10 +483,11 @@ def apply_control(field):
             run.init_units(run.unit.current)
             active_process, active_model, active_strength, active_start, active_end, active_units = run.check_active(p, unit.type, run.unit.current)
             has_models, selected_models, control_conditioning, control_guidance_start, control_guidance_end = run.check_enabled(p, unit.type, run.unit.current, active_model, active_strength, active_start, active_end)
-            pipe = run.set_pipe(p, has_models, unit.type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end)
+            pipe = run.set_pipe(p, has_models, unit.type, selected_models, active_model, active_strength, active_units, control_conditioning, control_guidance_start, control_guidance_end, inputs=init_images if field == 'processor' else None) # without an input set_pipe builds no pipeline, and the cell would run with the control image of the request's own processor
             _processed_image, _blended_image = processor.preprocess_image(p, pipe, input_image=init_images[0], unit_type=unit.type, active_process=active_process, active_model=active_model, selected_models=selected_models, has_models=has_models)
             if pipe is not None:
                 shared.sd_model = pipe
+                pipe.restore_pipeline = run.restore_pipeline # as on the pipeline of the request: the grid puts the loaded model back when it ends
         elif field == 'control_start':
             log.debug(f'XYZ grid apply control: {field}={x}')
             p.task_args['control_guidance_start'] = float(x)
