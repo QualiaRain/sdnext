@@ -278,7 +278,7 @@ def apply_checkpoint(p, x, xs):
     if info is None:
         log.warning(f"XYZ grid: apply checkpoint unknown checkpoint: {x}")
     else:
-        if getattr(p, 'is_control', False): # control units run on a pipeline that wraps the loaded model
+        if getattr(p, 'is_control', False) or 'control' in getattr(p, 'ops', []): # control units run on a pipeline that wraps the loaded model; with input processing skipped only the op marks the run
             from modules.control import run
             run.reload_checkpoint(p, info)
         else:
