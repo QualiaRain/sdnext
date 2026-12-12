@@ -165,7 +165,7 @@ def predict(
             res = DetailerResult(
                 cls=cls,
                 label=label,
-                score=round(score, 2),
+                score=round(float(score), 2), # python float: the API answers 0.69, not the float32 0.6899999976158142
                 box=box,
                 mask=masked,
                 item=cropped,
