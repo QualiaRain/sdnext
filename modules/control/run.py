@@ -1053,6 +1053,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
         html_txt = f'<p>Error: {html.escape(shared.state.error)} {image_txt}'.rstrip() + '</p>'
     else:
         html_txt = f'<p>Ready {image_txt}</p>' if image_txt != '' else ''
+    process_failed = getattr(p, 'process_failed', None)
+    if process_failed and output_images is not None: # the images were made with the unprocessed input in place of these processors' output: said in the result text and in the api's error field, the images stay
+        process_failed = '; '.join(process_failed)
+        html_txt = f'<p>{html.escape(process_failed)}</p>' + html_txt
+        shared.state.error = shared.state.error or process_failed
     if (info_txt is not None) and (len(info_txt) > 0):
         html_txt = html_txt + infotext_to_html(info_txt[0])
     result = (output_images, blended_image, html_txt, output_filename, info_txt or [])

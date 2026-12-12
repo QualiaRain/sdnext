@@ -81,7 +81,7 @@ class ResControl(BaseModel):
     params: dict = Field(default={}, title="Settings", description="Echo of the request parameters used for generation")
     info: str = Field(default="", title="Info", description="Generation info string with seed, sampler, and pipeline details")
     stats: str = Field(default="", title="Stats", description="HTML-formatted generation performance summary")
-    error: str | None = Field(default=None, title="Error", description="Failure that stopped the job after the returned images; unset when every batch completed")
+    error: str | None = Field(default=None, title="Error", description="Failure that stopped the job after the returned images, or a unit's processor that failed while the images were still made; unset when every batch completed as requested")
 
 
 class APIControl:

@@ -130,6 +130,7 @@ def preprocess_image(
     # run image processors
     processed_images = []
     blended_image = None
+    p.process_failed = getattr(p, 'process_failed', []) # processors that did not load or failed in this request: one list, also for the copies of the request that the cells of an xyz grid process
     for i, process in enumerate(active_process): # list[image]
         debug_log(f'Control: i={i+1} process="{process.processor_id}" input={masked_image} override={process.override}')
         if p.resize_mode_before != 0:
@@ -150,6 +151,10 @@ def preprocess_image(
         )
         if processed_image is not None:
             processed_images.append(processed_image)
+            if process.processor_id not in (None, 'None') and (process.model is None or processed_image is masked_image or processed_image is process.override): # the processor's model did not load or its run failed, which it logged: the unit got the input image as it is, and the run says so
+                failed = f'Processor failed to load: id={process.processor_id}' if process.model is None else f'Processor failed: id={process.processor_id}'
+                if failed not in p.process_failed:
+                    p.process_failed.append(failed)
         if shared.opts.control_unload_processor and process.processor_id is not None:
             control_processors.config[process.processor_id]['dirty'] = True # to force reload
             process.model = None
