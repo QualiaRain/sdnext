@@ -62,6 +62,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         "CFG true": p.cfg_true if p.cfg_true > 0 else None,
         "CFG adaptive": p.cfg_adaptive if p.cfg_adaptive != 0.5 else None,
         "CLiP-skip": p.clip_skip if p.clip_skip > 1 else None,
+        "Tiling": True if getattr(p, 'tiling', False) else None,
         "Batch": f'{p.n_iter}x{p.batch_size}' if p.n_iter > 1 or p.batch_size > 1 else None,
         "Refiner prompt": p.refiner_prompt if len(p.refiner_prompt) > 0 else None,
         "Refiner negative": p.refiner_negative if len(p.refiner_negative) > 0 else None,
@@ -132,6 +133,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         args["Denoising strength"] = getattr(p, 'denoising_strength', None)
         if args["Size"] != args["Init image size"]:
             args['Resize scale'] = float(getattr(p, 'scale_by', None)) if getattr(p, 'scale_by', None) != 1 else None
+            args['Resize name'] = p.resize_name if shared.resize_modes[p.resize_mode] != 'None' and p.resize_name not in (None, 'None') else None
             args['Resize mode'] = shared.resize_modes[p.resize_mode] if shared.resize_modes[p.resize_mode] != 'None' else None
         if args["Size"] is None:
             args["Size"] = args["Init image size"]
@@ -175,6 +177,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         args["Detailer negative"] = p.detailer_negative if len(p.detailer_negative) > 0 else None
     if 'color' in p.ops:
         args["Color correction"] = True
+        args["Color correction method"] = p.color_correction_method if p.color_correction_method is not None else getattr(shared.opts, 'color_correction_method', 'histogram') # as processing applies it
 
     def get_opt(key):
         val = getattr(p, key, None)
