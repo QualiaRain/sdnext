@@ -565,7 +565,7 @@ def apply_circular(enable: bool, model):
 
 
 def save_intermediate(p, latents, suffix):
-    from modules.processing import create_infotext
+    from modules.processing import create_infotext, get_opt
     from modules.image import convert
     is_latent = torch.is_tensor(latents) and latents.shape[-1] != 3
     if is_latent:
@@ -575,7 +575,7 @@ def save_intermediate(p, latents, suffix):
         decoded = [convert.to_pil(img) if not hasattr(img, 'width') else img for img in items]
     for i in range(len(decoded)):
         info = create_infotext(p, p.all_prompts, p.all_seeds, [], iteration=p.iteration, position_in_batch=i)
-        images.save_image(decoded[i], path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=shared.opts.samples_format, info=info, p=p, suffix=suffix)
+        images.save_image(decoded[i], path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=get_opt(p, 'samples_format'), info=info, p=p, suffix=suffix)
 
 
 def update_sampler(p, sd_model, second_pass=False):
