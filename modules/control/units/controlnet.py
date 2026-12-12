@@ -308,6 +308,7 @@ class ControlNet():
         self.model = cls.from_single_file(model_path, config=config, **self.load_config)
 
     def load(self, model_id: str | None = None, force: bool = False) -> str:
+        job = None
         with load_lock:
             try:
                 t0 = time.time()
@@ -336,7 +337,9 @@ class ControlNet():
                     log.error(f'Control {what} model load: id="{model_id}" unknown base model')
                     return ''
                 self.reset()
-                jobid = state.begin(f'Load {what}')
+                from modules.call_queue import SideJob, holds_queue
+                job = None if holds_queue() else SideJob(f'Load {what}') # nested in a Control run it is part of it; a model change in the unit's dropdown does not wait for the queue and leaves a running request's job state alone
+                jobid = state.begin(f'Load {what}') if job is None else None
                 if model_path.endswith('.safetensors'):
                     self.load_safetensors(model_id, model_path, cls, config)
                 else:
@@ -391,12 +394,16 @@ class ControlNet():
                 t1 = time.time()
                 self.model_id = model_id
                 log.info(f'Control {what} model loaded: id="{self.model_id}" path="{model_path}" cls={cls.__name__} time={t1-t0:.2f}')
-                state.end(jobid)
+                if job is None:
+                    state.end(jobid)
                 return f'{what} loaded model: {self.model_id}'
             except Exception as e:
                 log.error(f'Control {what} model load: id="{model_id}" {e}')
                 errors.display(e, f'Control {what} load')
                 return f'{what} failed to load model: {model_id}'
+            finally:
+                if job is not None: # also on an early return or a failed load: a job left open reads as running until the next one begins
+                    job.end()
 
 
 class ControlNetPipeline():

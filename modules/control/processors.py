@@ -278,8 +278,8 @@ class Processor:
                 cls = config[processor_id]['class']
             # log.debug(f'Control Processor loading: id="{processor_id}" class={cls.__name__}')
             debug(f'Control Processor config={self.load_config}')
-            from modules.call_queue import SideJob
-            if SideJob.owns_state():
+            from modules.call_queue import SideJob, beside_request
+            if SideJob.owns_state() and not beside_request():
                 jobid = state.begin('Load processor')
             else: # a reload inside a call outside the queue, such as an api preprocess, beside a running request: the job state is that request's
                 record = state.record('Load processor')

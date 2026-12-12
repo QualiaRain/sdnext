@@ -12,8 +12,11 @@ _queue_debug = os.environ.get('SD_QUEUE_DEBUG', None) is not None
 
 
 class Queue:
+    holder = None # id of the thread that holds the queue, None while no request does
+
     def __enter__(self):
         _queue_lock.acquire()
+        Queue.holder = threading.get_ident()
         shared.state.queue_requests = shared.state.interrupt_requests # a stop requested from here on is this request's: its generation steps check for one that a nested job cleared
         if _queue_debug:
             fn = f'{sys._getframe(3).f_code.co_name}:{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
@@ -22,6 +25,7 @@ class Queue:
 
     def __exit__(self, exc_type, exc_val, exc_tb): # pylint: disable=unused-argument
         shared.state.queue_requests = None
+        Queue.holder = None
         if _queue_lock.locked():
             _queue_lock.release()
         if _queue_debug:
@@ -39,6 +43,16 @@ def get_lock():
 
 def is_locked():
     return _queue_lock.locked()
+
+
+def holds_queue() -> bool:
+    """True in the thread that runs the request holding the queue: a job nested in that request begins as it always did."""
+    return Queue.holder == threading.get_ident()
+
+
+def beside_request() -> bool:
+    """True while a request holds the queue and this thread is not the one running it, such as a click or an api call that does not wait for the queue: a job begun here would reset the job state of that request."""
+    return _queue_lock.locked() and not holds_queue()
 
 
 class SideJob:

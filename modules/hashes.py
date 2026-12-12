@@ -103,22 +103,29 @@ def sha256(filename: str, title: str, *, store: KnownHashStores | str | None = N
 
     if not os.path.isfile(filename):
         return None
-    jobid = shared.state.begin("Hash")
-    if store == "hashes-addnet":
-        if progress_ok:
-            try:
-                with progress.open(filename, 'rb', description=f'[cyan]Calculating hash: [yellow]{filename}', auto_refresh=True, console=console) as f:
+    from modules.call_queue import SideJob, holds_queue
+    job = None if holds_queue() else SideJob('Hash') # nested in the request that runs in this thread it is part of it; outside the queue, such as the Calculate hashes button, beside a running request its job state is left as it is
+    jobid = shared.state.begin("Hash") if job is None else None
+    try:
+        if store == "hashes-addnet":
+            if progress_ok:
+                try:
+                    with progress.open(filename, 'rb', description=f'[cyan]Calculating hash: [yellow]{filename}', auto_refresh=True, console=console) as f:
+                        sha256_value = addnet_hash_safetensors(f)
+                except errors.LiveError:
+                    log.warning('Hash: attempting to use function in a thread')
+                    progress_ok = False
+            if not progress_ok:
+                with open(filename, 'rb') as f:
                     sha256_value = addnet_hash_safetensors(f)
-            except errors.LiveError:
-                log.warning('Hash: attempting to use function in a thread')
-                progress_ok = False
-        if not progress_ok:
-            with open(filename, 'rb') as f:
-                sha256_value = addnet_hash_safetensors(f)
-    else:
-        sha256_value = calculate_sha256(filename)
-    cache(store).add_hash(title, os.path.getmtime(filename), sha256_value)
-    shared.state.end(jobid)
+        else:
+            sha256_value = calculate_sha256(filename)
+        cache(store).add_hash(title, os.path.getmtime(filename), sha256_value)
+    finally: # also when the file cannot be read: a job left open reads as running until the next one begins
+        if job is not None:
+            job.end()
+        else:
+            shared.state.end(jobid)
     save_cache()
     return sha256_value
 
