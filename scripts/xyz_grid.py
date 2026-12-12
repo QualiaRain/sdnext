@@ -443,6 +443,7 @@ class XYZGridScript(scripts_manager.Script):
             t1 = time.time()
             return processed, t1-t0
 
+        overrides = p.override_settings.copy() # the cells share this dict and their axes write into it: put back when the grid ends, so that a later pass of the same request (the next file of a control batch) does not load a cell's checkpoint
         with SharedSettingsStackHelper():
             processed: processing.Processed = draw_xyz_grid(
                 p,
@@ -463,6 +464,8 @@ class XYZGridScript(scripts_manager.Script):
                 include_time=include_time,
                 include_text=include_text,
             )
+        p.override_settings.clear()
+        p.override_settings.update(overrides)
         if stopped:
             shared.state.interrupted = True # the settings helper may have loaded the earlier model again, and that job cleared the flag: the unfinished grid is not saved
 
