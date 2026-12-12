@@ -700,6 +700,7 @@
     {"id": "", "label": "Fallback on invalid", "localized": "", "hint": "Automatically switch to default Euler sampler if selected sampler fails"},
     {"id": "", "label": "false", "localized": "", "hint": "Disable setting or option", "ui": "settings_vae_encoder"},
     {"id": "", "label": "Faster Cache", "localized": "", "hint": "Fast multi-level feature caching for accelerated diffusion sampling", "ui": "settings_advanced"},
+    {"id": "", "label": "FasterCache attention weight", "localized": "", "hint": "Weight of the extrapolation from the two most recent cached attention outputs that FasterCache uses on a skipped step", "ui": "settings_advanced"},
     {"id": "", "label": "FasterCache cache enabled", "localized": "", "hint": "Enable FasterCache feature reuse to skip redundant transformer computations", "ui": "settings_advanced"},
     {"id": "", "label": "FasterCache guidance distilled", "localized": "", "hint": "Optimize feature caching specifically for guidance-distilled models", "ui": "settings_advanced"},
     {"id": "", "label": "FasterCache spacial skip end", "localized": "", "hint": "Ending layer index for FasterCache spatial attention skipping", "ui": "settings_advanced"},
