@@ -87,6 +87,7 @@ class PromptEmbedder:
         self.negative_schedule = None
         self.scheduled_prompt = False
         self.embeddings_used = None # names listed in the infotext, kept with the cached embeds
+        self.pad_cache = {} # pad chunk of a batch whose prompts encode to different lengths, made once per request
         if hasattr(p, 'dummy'):
             return
         earlyout = self.checkcache(p)
@@ -320,7 +321,7 @@ class PromptEmbedder:
                     except IndexError:
                         res.append(batch[i][0])  # if not scheduled, return default
                 if any(res[0].shape[1] != r.shape[1] for r in res):
-                    res = pad_to_same_length(self.pipe, res, diffusers_zeros_prompt_pad=self.diffusers_zeros_prompt_pad)
+                    res = pad_to_same_length(self.pipe, res, diffusers_zeros_prompt_pad=self.diffusers_zeros_prompt_pad, clip_skip=self.clip_skip, pad_cache=self.pad_cache)
                 return torch.cat(res)
         except Exception as e:
             log.error(f"Prompt encode: {e}")
@@ -563,27 +564,37 @@ def prepare_embedding_providers(pipe, clip_skip) -> list[EmbeddingsProvider]:
     return embeddings_providers
 
 
-def pad_to_same_length(pipe, embeds, empty_embedding_providers=None, diffusers_zeros_prompt_pad=None):
+def pad_to_same_length(pipe, embeds, empty_embedding_providers=None, diffusers_zeros_prompt_pad=None, clip_skip=None, pad_cache=None):
     if not hasattr(pipe, 'encode_prompt') and ('StableCascade' not in pipe.__class__.__name__):
         return embeds
     device = devices.device
     _zeros_pad = diffusers_zeros_prompt_pad if diffusers_zeros_prompt_pad is not None else shared.opts.diffusers_zeros_prompt_pad
-    if _zeros_pad or 'StableDiffusion3' in pipe.__class__.__name__:
+    if pad_cache is not None and 'empty_embed' in pad_cache:
+        empty_embed = pad_cache['empty_embed']
+    elif _zeros_pad or 'StableDiffusion3' in pipe.__class__.__name__:
         empty_embed = [torch.zeros((1, 77, embeds[0].shape[2]), device=device, dtype=embeds[0].dtype)]
     else:
-        try:
-            if 'StableCascade' in pipe.__class__.__name__:
-                empty_embed = empty_embedding_providers[0].get_embeddings_for_weighted_prompt_fragments(text_batch=[[""]], fragment_weights_batch=[[1]], should_return_tokens=False, device=device)
-                empty_embed = [empty_embed]
-            else:
-                empty_embed = pipe.encode_prompt("")
-        except TypeError:  # SD1.5
-            empty_embed = pipe.encode_prompt("", device, 1, False)
+        empty_embed = None
+        if clip_skip is not None and clip_skip != 1 and 'StableCascade' not in pipe.__class__.__name__: # pipe.encode_prompt uses the last layer: encode the empty prompt as the parser does at this clip skip
+            providers = prepare_embedding_providers(pipe, clip_skip)
+            chunk = torch.cat([provider.get_embeddings_for_weighted_prompt_fragments(text_batch=[[""]], fragment_weights_batch=[[1]], should_return_tokens=False, device=device) for provider in providers[:2]], dim=-1)
+            if chunk.shape[2] == embeds[0].shape[2]:
+                empty_embed = [chunk]
+        if empty_embed is None:
+            try:
+                if 'StableCascade' in pipe.__class__.__name__:
+                    empty_embed = empty_embedding_providers[0].get_embeddings_for_weighted_prompt_fragments(text_batch=[[""]], fragment_weights_batch=[[1]], should_return_tokens=False, device=device)
+                    empty_embed = [empty_embed]
+                else:
+                    empty_embed = pipe.encode_prompt("")
+            except TypeError:  # SD1.5
+                empty_embed = pipe.encode_prompt("", device, 1, False)
+    if pad_cache is not None:
+        pad_cache['empty_embed'] = empty_embed
     max_token_count = max([embed.shape[1] for embed in embeds])
-    repeats = max_token_count - min([embed.shape[1] for embed in embeds])
-    empty_batched = empty_embed[0].to(embeds[0].device).repeat(embeds[0].shape[0], repeats // empty_embed[0].shape[1], 1)
     for i, embed in enumerate(embeds):
-        if embed.shape[1] < max_token_count:
+        if embed.shape[1] < max_token_count: # each embed gets the chunks it lacks, also when the batch holds three or more lengths
+            empty_batched = empty_embed[0].to(embed.device).repeat(embed.shape[0], (max_token_count - embed.shape[1]) // empty_embed[0].shape[1], 1)
             embed = torch.cat([embed, empty_batched], dim=1)
             embeds[i] = embed
     return embeds
@@ -751,7 +762,7 @@ def get_weighted_text_embeddings(pipe, prompt: str = "", neg_prompt: str = "", c
         negative_pooled_prompt_embeds = None
     debug(f'Prompt: positive={prompt_embeds.shape if prompt_embeds is not None else None} pooled={pooled_prompt_embeds.shape if pooled_prompt_embeds is not None else None} negative={negative_prompt_embeds.shape if negative_prompt_embeds is not None else None} pooled={negative_pooled_prompt_embeds.shape if negative_pooled_prompt_embeds is not None else None}')
     if prompt_embeds.shape[1] != negative_prompt_embeds.shape[1]:
-        [prompt_embeds, negative_prompt_embeds] = pad_to_same_length(pipe, [prompt_embeds, negative_prompt_embeds], empty_embedding_providers=empty_embedding_providers, diffusers_zeros_prompt_pad=diffusers_zeros_prompt_pad)
+        [prompt_embeds, negative_prompt_embeds] = pad_to_same_length(pipe, [prompt_embeds, negative_prompt_embeds], empty_embedding_providers=empty_embedding_providers, diffusers_zeros_prompt_pad=diffusers_zeros_prompt_pad, clip_skip=clip_skip)
     if SD3:
         device = devices.device
         t5_prompt_embed = pipe._get_t5_prompt_embeds( # pylint: disable=protected-access
