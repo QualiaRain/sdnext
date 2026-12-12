@@ -124,6 +124,8 @@ class UiLoadsave:
 
     def write_to_file(self, current_ui_settings):
         from modules.json_helpers import writefile
+        from modules.paths import create_path
+        create_path(os.path.dirname(self.filename)) # as config.json: a --ui-config in a new folder
         writefile(current_ui_settings, self.filename)
 
     def dump_defaults(self):
@@ -240,6 +242,7 @@ class UiLoadsave:
         if num_changed == 0:
             return "No changes"
         self.write_to_file(current_ui_settings)
+        self.ui_settings = current_ui_settings # the next apply or view compares with what is saved now
         log.info(f'UI defaults saved: {self.filename} changes={num_changed} unchanged={num_unchanged}')
         return f"Wrote {num_changed} changes"
 
@@ -273,6 +276,7 @@ class UiLoadsave:
             text += '<br>No changes'
         else:
             self.write_to_file(current_ui_settings)
+            self.ui_settings = current_ui_settings
             log.info(f'UI defaults saved: {self.filename}')
             text += f'<br>Changes: {num_changed}'
         return text
@@ -280,6 +284,7 @@ class UiLoadsave:
     def ui_restore(self):
         if os.path.exists(self.filename):
             os.remove(self.filename)
+        self.ui_settings = {}
         log.info(f'UI defaults reset: {self.filename}')
         return "Restored system defaults for user interface"
 
