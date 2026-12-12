@@ -97,7 +97,7 @@ def apply_curly_braces_to_prompt(prompt, seed=-1):
     if not isinstance(prompt, str) or len(prompt) == 0:
         return prompt
     old_state = None
-    if seed > 0:
+    if seed >= 0: # 0 is a seed like any other; a random seed (-1) was already resolved to a number by process_init
         old_state = random.getstate()
         random.seed(seed)
     prompt = prompt.strip()
@@ -186,7 +186,7 @@ def apply_wildcards_to_prompt(prompt, all_wildcards, seed=-1, silent=False, p: S
     if prompt is None or len(prompt) == 0:
         return prompt
     old_state = None
-    if seed > 0 and len(all_wildcards) > 0:
+    if seed >= 0 and len(all_wildcards) > 0:
         old_state = random.getstate()
         random.seed(seed)
     replaced = {}
@@ -440,7 +440,7 @@ class StyleDatabase:
         random_state = random.getstate()
 
         for i in range(len(prompts)):
-            if seeds[i]> 0:
+            if seeds[i] >= 0:
                 random.seed(seeds[i])
             prompt = prompts[i]
             prompt = apply_curly_braces_to_prompt(prompt, seeds[i])
@@ -450,7 +450,7 @@ class StyleDatabase:
             style_prompts = ' '.join([self.find_style(x).prompt for x in styles])
             p.all_templates[i] += (' ' + style_prompts).strip()
         for i in range(len(negatives)):
-            if seeds[i]> 0:
+            if seeds[i] >= 0:
                 random.seed(seeds[i])
             prompt = negatives[i]
             prompt = apply_curly_braces_to_prompt(prompt, seeds[i])
