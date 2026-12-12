@@ -310,7 +310,7 @@ class Options:
         metadata = {
             k: {
                 "is_stored": k in self.data and self.data[k] != self.data_labels[k].default, # pylint: disable=unnecessary-dict-index-lookup
-                "tab_name": v.section[0]
+                "tab_name": v.section[0] if v.section else None,
             } for k, v in self.data_labels.items()
         }
         return json.dumps({"values": d, "metadata": metadata})

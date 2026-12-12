@@ -301,7 +301,7 @@ def create_ui(disabled_tabs=None):
                 for (section_id, section_text) in sections:
                     items = [
                         item for item in shared.opts.data_labels.items()
-                        if item[1].section is not None and item[1].section[0] == section_id
+                        if (item[1].section or (None, 'Hidden'))[0] == section_id # an option without a section is hidden, as in the list of sections
                     ] # find all items in this section
                     hidden = (section_id is None) or ('hidden' in section_id.lower()) or ('hidden' in section_text.lower()) or ('legacy' in section_id.lower()) or ('legacy' in section_text.lower())
                     # for (key, _item) in items:
