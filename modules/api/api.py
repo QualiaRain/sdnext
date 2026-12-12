@@ -19,15 +19,20 @@ auth_map = []
 class Api:
     def __init__(self, app: FastAPI, queue_lock: Lock):
         self.credentials = {}
+        entries = []
         if shared.cmd_opts.auth:
-            for auth in shared.cmd_opts.auth.split(","):
-                user, password = auth.split(":", 1)
-                self.credentials[user.replace('"', '').strip()] = password.replace('"', '').strip()
-        if shared.cmd_opts.auth_file:
+            entries += shared.cmd_opts.auth.split(",")
+        if shared.cmd_opts.auth_file and os.path.isfile(shared.cmd_opts.auth_file): # webui.start_ui has already logged a missing file and the malformed entries skipped here
             with open(shared.cmd_opts.auth_file, encoding="utf8") as file:
-                for line in file.readlines():
-                    user, password = line.split(":", 1)
-                    self.credentials[user.replace('"', '').strip()] = password.replace('"', '').strip()
+                entries += file.readlines()
+        for entry in entries:
+            if ':' not in entry:
+                continue
+            user, password = entry.split(":", 1)
+            self.credentials[user.replace('"', '').strip()] = password.replace('"', '').strip()
+        if (shared.cmd_opts.auth or shared.cmd_opts.auth_file) and len(self.credentials) == 0: # do not serve without the authentication that was asked for
+            log.error('Authentication: no valid user:password entry in --auth or --auth-file, not starting')
+            raise SystemExit(1)
         self.router = APIRouter()
         if shared.cmd_opts.docs:
             docs.create_docs(app)
