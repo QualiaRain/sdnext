@@ -159,7 +159,7 @@ def init_api():
         page_dict = next(iter([x for x in get_pages() if x.name.lower() == page.lower()]), None)
         if page_dict is None:
             return JSONResponse({ 'page': 'none' })
-        item_dict = next(iter([x for x in page_dict.items if (x['alias'].lower() == item.lower() or x['name'].lower() == item.lower())]), None)
+        item_dict = next(iter([x for x in page_dict.items if ((x.get('alias') is not None and x['alias'].lower() == item.lower()) or x['name'].lower() == item.lower())]), None) # checkpoint, wildcards and history items have no alias
         if item_dict is None:
             return JSONResponse({ 'item': 'none' })
         obj = json.dumps(item_dict, cls=DateTimeEncoder)
