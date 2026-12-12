@@ -375,6 +375,7 @@ class Detailer():
                 'steps': p.detailer_steps,
                 'styles': [],
                 'inpaint_full_res': True,
+                'mask_apply_overlay': True, # the crop is pasted back by the overlay, also when the request turns it off for its own pass
                 'inpainting_mask_invert': 0,
                 'mask_blur': detailer_opt(p, 'detailer_blur'),
                 'inpaint_full_res_padding': detailer_opt(p, 'detailer_padding'),
