@@ -304,6 +304,13 @@ class Options:
             value = False
         elif expected_type == type(value):
             pass
+        elif expected_type == int and isinstance(value, float) and not value.is_integer():
+            pass # a fraction for a setting whose default is a whole number (beta start 0, shift 3) keeps its fraction
         else:
-            value = expected_type(value)
+            try:
+                value = expected_type(value)
+            except ValueError:
+                if expected_type != int:
+                    raise
+                value = float(value) # the same as text, as the override list of a paste holds it
         return value
