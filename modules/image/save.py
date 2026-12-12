@@ -154,7 +154,7 @@ def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metad
         if metadata and exifinfo:
             from PIL.TiffImagePlugin import ImageFileDirectory_v2
             tiffinfo = ImageFileDirectory_v2()
-            tiffinfo[270] = str(exifinfo)
+            tiffinfo[270] = str(exifinfo) if str(exifinfo).isascii() else str(exifinfo).encode('utf-8') # pillow writes a str as ascii and replaces other characters with '?': non-ascii text goes in as utf-8 bytes
             save_args['tiffinfo'] = tiffinfo
     elif fmt == 'JP2':
         fmt = 'JPEG2000'
@@ -174,6 +174,16 @@ def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metad
                 'quality_mode': 'rates',
                 'quality_layers': [rate],
             }
+        comment = str(exifinfo).encode('utf-8') if metadata and exifinfo else b''
+        if len(comment) > 65531: # the jpeg 2000 comment segment holds at most 65531 bytes and pillow refuses a longer one
+            log.warning(f'Save: format=JP2 comment={len(comment)} max=65531 metadata too long for jp2, saved without it')
+        elif comment:
+            save_args['comment'] = comment
+            if 'quality_layers' in save_args and rate > 1: # openjpeg counts header bytes in the rate budget: widen it by what the comment adds over the encoder's own comment, so the image data stays the same
+                raw = image.width * image.height * len(image.getbands())
+                budget = raw / rate + len(comment) - len(f'Created by OpenJPEG version {getattr(Image.core, "jp2klib_version", "")}')
+                if 0 < budget < raw:
+                    save_args['quality_layers'] = [raw / budget]
     elif fmt == 'JXL':
         if image.mode == 'I;16':
             image = image.point(lambda p: p * 0.0038910505836576).convert("RGB")

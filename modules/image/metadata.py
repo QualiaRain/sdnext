@@ -127,6 +127,12 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
             return '', {}
 
     tags = {TiffTags.TAGS.get(tag): image.tag_v2[tag] for tag in image.tag_v2} if hasattr(image, 'tag_v2') else {} # ty: ignore[not-iterable]
+    description = tags.get('ImageDescription')
+    if isinstance(description, str) and not description.isascii(): # pillow reads tiff text as latin-1: text written as utf-8 is decoded again, other text stays as read
+        try:
+            tags['ImageDescription'] = description.encode('latin-1').decode('utf-8')
+        except UnicodeError:
+            pass
     items = dict(image.info) if image.info else {}  # copy so popping doesn't mutate the source image's info dict
     # extend items with tags
     items.update(tags)
@@ -138,6 +144,9 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
         else:
             geninfo = '' # Unknown format. Ignore contents
         items['UserComment'] = geninfo
+    comment = items.get('comment')
+    if not geninfo and getattr(image, 'format', None) == 'JPEG2000' and isinstance(comment, bytes) and not comment.startswith(b'Created by OpenJPEG'): # jp2 keeps the infotext in its comment as utf-8; the encoder's own comment is not one
+        geninfo = items.pop('comment').decode('utf-8', errors='replace')
 
     if "exif" in items:
         try:
