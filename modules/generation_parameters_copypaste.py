@@ -266,6 +266,35 @@ def create_override_settings_dict(text_pairs):
     return res
 
 
+def paste_styles_once(params, keys):
+    """The Template lines of a styled image hold the prompt as typed followed by the text of its styles, and the Styles box applies those styles again on generate.
+    Paste the prompt as typed when every style is known and its text matches, so the styles apply once as when the image was made; otherwise paste the Template without the Styles."""
+    styles = params.get('Styles', None)
+    if not isinstance(styles, str) or len(styles.strip()) == 0 or 'Styles' not in keys or should_skip('Styles'):
+        return
+    names = [x.strip() for x in styles.split(';') if x.strip()] if (';' in styles or styles.strip() in shared.prompt_styles.styles) else [x.strip() for x in styles.split(',')] # as the Styles box is filled below
+    found = [shared.prompt_styles.styles.get(name, None) for name in names]
+    stripped = {}
+    for template_key, prompt_key, attr in (('Template', 'Prompt', 'prompt'), ('Negative template', 'Negative prompt', 'negative_prompt')):
+        if template_key not in keys or should_skip(template_key):
+            continue
+        template = params.get(template_key, None)
+        if template is None: # the parser drops a template equal to its prompt line
+            template = params.get(prompt_key, None)
+        if not isinstance(template, str):
+            continue
+        suffix = ' '.join([(style.prompt if attr == 'prompt' else style.negative_prompt) or '' for style in found if style is not None]).strip() # as apply_styles_to_prompts appends it
+        if None in found or not template.endswith(suffix):
+            stripped = None
+            break
+        stripped[template_key] = template[:len(template) - len(suffix)]
+    if stripped is None: # a style that is missing or changed since: its text stays in the prompt once and the box stays empty
+        log.debug(f'Paste styles: styles="{styles}" template text does not match, styles not selected')
+        params['Styles'] = [] # clears the box
+        return
+    params.update(stripped)
+
+
 def connect_paste(button, local_paste_fields, input_comp, override_settings_component, tabname):
 
     def paste_func(prompt):
@@ -281,6 +310,7 @@ def connect_paste(button, local_paste_fields, input_comp, override_settings_comp
             log.debug(f'Prompt parse: type="current" prompt="{prompt}"')
         params = parse(prompt)
         script_callbacks.infotext_pasted_callback(prompt, params)
+        paste_styles_once(params, [key for _output, key in local_paste_fields if isinstance(key, str)])
         res = []
         applied = {}
         skipped = {}
