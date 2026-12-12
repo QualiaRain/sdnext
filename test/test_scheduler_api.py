@@ -109,7 +109,7 @@ class TestSchedulerApiRegistration(unittest.TestCase):
                 patch.object(scheduler_api.scheduler, 'update_task_parameters_with_media', return_value=True) as update:
             result = asyncio.run(scheduler_api.update_task_parameters_media(5, '{"prompt":"edited"}', '[3]', [upload]))
         self.assertEqual(result, task)
-        update.assert_called_once_with(5, {'prompt': 'edited'}, media_replacements={3: b'video-bytes'})
+        update.assert_called_once_with(5, {'prompt': 'edited'}, media_replacements={3: b'video-bytes'}, media_metadata={3: {'filename': 'replacement.mp4', 'media_type': 'video/mp4'}})
 
     def test_execute_endpoint_requests_immediate_task_execution(self):
         with patch.object(scheduler_api.scheduler, 'get_task', return_value={'id': 12}), \
