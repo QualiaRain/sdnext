@@ -22,7 +22,7 @@ class UpscalerAuraSR(Upscaler):
         from modules.postprocess.aurasr_arch import AuraSR
         if self.model is None:
             from huggingface_hub import snapshot_download
-            folder = snapshot_download("vladmandic/aurasr", local_files_only=shared.opts.offline_mode) # the vendored from_pretrained does not take local_files_only
+            folder = snapshot_download("vladmandic/aurasr", cache_dir=shared.opts.hfcache_dir, local_files_only=shared.opts.offline_mode) # the vendored from_pretrained does not take local_files_only
             self.model = AuraSR.from_pretrained(os.path.join(folder, "model.ckpt"), use_safetensors=False)
         devices.torch_gc()
 

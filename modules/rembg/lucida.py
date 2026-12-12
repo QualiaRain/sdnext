@@ -27,6 +27,7 @@ def remove(image):
                                                                   trust_remote_code=True,
                                                                   dtype=torch.float32,
                                                                   local_files_only=opts.offline_mode,
+                                                                  cache_dir=opts.hfcache_dir,
                                                                  )
             model.eval()
 
