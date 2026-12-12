@@ -82,7 +82,7 @@ class APIProcess:
             with self.queue_lock:
                 processor = processors.Processor(model)
         for k, v in (req.params or {}).items():
-            if k not in processors.config[processor.processor_id]['params']:
+            if model != 'None' and k not in processors.config[processor.processor_id]['params']: # 'None' has no settings and hands the input back, whatever is sent
                 return JSONResponse(status_code=400, content={"error": f"Processor invalid parameter: id={req.model} {k}={v}"})
         if processor.model is None and model != 'None': # the load failed and was logged: a processor without its model hands the input image back
             return JSONResponse(status_code=500, content={"error": f"Processor failed to load: id={req.model}"})
@@ -132,6 +132,8 @@ class APIProcess:
 
     def post_detect(self, req: ReqFace):
         """Detect faces/objects in an image using YOLO. Returns bounding boxes, labels, scores, and cropped images."""
+        if req.model and req.model not in shared.detailer.list and not any(family in req.model for family in ('LocateAnything', 'Qwen3-VL', 'Florence-2', 'Grounding-DINO', 'Rex-Omni', 'Facebook-SAM3')): # a name the yolo loader does not list loads nothing and reads as no detections; the other families load by repo name
+            return JSONResponse(status_code=400, content={"error": f"Detect model not found: id={req.model}"})
         image = decode_base64_to_image(req.image)
         images = []
         scores = []
