@@ -22,6 +22,19 @@ last_p = None
 orig_pipeline = shared.sd_model
 
 
+def log_assertion(e: AssertionError, step: str):
+    """An interrupt or a skip ends a pass with AssertionError('Interrupted...'); any other assertion is a failed pass and must not end silently."""
+    if str(e).startswith('Interrupted'):
+        log.info(e)
+        return
+    import traceback
+    frame = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+    detail = str(e) or (f'assertion failed in {os.path.basename(frame.filename)}:{frame.lineno}' if frame else 'assertion failed')
+    shared.state.fail(detail)
+    log.error(f'Processing: step={step} {detail}')
+    errors.display(e, 'Processing')
+
+
 @contextmanager
 def sample_scope(p: processing.StableDiffusionProcessing, index: int | list[int] | None):
     """Narrows the batch state that set_pipeline_args reads to one sample or a run of samples: seeds, the generator list and prompt padding."""
@@ -273,7 +286,7 @@ def process_base(p: processing.StableDiffusionProcessing):
         if hasattr(output, 'images') and isinstance(output.images, np.ndarray):
             output.images = torch.from_numpy(output.images)
     except AssertionError as e:
-        log.info(e)
+        log_assertion(e, 'base')
     except ValueError as e:
         shared.state.fail(e)
         err_args = base_args.copy()
@@ -430,7 +443,7 @@ def process_hires(p: processing.StableDiffusionProcessing, output):
                 sd_models_compile.check_deepcache(enable=False)
                 sd_models_compile.openvino_post_compile(op="base")
             except AssertionError as e:
-                log.info(e)
+                log_assertion(e, 'hires')
             except RuntimeError as e:
                 shared.state.fail(e)
                 log.error(f'Processing step=hires: args={hires_args} {e}')
@@ -538,7 +551,7 @@ def process_refine(p: processing.StableDiffusionProcessing, output):
                         p.ops.remove('refine')
                     break
             except AssertionError as e:
-                log.info(e)
+                log_assertion(e, 'refine')
             except RuntimeError as e:
                 shared.state.fail(e)
                 log.error(f'Processing step=refine: args={refiner_args} {e}')
