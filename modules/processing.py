@@ -439,7 +439,10 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if _inc_mask:
                 info = create_infotext(p, p.prompts, p.seeds, index=i)
                 if _overlay and p.overlay_images is not None and len(p.overlay_images) > 0:
-                    p.image_mask = create_binary_mask(p.overlay_images[0])
+                    if p.overlay_images[0].mode == 'RGBA': # the overlay alpha is the unmasked area, also when it is fully opaque because nothing is masked
+                        p.image_mask = p.overlay_images[0].split()[-1].convert("L").point(lambda x: 255 if x > 128 else 0)
+                    else:
+                        p.image_mask = create_binary_mask(p.overlay_images[0])
                     p.image_mask = ImageOps.invert(p.image_mask)
                     out_infotexts.append(info)
                     out_images.append(p.image_mask)
