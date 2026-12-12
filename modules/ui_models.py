@@ -7,7 +7,7 @@ import gradio as gr
 from modules import errors, shared, sd_models, sd_vae, extras, sd_samplers, ui_symbols, modelstats
 from modules.ui_components import ToolButton
 from modules.ui_common import create_refresh_button
-from modules.call_queue import wrap_gradio_gpu_call
+from modules.call_queue import wrap_gradio_gpu_call, SideJob
 from modules.shared import opts, log
 from modules.sd_hijack_hfhub import prune_hf_cache, scan_hf_cache, clear_hf_cache_scan
 
@@ -173,11 +173,11 @@ def create_ui():
                     return [html, meta]
 
                 def save_model(name, path, shard, overwrite):
-                    jobid = shared.state.begin('Save model')
+                    job = SideJob('Save model') # the click does not wait for the queue: beside a running request it writes its History entries only
                     try:
                         return sd_models.save_model(name, path, shard, overwrite)
                     finally:
-                        shared.state.end(jobid)
+                        job.end()
 
                 with gr.Row():
                     model_analyze = gr.Button(value="Analyze model", variant='primary')
