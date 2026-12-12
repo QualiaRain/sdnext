@@ -1,4 +1,5 @@
 import os
+import re
 import math
 import time
 from collections import OrderedDict
@@ -393,6 +394,7 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
         tokens = tokenizer.tokenize(prompt)
         unique_tokens = dict.fromkeys(tokens) # dedupe in prompt order: set order changes between processes
         added_tokens = tokenizer.added_tokens_encoder if unique_tokens else {} # read once: the property rebuilds the whole map on every access
+        replacements = {}
         for token in unique_tokens:
             if token in added_tokens:
                 if getattr(self.pipe, 'embedding_db', None) is not None:
@@ -402,7 +404,11 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
                 while f"{token}_{i}" in added_tokens:
                     replacement += f" {token}_{i}"
                     i += 1
-                prompt = prompt.replace(token, replacement)
+                replacements[token] = replacement
+        if any(token != replacement for token, replacement in replacements.items()):
+            # one pass over the prompt as written, longest name first, as the tokenizer matches: a name that is part of another name, or of the text inserted for it, stays as it is
+            pattern = re.compile('|'.join(re.escape(token) for token in sorted(replacements, key=len, reverse=True)))
+            prompt = pattern.sub(lambda m: replacements[m.group(0)], prompt)
         if getattr(self.pipe, 'embedding_db', None) is not None:
             self.pipe.embedding_db.embeddings_used = list(dict.fromkeys(self.pipe.embedding_db.embeddings_used)) # dedupe in first-use order: set order changes between processes
             if len(self.pipe.embedding_db.embeddings_used) > 0:
