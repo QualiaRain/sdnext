@@ -541,11 +541,14 @@ class DiffusionSampler:
             self.config['timestep_spacing'] = sched_ts_spacing
         if 'num_train_timesteps' in self.config:
             self.config['num_train_timesteps'] = get_override('schedulers_timesteps_range')
+        removed = set() # keys deliberately dropped below must not be copied back from the model defaults
         if 'EDM' in name:
+            removed.update(['beta_start', 'beta_end', 'beta_schedule'])
             del self.config['beta_start']
             del self.config['beta_end']
             del self.config['beta_schedule']
         if name in {'IPNDM', 'CMSI', 'VDM Solver'}:
+            removed.update(['beta_start', 'beta_end', 'beta_schedule']) # prediction_type may come back from the model: VDM handles epsilon, sample and v_prediction
             del self.config['beta_start']
             del self.config['beta_end']
             del self.config['beta_schedule']
@@ -559,7 +562,7 @@ class DiffusionSampler:
         signature = inspect.signature(constructor, follow_wrapped=True)
         possible = signature.parameters.keys()
         for key in possible:
-            if (key in orig_config.keys()) and (key not in self.config.keys()): # add all defaults from original default sampler
+            if (key in orig_config.keys()) and (key not in self.config.keys()) and (key not in removed) and (orig_config[key] is not None): # add all defaults from original default sampler, unset ones keep the constructor default
                 self.config[key] = orig_config[key]
         for key in self.config.copy().keys():
             if key not in possible:
