@@ -5,9 +5,34 @@ from modules import errors, shared, scripts_manager
 from modules.api import models, script, helpers
 from modules.processing import StableDiffusionProcessingTxt2Img, StableDiffusionProcessingImg2Img, process_images
 from modules.paths import resolve_output_path
+from modules.logger import log
 
 
 errors.install()
+
+
+def decode_init_image(encoding, background):
+    """transparent areas of an init image take the background color as in processing; the image is flattened here because scripts read the init images before processing does"""
+    if not isinstance(encoding, str) or encoding.startswith("upload:"):
+        return helpers.decode_base64_to_image(encoding)
+    image = helpers.decode_base64_to_image(encoding, preserve_mode=True)
+    if image is None:
+        return None
+    try:
+        if image.mode in ('RGBA', 'LA', 'PA') or 'transparency' in image.info:
+            from PIL import ImageColor
+            from modules.image.util import flatten
+            try:
+                ImageColor.getrgb(background)
+            except (ValueError, AttributeError, TypeError): # a color the request sets but PIL cannot read: use the option, as an opaque image ignores it
+                log.warning(f'API img2img: background="{background}" invalid, using option="{shared.opts.img2img_background_color}"')
+                background = shared.opts.img2img_background_color
+            image = flatten(image.convert('RGBA'), background) # fully opaque images give the same rgb data as before
+        else:
+            image = image.convert('RGB')
+    except Exception as e:
+        raise HTTPException(status_code=400, detail="Invalid encoded image") from e
+    return image
 
 
 class APIGenerate:
@@ -170,7 +195,7 @@ class APIGenerate:
             if p.abort: # the request's sd_model_checkpoint matches no checkpoint: nothing would run and the answer would be 200 with no images
                 raise HTTPException(status_code=404, detail=f"Checkpoint not found: {args.get('sd_model_checkpoint')}")
             self.prepare_ip_adapter(img2imgreq, p)
-            p.init_images = [helpers.decode_base64_to_image(x) for x in init_images]
+            p.init_images = [decode_init_image(x, p.img2img_background_color if p.img2img_background_color is not None else shared.opts.img2img_background_color) for x in init_images]
             p.scripts = script_runner
             p.outpath_grids = resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_img2img_grids)
             p.outpath_samples = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_img2img_samples)
