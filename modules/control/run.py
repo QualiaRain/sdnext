@@ -936,6 +936,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
                     if (getattr(pipe, 'skip_processing', False) or getattr(p, 'skip_processing', False)) and mask is None:
                         p.init_images = inputs
+                        if any(isinstance(x, str) for x in inputs): # files (batch and folder tabs) are opened as the current one is
+                            p.init_images = [input_image if k == i else Image.open(x) if isinstance(x, str) else x for k, x in enumerate(inputs)]
+                        if unit_type == 'reference' and has_models: # the reference pipeline takes its image as ref_image, which input processing sets
+                            p.ref_image = p.override or input_image
+                            p.task_args['ref_image'] = p.ref_image
                         inputs_consumed = True
                         p.extra_generation_params['Process'] = False
                     else:
