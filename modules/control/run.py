@@ -63,7 +63,7 @@ def reload_checkpoint(p, info):
     """Load another checkpoint during a generation, as an xyz model axis does. A Control pipeline that wraps the loaded model with the units' models is built again on the new one."""
     if pipe_pending is not None: # the units wait for a checkpoint that loads
         sd_models.reload_model_weights(sd_models.model_data.sd_model, info) # not shared.sd_model, which would first try the failed checkpoint again
-        build_pipeline(p, info, *pipe_pending)
+        build_pipeline(p, info, *pipe_pending[:2])
         return
     args = pipe_args
     wrapped = original_pipeline is not None and shared.sd_model is not original_pipeline and args is not None and getattr(shared.sd_model, 'restore_pipeline', None) is restore_pipeline # also after a hires pass, which restores the loaded model for its duration
@@ -81,7 +81,7 @@ def build_pipeline(p, info, task, args):
     global pipe_pending # pylint: disable=global-statement
     pipe_pending = None
     if sd_models.model_data.sd_model is None: # the load failed and is reported: nothing to build on
-        pipe_pending = (task, args) # an xyz model axis goes on to its next model, which gets the units
+        pipe_pending = (task, args, info.name) # an xyz model axis goes on to its next model, which gets the units; the name is reported when none loads
         return
     request = copy(p) # the request keeps its arguments, which an earlier axis of the same cell may have set
     request.task_args, request.extra_generation_params, request.ops = p.task_args.copy(), p.extra_generation_params.copy(), p.ops.copy()
@@ -983,6 +983,11 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                                                                 input_image,
                                                                 )
                         p.skip_processing = skip_processing # the request's own setting: the xyz grid sets it when it is done, and the next file or frame would get the whole input list in place of its processed image
+                        if pipe_pending is not None and not processed.images: # an xyz model axis took the pipeline down for a checkpoint that failed to load and no other checkpoint of the axis loaded: reported as a checkpoint override that fails to load is, and the run ends
+                            shared.state.error = f'Checkpoint override failed to load: {pipe_pending[2]}'
+                            log.error(f'Control: ended after a failed pass outputs={len(output_images)} error="{shared.state.error}"')
+                            frame = None
+                            break
                         output, info_txt = processed.images, processed.infotexts
                         first_image = getattr(processed, 'index_of_first_image', 0) # a grid returned ahead of the images is not a video frame
                         del processed

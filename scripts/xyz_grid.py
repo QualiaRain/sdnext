@@ -471,6 +471,9 @@ class XYZGridScript(scripts_manager.Script):
 
         if not processed.images:
             active = False
+            from modules.control import run
+            if 'control' in getattr(p, 'ops', []) and run.pipe_pending is not None: # control units wait for a checkpoint of the model axis and none loaded: the request reports that, where its own batch loop would make an image on the selected model without the units
+                p.n_iter = 0
             return processed # something broke, no further handling needed.
 
         have_grid = 1 if include_grid else 0
