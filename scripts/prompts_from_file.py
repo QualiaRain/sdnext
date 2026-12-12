@@ -23,14 +23,18 @@ def process_boolean_tag(tag):
     return True if (tag == "true") else False
 
 
+def process_list_tag(tag):
+    return [x.strip() for x in tag.split(',') if len(x.strip()) > 0]
+
+
 prompt_tags = {
-    "sd_model": None,
+    "sd_model": process_string_tag,
     "outpath_samples": process_string_tag,
     "outpath_grids": process_string_tag,
     "prompt_for_display": process_string_tag,
     "prompt": process_string_tag,
     "negative_prompt": process_string_tag,
-    "styles": process_string_tag,
+    "styles": process_list_tag,
     "seed": process_int_tag,
     "sampler_index": process_int_tag,
     "sampler_name": process_string_tag,
@@ -137,7 +141,12 @@ class PromptsFromFileScript(scripts_manager.Script):
         for args in jobs:
             copy_p = copy.copy(p)
             for k, v in args.items():
-                setattr(copy_p, k, v)
+                if k == 'sd_model': # checkpoint for this line only, as a request override
+                    copy_p.override_settings = {**copy_p.override_settings, 'sd_model_checkpoint': v}
+                elif k == 'detailer':
+                    copy_p.detailer_enabled = v
+                else:
+                    setattr(copy_p, k, v)
             proc = process_images(copy_p)
             if checkbox_iterate:
                 p.seed = p.seed + (p.batch_size * p.n_iter)
