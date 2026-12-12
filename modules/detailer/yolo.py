@@ -65,6 +65,17 @@ def load(self, model_name: str | None = None):
     return None, None
 
 
+def unletterbox(seg: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """Crop the letterbox padding off a mask in the network input frame (retina_masks off) so it maps onto the image: the arithmetic of ultralytics' LetterBox, whose longer side is never padded"""
+    mask_h, mask_w = seg.shape[:2]
+    width, height = size
+    gain = mask_w / width if width >= height else mask_h / height
+    pad_w, pad_h = (mask_w - round(width * gain)) / 2, (mask_h - round(height * gain)) / 2
+    top, left = round(pad_h - 0.1), round(pad_w - 0.1)
+    bottom, right = mask_h - round(pad_h + 0.1), mask_w - round(pad_w + 0.1)
+    return seg[top:bottom, left:right]
+
+
 def predict(
         self,
         model,
@@ -139,6 +150,7 @@ def predict(
             if seg is not None:
                 try:
                     seg = (255 * seg).astype(np.uint8)
+                    seg = unletterbox(seg, image.size)
                     seg = Image.fromarray(seg).resize(image.size).convert('L')
                 except Exception:
                     seg = None
