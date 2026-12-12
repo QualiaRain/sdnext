@@ -600,7 +600,8 @@ class DiffusionSampler:
             accept_scale_noise = hasattr(sampler, "scale_noise")
             debug_log(f'Sampler: name="{name}" sigmas={accept_sigmas} timesteps={accepts_timesteps} scale_noise={accept_scale_noise}')
 
-            default_accept_sigmas = (model is not None) and hasattr(model.default_scheduler, 'set_timesteps') and "sigmas" in set(inspect.signature(model.default_scheduler.set_timesteps).parameters.keys())
+            default_is_flow = (model is not None) and (('FlowMatch' in model.default_scheduler.__class__.__name__) or (getattr(model.default_scheduler.config, 'prediction_type', None) == 'flow_prediction')) # flow pipelines pass sigmas to set_timesteps on their own, discrete ones only for custom timesteps which processing_args checks
+            default_accept_sigmas = default_is_flow and hasattr(model.default_scheduler, 'set_timesteps') and "sigmas" in set(inspect.signature(model.default_scheduler.set_timesteps).parameters.keys())
             if default_accept_sigmas and not accept_sigmas:
                 if debug or not shared.opts.schedulers_fallback:
                     raise errors.ValidationError(f'Sampler: name="{name}" does not accept sigmas')
