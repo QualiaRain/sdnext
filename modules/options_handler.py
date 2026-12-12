@@ -208,8 +208,12 @@ class Options:
             for k, v in all_options.items():
                 if k in self.data_labels:
                     default = self.data_labels[k].default
-                    if isinstance(v, list):
-                        if (len(default) != len(v) or set(default) != set(v)): # list order is non-deterministic
+                    if isinstance(v, list) and isinstance(default, list):
+                        try:
+                            changed = len(default) != len(v) or set(default) != set(v) # list order is non-deterministic
+                        except TypeError: # unhashable items
+                            changed = default != v
+                        if changed:
                             diff[k] = v
                             if self.debug:
                                 log.trace(f'Settings changed: {k}={v} default={default}')
