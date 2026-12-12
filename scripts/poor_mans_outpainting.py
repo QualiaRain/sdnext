@@ -27,6 +27,12 @@ class OutpaintingAltScript(scripts_manager.Script):
         return [pixels, mask_blur, direction]
 
     def run(self, p, pixels, mask_blur, direction): # pylint: disable=arguments-differ
+        xyz = next((s for s in getattr(p.scripts, 'alwayson_scripts', None) or [] if s.title() == 'XYZ Grid'), None)
+        xyz_args = scripts_manager.resolve_script_args(xyz, p.script_args or [], p.per_script_args) if xyz is not None else None
+        if xyz_args and xyz_args[0]: # each pass would run the whole grid and return its cells and grid picture as one tile
+            state.error = f'{self.title()} does not run with XYZ Grid enabled: disable the grid or the script'
+            log.error(f'Script: title="{self.title()}" {state.error}')
+            return get_processed(p, [], p.seed, '')
         initial_seed = None
         initial_info = None
         p.mask_blur = mask_blur * 2

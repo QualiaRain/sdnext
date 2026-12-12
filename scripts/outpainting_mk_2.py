@@ -5,6 +5,7 @@ from PIL import Image, ImageDraw
 from modules import images, scripts_manager
 from modules.processing import get_opt, get_processed, process_images
 from modules.shared import opts, state
+from modules.logger import log
 
 
 # this function is taken from https://github.com/parlance-zz/g-diffuser-bot
@@ -121,6 +122,12 @@ class OutpaintingScript(scripts_manager.Script):
         return [info, pixels, mask_blur, direction, noise_q, color_variation]
 
     def run(self, p, _, pixels, mask_blur, direction, noise_q, color_variation): # pylint: disable=arguments-differ
+        xyz = next((s for s in getattr(p.scripts, 'alwayson_scripts', None) or [] if s.title() == 'XYZ Grid'), None)
+        xyz_args = scripts_manager.resolve_script_args(xyz, p.script_args or [], p.per_script_args) if xyz is not None else None
+        if xyz_args and xyz_args[0]: # each pass would run the whole grid and return its cells and grid picture as one tile
+            state.error = f'{self.title()} does not run with XYZ Grid enabled: disable the grid or the script'
+            log.error(f'Script: title="{self.title()}" {state.error}')
+            return get_processed(p, [], p.seed, '')
         initial_seed_and_info = [None, None]
         process_width = p.width
         process_height = p.height
