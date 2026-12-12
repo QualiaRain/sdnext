@@ -46,7 +46,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
             p.all_negative_templates.append('')
 
     comment = ', '.join(comments) if comments is not None and type(comments) is list else None
-    ops = list(set(p.ops))
+    ops = list(dict.fromkeys(p.ops)) # first-use order: a set orders by string hash, which changes with every process
     args = {
         # basic
         "Steps": p.steps,

@@ -692,7 +692,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
         if _results is not None:
             results = _results
     timer.process.record('post')
-    p.ops = list(set(p.ops))
+    p.ops = list(dict.fromkeys(p.ops))
     t3 = time.time()
     wall_time = t3 - t0
     timer.process.add('wall', wall_time, include_total=False)
