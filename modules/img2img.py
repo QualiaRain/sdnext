@@ -138,6 +138,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             log.error(f'Process batch: {e}')
             errors.display(e, 'batch')
             processed = None
+            error = error or shared.state.error or str(e) or type(e).__name__ # the batch goes on with the next file: reported when it ends, as a failed pass is
         error = error or shared.state.error # a script reports a failed pass with its result and the batch goes on: the next file's job begins with the error cleared
 
         if processed is None or len(processed.images) == 0:
