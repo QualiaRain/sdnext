@@ -891,6 +891,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                         shared.state.skipped = False
                         continue
                     if shared.state.interrupted:
+                        if video_frames is None and len(output_images) > 0 and not shared.state.error: # a stop between two files ends the run with the files done so far, as one before the pipeline is rebuilt does
+                            break
                         shared.state.interrupted = False
                         if shared.state.error: # a failed pass, not a user stop: end the run with the outputs so far and report the error
                             log.error(f'Control: ended after a failed pass outputs={len(output_images)} error="{shared.state.error}"')
