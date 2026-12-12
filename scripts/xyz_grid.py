@@ -370,6 +370,7 @@ class XYZGridScript(scripts_manager.Script):
                 second_axes_processed = 'y'
         grid_infotext = []
         stopped = False # an interrupt or a failed cell ended the grid before its last cell
+        failed = [] # the error of each cell that failed
 
         def interrupt_requested(): # by the user since the grid began: the flag alone misses a request made while a cell was starting, as every job a cell begins clears it
             if shared.state.interrupt_requests != interrupt_requests:
@@ -408,6 +409,9 @@ class XYZGridScript(scripts_manager.Script):
                 log.error(f"XYZ grid: Failed to process image: {e}")
                 errors.display(e, 'XYZ grid')
                 processed = None
+                failed.append(str(e) or type(e).__name__)
+            if shared.state.error:
+                failed.append(shared.state.error) # the cells after it, and the request's own job, begin with the error cleared
 
             if ix == 0 and iy == 0: # create subgrid info text
                 pc.extra_generation_params = copy(pc.extra_generation_params)
@@ -522,6 +526,7 @@ class XYZGridScript(scripts_manager.Script):
         active = False
         xyz_results_cache = processed
         p.xyz_results = processed # marks the request this result belongs to
+        p.xyz_error = failed[0] if len(failed) > 0 else None
         shared.state.end(jobid)
         return processed
 
@@ -542,3 +547,5 @@ class XYZGridScript(scripts_manager.Script):
         for image, infotext in zip(xyz_results_cache.images, xyz_results_cache.infotexts, strict=False): # processing wrote the request's infotext into every image the grid returned
             if isinstance(image, Image.Image) and isinstance(infotext, str):
                 image.info['parameters'] = infotext
+        if getattr(p, 'xyz_results', None) is xyz_results_cache and getattr(p, 'xyz_error', None) and not shared.state.error:
+            shared.state.error = p.xyz_error # of the first cell that failed, reported with the grid as the failed batch of a plain request is
