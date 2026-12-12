@@ -250,6 +250,7 @@ def apply_styles_to_extra(p, style: Style):
     name_exclude = [
         'size',
     ]
+    vae_types = {'TAESD': 'Tiny', 'Micro': 'Micro', 'Remote': 'Remote', 'REPA-E': 'Repa'} # the infotext's vae word for each decode type that is not the full vae
     reference_style = get_reference_style()
     reference = infotext.parse(reference_style) if shared.opts.extra_network_reference_values else {}
     extra = reference.copy()
@@ -281,8 +282,8 @@ def apply_styles_to_extra(p, style: Style):
             k = name_map[k]
         if k in name_exclude: # exclude some fields
             continue
-        if k == 'sd_vae' and v == 'TAESD': # what an image decoded with the tiny vae records as its vae: a decode type and not a vae name, set as an override of this value sets it
-            k, v = 'vae_type', 'Tiny'
+        if k == 'sd_vae' and v in vae_types and (v == 'TAESD' or v not in sd_vae.vae_dict): # what an image decoded another way records as its vae: a decode type and not a vae name, set as an override of this value sets it; a vae file with one of the other names is selected, as before
+            k, v = 'vae_type', vae_types[v]
         if hasattr(p, k):
             orig = getattr(p, k)
             if (type(orig) != type(v)) and (orig is not None):

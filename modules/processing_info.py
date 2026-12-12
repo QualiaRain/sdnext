@@ -91,7 +91,7 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         args["VAE"] = 'TAESD'
     elif p.vae_type == 'Micro':
         args["VAE"] = 'Micro'
-    elif p.vae_type == 'REPA-E':
+    elif p.vae_type == 'Repa': # the decode type an sd_vae override of 'REPA-E' sets and the decode runs
         args["VAE"] = 'REPA-E'
     elif p.vae_type == 'Remote':
         args["VAE"] = 'Remote'

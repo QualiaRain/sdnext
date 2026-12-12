@@ -82,6 +82,7 @@ def parse(infotext):
         elif val == "False":
             params[key] = False
         elif key == 'VAE' and val == 'TAESD':
+            params[key] = val # without the quotes of a hand-written value, as any other text value is stored
             params["VAE type"] = 'Tiny'
         elif key == 'Sampler' and val == 'None':
             params[key] = 'Default' # legacy infotexts recorded the keep-current-scheduler sentinel, which is not a dropdown choice
