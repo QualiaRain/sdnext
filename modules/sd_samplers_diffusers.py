@@ -530,12 +530,14 @@ class DiffusionSampler:
             self.config['use_beta_sigmas'] = 'StableDiffusion3' in model.__class__.__name__
         if 'rescale_betas_zero_snr' in self.config:
             self.config['rescale_betas_zero_snr'] = get_override('schedulers_rescale_betas')
+        elif get_override('schedulers_rescale_betas') and 'rescale_betas_zero_snr' in inspect.signature(constructor, follow_wrapped=True).parameters: # preset does not list it but the scheduler accepts it
+            self.config['rescale_betas_zero_snr'] = True
         if 'base_image_seq_len' in self.config and get_override('schedulers_base_image_seq_len') > 0:
             self.config['base_image_seq_len'] = get_override('schedulers_base_image_seq_len')
         if 'max_image_seq_len' in self.config and get_override('schedulers_max_image_seq_len') > 0:
             self.config['max_image_seq_len'] = get_override('schedulers_max_image_seq_len')
         sched_ts_spacing = get_override('schedulers_timestep_spacing')
-        if 'timestep_spacing' in self.config and sched_ts_spacing != 'default' and sched_ts_spacing is not None:
+        if sched_ts_spacing not in {'default', None} and ('timestep_spacing' in self.config or 'timestep_spacing' in inspect.signature(constructor, follow_wrapped=True).parameters): # also when the preset does not list it but the scheduler accepts it
             self.config['timestep_spacing'] = sched_ts_spacing
         if 'num_train_timesteps' in self.config:
             self.config['num_train_timesteps'] = get_override('schedulers_timesteps_range')
