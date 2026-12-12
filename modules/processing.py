@@ -426,7 +426,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if _overlay:
                 image = apply_overlay(image, p.paste_to, i, p.overlay_images)
 
-            if masking.opts.mask_return and p.image_mask is not None:
+            if masking.opts.mask_return and p.image_mask is not None and 'Control' in p.__class__.__name__: # 'Include mask' of the Control tab
                 out_infotexts.append(create_infotext(p, all_prompts=['Mask']))
                 if p.mask_for_overlay is not None:
                     out_images.append(p.mask_for_overlay.convert('RGB'))

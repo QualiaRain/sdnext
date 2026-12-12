@@ -162,6 +162,12 @@ opts = SimpleNamespace(**{
     'weight_mask': 0.5,
     'kernel_iterations': 1
 })
+defaults = vars(opts).copy()
+
+
+def new_opts():
+    """settings for a mask built from its request alone: not those the Control tab or /sdapi/v1/mask left in opts"""
+    return SimpleNamespace(**defaults)
 
 
 def init_model(selected_model: str):
@@ -376,7 +382,7 @@ def outpaint(input_image: Image.Image, outpaint_type: str = 'Edge'):
     return image, mask
 
 
-def run_mask(input_image: Image.Image, input_mask: Image.Image | None = None, return_type: str | None = None, mask_blur: int | None = None, mask_padding: int | None = None, invert=None):
+def run_mask(input_image: Image.Image, input_mask: Image.Image | None = None, return_type: str | None = None, mask_blur: int | None = None, mask_padding: int | None = None, invert=None, mask_opts: SimpleNamespace | None = None):
     if input_image is None:
         return input_mask
     elif isinstance(input_image, list) and len(input_image) > 0:
@@ -391,33 +397,34 @@ def run_mask(input_image: Image.Image, input_mask: Image.Image | None = None, re
     else:
         return input_mask
 
+    mopts = mask_opts if mask_opts is not None else opts
     fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
     debug(f'Run mask: fn={fn}') # pylint: disable=protected-access
-    debug(f'Run mask: opts={opts}') # pylint: disable=protected-access
+    debug(f'Run mask: opts={mopts}') # pylint: disable=protected-access
 
     try:
         size = min(input_image.width, input_image.height)
     except Exception:
         return input_mask
     if invert is not None:
-        opts.mask_invert = invert
+        mopts.mask_invert = invert
 
     # set legacy mask args
     if mask_blur is not None or mask_padding is not None:
         debug(f'Mask args legacy: blur={mask_blur} padding={mask_padding}')
         if mask_blur is not None: # compatibility with old img2img values which uses px values
-            opts.mask_blur = round(4 * mask_blur / size, 3)
+            mopts.mask_blur = round(4 * mask_blur / size, 3)
         if mask_padding is not None: # compatibility with old img2img values which uses px values
             size = min(input_image.width, input_image.height)
-            opts.mask_dilate = 4 * mask_padding / size
+            mopts.mask_dilate = 4 * mask_padding / size
 
 
     # optional auto-masking and auto-segmentation
     mask = input_mask
-    if opts.auto_mask is not None and opts.auto_mask != 'None':
+    if mopts.auto_mask is not None and mopts.auto_mask != 'None':
         mask = get_mask(input_image, input_mask) # perform optional auto-masking
-    elif opts.auto_segment is not None and opts.auto_segment != 'None':
-        init_model(opts.auto_segment)
+    elif mopts.auto_segment is not None and mopts.auto_segment != 'None':
+        init_model(mopts.auto_segment)
         if generator is not None:
             mask = run_segment(input_image, input_mask)
         else:
@@ -432,31 +439,31 @@ def run_mask(input_image: Image.Image, input_mask: Image.Image | None = None, re
         return None
     mask = cv2.resize(mask, (input_image.width, input_image.height), interpolation=cv2.INTER_LANCZOS4)
 
-    if opts.mask_erode > 0:
+    if mopts.mask_erode > 0:
         try:
-            kernel = np.ones((int(opts.mask_erode * size / 4) + 1, int(opts.mask_erode * size / 4) + 1), np.uint8)
-            mask = cv2.erode(mask, kernel, iterations=opts.kernel_iterations) # remove noise
-            debug(f'Mask erode={opts.mask_erode:.3f} kernel={kernel.shape} mask={mask.shape}')
+            kernel = np.ones((int(mopts.mask_erode * size / 4) + 1, int(mopts.mask_erode * size / 4) + 1), np.uint8)
+            mask = cv2.erode(mask, kernel, iterations=mopts.kernel_iterations) # remove noise
+            debug(f'Mask erode={mopts.mask_erode:.3f} kernel={kernel.shape} mask={mask.shape}')
         except Exception as e:
             log.error(f'Mask erode: {e}')
-    if opts.mask_dilate > 0:
+    if mopts.mask_dilate > 0:
         try:
-            kernel = np.ones((int(opts.mask_dilate * size / 4) + 1, int(opts.mask_dilate * size / 4) + 1), np.uint8)
-            mask = cv2.dilate(mask, kernel, iterations=opts.kernel_iterations) # expand area
-            debug(f'Mask dilate={opts.mask_dilate:.3f} kernel={kernel.shape} mask={mask.shape}')
+            kernel = np.ones((int(mopts.mask_dilate * size / 4) + 1, int(mopts.mask_dilate * size / 4) + 1), np.uint8)
+            mask = cv2.dilate(mask, kernel, iterations=mopts.kernel_iterations) # expand area
+            debug(f'Mask dilate={mopts.mask_dilate:.3f} kernel={kernel.shape} mask={mask.shape}')
         except Exception as e:
             log.error(f'Mask dilate: {e}')
-    if opts.mask_blur > 0:
+    if mopts.mask_blur > 0:
         try:
-            sigmax, sigmay = 1 + int(opts.mask_blur * size / 4), 1 + int(opts.mask_blur * size / 4)
+            sigmax, sigmay = 1 + int(mopts.mask_blur * size / 4), 1 + int(mopts.mask_blur * size / 4)
             mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=sigmax, sigmaY=sigmay) # blur mask
-            debug(f'Mask blur={opts.mask_blur:.3f} x={sigmax} y={sigmay} mask={mask.shape}')
+            debug(f'Mask blur={mopts.mask_blur:.3f} x={sigmax} y={sigmay} mask={mask.shape}')
         except Exception as e:
             log.error(f'Mask blur: {e}')
-    if opts.mask_invert:
+    if mopts.mask_invert:
         mask = np.invert(mask)
 
-    return_type = return_type or opts.mask_type
+    return_type = return_type or mopts.mask_type
 
     if return_type == 'Exact':
         return input_mask
@@ -477,14 +484,14 @@ def run_mask(input_image: Image.Image, input_mask: Image.Image | None = None, re
     elif return_type == 'Grayscale':
         return Image.fromarray(mask)
     elif return_type == 'Color':
-        colored_mask = cv2.applyColorMap(mask, COLORMAP.index(opts.seg_colormap)) # recolor mask
+        colored_mask = cv2.applyColorMap(mask, COLORMAP.index(mopts.seg_colormap)) # recolor mask
         return Image.fromarray(colored_mask)
     elif return_type == 'Composite':
-        colored_mask = cv2.applyColorMap(mask, COLORMAP.index(opts.seg_colormap)) # recolor mask
+        colored_mask = cv2.applyColorMap(mask, COLORMAP.index(mopts.seg_colormap)) # recolor mask
         orig = np.array(input_image)
         if orig.ndim == 3 and orig.shape[2] == 4:
             orig = cv2.cvtColor(orig, cv2.COLOR_RGBA2RGB)
-        combined_image = cv2.addWeighted(orig, opts.weight_original, colored_mask, opts.weight_mask, 0)
+        combined_image = cv2.addWeighted(orig, mopts.weight_original, colored_mask, mopts.weight_mask, 0)
         return Image.fromarray(combined_image)
     else:
         log.error(f'Mask unknown return type: {return_type}')

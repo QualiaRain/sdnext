@@ -742,7 +742,8 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
         if 'Control' in self.__class__.__name__:
             self.image_mask = masking.run_mask(input_image=self.init_images, input_mask=self.image_mask, invert=self.inpainting_mask_invert==1) # blur/padding are handled in masking module
         elif self.image_mask is not None:
-            self.image_mask = masking.run_mask(input_image=self.init_images, input_mask=self.image_mask, invert=self.inpainting_mask_invert==1, mask_blur=self.mask_blur, mask_padding=self.inpaint_full_res_padding) # old img2img
+            mask_opts = masking.new_opts() if (self.mask_blur is not None or self.inpaint_full_res_padding is not None) else None # the request's own blur, padding and invert; with both unset the shared settings apply, as a script that sets them expects
+            self.image_mask = masking.run_mask(input_image=self.init_images, input_mask=self.image_mask, invert=self.inpainting_mask_invert==1, mask_blur=self.mask_blur, mask_padding=self.inpaint_full_res_padding, mask_opts=mask_opts) # old img2img
         if self.inpaint_full_res and self.image_mask is not None: # mask only inpaint
             self.mask_for_overlay = self.image_mask
             mask = self.image_mask.convert('L')
