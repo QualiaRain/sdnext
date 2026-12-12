@@ -519,25 +519,25 @@ class ExtraNetworksPage:
                 tags = '|'.join(list(tags.keys()))
             else:
                 tags = str(tags)
-            args = {
+            args = { # values from file names and metadata are escaped: the card attributes are single-quoted
                 # "tabname": tabname,
                 "page": self.name,
                 "name": html.escape(item.get('name', ''), quote=True),
-                "title": self.get_title(item),
+                "title": html.escape(self.get_title(item), quote=True),
                 "filename": html.escape(item.get('filename', ''), quote=True),
-                "short": os.path.splitext(os.path.basename(item.get('filename', '')))[0],
-                "tags": tags,
+                "short": html.escape(os.path.splitext(os.path.basename(item.get('filename', '')))[0], quote=True),
+                "tags": html.escape(tags, quote=True),
                 "preview": html.escape(item.get('preview', None) or self.link_preview('ui/assets/missing.png')),
                 "width": 'var(--card-size)',
                 "height": 'var(--card-size)' if shared.opts.extra_networks_card_square else 'auto',
                 "fit": shared.opts.extra_networks_card_fit,
                 "prompt": item.get("prompt", None),
-                "search": item.get("search_term", ""),
+                "search": html.escape(str(item.get("search_term", "")), quote=True),
                 "description": item.get("description") or "",
                 "card_click": item.get("onclick", '"' + html.escape(onclick) + '"'),
                 "mtime": item.get("mtime", 0),
                 "size": item.get("size", 0),
-                "version": item.get("version", ''),
+                "version": html.escape(str(item.get("version", '')), quote=True),
                 "color": random_bright_color(),
                 "reference": "reference" if 'Reference' in item.get('name', '') else "",
             }
