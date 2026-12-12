@@ -386,6 +386,7 @@ class Detailer():
             args.update(model_args)
             if args['denoising_strength'] == 0:
                 log.debug(f'Detailer: model="{name}" strength=0 skip')
+                shared.opts.data['mask_apply_overlay'] = orig_apply_overlay
                 return np_image
             control_pipeline = None
             orig_class = shared.sd_model.__class__
