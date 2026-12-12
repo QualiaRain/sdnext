@@ -391,3 +391,6 @@ class EmbeddingDatabase:
             self.previously_displayed_embeddings = displayed_embeddings
             t1 = time.time()
             log.info(f"Network load: type=embeddings loaded={len(self.word_embeddings)} skipped={len(self.skipped_embeddings)} time={t1-t0:.2f}")
+        from modules import prompt_parser_diffusers, sd_hijack_te
+        prompt_parser_diffusers.cache.clear() # cached encodes hold the token matches and vectors of the embeddings loaded before
+        sd_hijack_te.prompt_cache.cache.clear()

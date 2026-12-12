@@ -149,7 +149,8 @@ class PromptEmbedder:
         from modules.lora import lora_common
         en_loaded = [(getattr(getattr(net, 'network_on_disk', None), 'filename', None) or net.name, getattr(net, 'mtime', None)) for net in lora_common.loaded_networks] # a reference that did not load, loads another file now, or loads a file that was replaced under its name encodes differently under the same tag
         en_applied = lora_common.last_applied if len(en_loaded) > 0 else None # a LoRA applied by the other load method, or merged into the weights instead of as an adapter, encodes alike only up to rounding
-        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, steps, en_data, en_loaded, en_applied, self.prompt_mean_norm, self.diffusers_zeros_prompt_pad, self.te_pooled_embeds])
+        linebreak = shared.opts.sd_textencder_linebreak if any(isinstance(x, str) and '\n' in x for x in [*self.prompts, *self.negative_prompts]) else None # the option decides whether a line break parses as BREAK
+        key = str([self.prompts, self.negative_prompts, effective_batch, self.clip_skip, steps, en_data, en_loaded, en_applied, self.prompt_mean_norm, self.diffusers_zeros_prompt_pad, self.te_pooled_embeds, linebreak])
         item = cache.get(key)
         if not item:
             if not any(flatten(emb) for emb in [self.prompt_embeds,
