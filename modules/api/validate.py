@@ -143,11 +143,20 @@ def get_api_stats():
     limiter.stats()
 
 
+def rate_limit(value) -> int:
+    """server_rate_limit as whole requests per minute: limits.parse fails on a float (the settings page sends one), a numeric string or a negative number"""
+    try:
+        return max(0, int(float(value)))
+    except Exception:
+        return 300
+
+
 def init_limiter():
     global limiter # pylint: disable=global-statement
     from modules.shared import opts, cmd_opts
-    if opts.server_rate_limit != limiter.request_limit:
-        limiter = Limiter(opts.server_rate_limit, cmd_opts.subpath, cmd_opts.profile)
+    limit = rate_limit(opts.server_rate_limit)
+    if limit != limiter.request_limit:
+        limiter = Limiter(limit, cmd_opts.subpath, cmd_opts.profile)
 
 
 def strip_subpath(path: str) -> str:
@@ -159,8 +168,9 @@ def strip_subpath(path: str) -> str:
 def validate_request(client, endpoint, route: str | None = None):
     global limiter # pylint: disable=global-statement
     from modules.shared import opts, cmd_opts
-    if opts.server_rate_limit != limiter.request_limit:
-        limiter = Limiter(opts.server_rate_limit, cmd_opts.subpath, cmd_opts.profile)
+    limit = rate_limit(opts.server_rate_limit)
+    if limit != limiter.request_limit:
+        limiter = Limiter(limit, cmd_opts.subpath, cmd_opts.profile)
     api = strip_subpath(re.match(r"^[^?#&=]+", endpoint).group(0))
     key = f"{client}:{api}"
     if key not in limiter.summary:
