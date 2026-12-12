@@ -75,43 +75,57 @@ def clean_user_agent(headers):
 
 def http_get_hijack(*args, **kwargs):
     from modules.shared import state, opts
+    from modules.call_queue import SideJob, holds_queue
     if len(args) > 0 and isinstance(args[0], str) and args[0].endswith(".json"):
         return orig_http_get(*args, **kwargs)
-    jobid = state.begin('Download')
-    fn = kwargs.get("displayed_filename", None)
-    size = kwargs.get("expected_size", None)
-    if 'headers' in kwargs:
-        kwargs['headers'] = clean_user_agent(kwargs['headers'])
-    if fn and not fn.endswith(".json") and size is not None and size > 10240:
-        log.debug(f'Download: type=http mode="{opts.hf_transfer_mode}" fn="{fn}" size={size}')
-    debug(f'Download start: type=http args={args} kwargs={kwargs}')
-    t0 = time.time()
-    res = orig_http_get(*args, **kwargs)
-    t1 = time.time()
-    debug(f'Download end: type=http res={res} time={t1-t0:.2f} perf={size/(t1-t0)/1024/1024:.2f} MB/s')
-    state.end(jobid)
+    job = None if holds_queue() else SideJob('Download') # a file fetched outside the request that runs in this thread, such as by a download worker, leaves a running request's job state alone
+    jobid = state.begin('Download') if job is None else None
+    try:
+        fn = kwargs.get("displayed_filename", None)
+        size = kwargs.get("expected_size", None)
+        if 'headers' in kwargs:
+            kwargs['headers'] = clean_user_agent(kwargs['headers'])
+        if fn and not fn.endswith(".json") and size is not None and size > 10240:
+            log.debug(f'Download: type=http mode="{opts.hf_transfer_mode}" fn="{fn}" size={size}')
+        debug(f'Download start: type=http args={args} kwargs={kwargs}')
+        t0 = time.time()
+        res = orig_http_get(*args, **kwargs)
+        t1 = time.time()
+        debug(f'Download end: type=http res={res} time={t1-t0:.2f} perf={size/(t1-t0)/1024/1024:.2f} MB/s')
+    finally:
+        if job is not None:
+            job.end()
+        else:
+            state.end(jobid)
     return res
 
 
 def xet_get_hijack(*args, **kwargs):
     from modules.shared import state, opts
+    from modules.call_queue import SideJob, holds_queue
     if len(args) > 0 and isinstance(args[0], str) and args[0].endswith(".json"):
         return orig_xet_get(*args, **kwargs)
-    jobid = state.begin('Download')
-    fn = kwargs.get("displayed_filename", None)
-    size = kwargs.get("expected_size", None)
-    if 'headers' in kwargs:
-        kwargs['headers'] = clean_user_agent(kwargs['headers'])
-    if fn and not fn.endswith(".json"):
-        log.debug(f'Download: type=xet mode="{opts.hf_transfer_mode}" fn="{fn}" size={size}')
-    debug(f'Download start: type=xet args={args} kwargs={kwargs}')
+    job = None if holds_queue() else SideJob('Download')
+    jobid = state.begin('Download') if job is None else None
+    try:
+        fn = kwargs.get("displayed_filename", None)
+        size = kwargs.get("expected_size", None)
+        if 'headers' in kwargs:
+            kwargs['headers'] = clean_user_agent(kwargs['headers'])
+        if fn and not fn.endswith(".json"):
+            log.debug(f'Download: type=xet mode="{opts.hf_transfer_mode}" fn="{fn}" size={size}')
+        debug(f'Download start: type=xet args={args} kwargs={kwargs}')
 
-    bar_format = 'Download {percentage:3.0f}% {bar:15} {n:.1f}/{total:.1f}{postfix} {elapsed} {remaining} ' + '\x1b[38;5;71m' + '{desc}' + '\x1b[0m'
-    kwargs['_tqdm_bar'] = tqdm.tqdm(*args, bar_format=bar_format, colour='#327fba', unit='MiB', unit_scale=1/(1024*1024), desc=fn, total=size, ncols=120)
+        bar_format = 'Download {percentage:3.0f}% {bar:15} {n:.1f}/{total:.1f}{postfix} {elapsed} {remaining} ' + '\x1b[38;5;71m' + '{desc}' + '\x1b[0m'
+        kwargs['_tqdm_bar'] = tqdm.tqdm(*args, bar_format=bar_format, colour='#327fba', unit='MiB', unit_scale=1/(1024*1024), desc=fn, total=size, ncols=120)
 
-    res = orig_xet_get(*args, **kwargs)
-    debug(f'Download end: type=xet res={res}')
-    state.end(jobid)
+        res = orig_xet_get(*args, **kwargs)
+        debug(f'Download end: type=xet res={res}')
+    finally:
+        if job is not None:
+            job.end()
+        else:
+            state.end(jobid)
     return res
 
 

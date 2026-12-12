@@ -91,58 +91,63 @@ def download_diffusers_model(hub_id: str, cache_dir: str | None = None, download
     if hub_id is None or len(hub_id) == 0:
         return None
     from diffusers import DiffusionPipeline
-    jobid = shared.state.begin('Download')
-    if hub_id.startswith('huggingface/'):
-        hub_id = hub_id.replace('huggingface/', '')
-    if download_config is None:
-        download_config = {
-            "force_download": False,
-            "cache_dir": shared.opts.diffusers_dir,
-            "load_connected_pipeline": True,
-        }
-    if cache_dir is not None:
-        download_config["cache_dir"] = cache_dir
-    if variant is not None and len(variant) > 0:
-        download_config["variant"] = variant
-    if revision is not None and len(revision) > 0:
-        download_config["revision"] = revision
-    if mirror is not None and len(mirror) > 0:
-        download_config["mirror"] = mirror
-    if custom_pipeline is not None and len(custom_pipeline) > 0:
-        download_config["custom_pipeline"] = custom_pipeline
-    log.debug(f'HF download: id="{hub_id}" args={download_config}')
-    token = token or shared.opts.huggingface_token
-    if token is not None and len(token) > 2:
-        hf_login(token)
-    pipeline_dir = None
+    from modules.call_queue import SideJob, holds_queue
+    job = None if holds_queue() else SideJob('Download') # a download started outside the request that runs in this thread, such as by the Huggingface tab beside a running request, leaves its job state alone
+    jobid = shared.state.begin('Download') if job is None else None
     try:
-        download_config.pop('load_connected_pipeline', None)
-        download_config.pop('variant', None)
-        pipeline_dir = hf.snapshot_download(hub_id, **download_config)
-    except Exception as e:
-        debug(f'HF download error: id="{hub_id}" {e}')
-        if 'gated' in str(e):
-            log.error(f'HF download error: id="{hub_id}" model access requires login')
-            shared.state.end(jobid)
+        if hub_id.startswith('huggingface/'):
+            hub_id = hub_id.replace('huggingface/', '')
+        if download_config is None:
+            download_config = {
+                "force_download": False,
+                "cache_dir": shared.opts.diffusers_dir,
+                "load_connected_pipeline": True,
+            }
+        if cache_dir is not None:
+            download_config["cache_dir"] = cache_dir
+        if variant is not None and len(variant) > 0:
+            download_config["variant"] = variant
+        if revision is not None and len(revision) > 0:
+            download_config["revision"] = revision
+        if mirror is not None and len(mirror) > 0:
+            download_config["mirror"] = mirror
+        if custom_pipeline is not None and len(custom_pipeline) > 0:
+            download_config["custom_pipeline"] = custom_pipeline
+        log.debug(f'HF download: id="{hub_id}" args={download_config}')
+        token = token or shared.opts.huggingface_token
+        if token is not None and len(token) > 2:
+            hf_login(token)
+        pipeline_dir = None
+        try:
+            download_config.pop('load_connected_pipeline', None)
+            download_config.pop('variant', None)
+            pipeline_dir = hf.snapshot_download(hub_id, **download_config)
+        except Exception as e:
+            debug(f'HF download error: id="{hub_id}" {e}')
+            if 'gated' in str(e):
+                log.error(f'HF download error: id="{hub_id}" model access requires login')
+                return None
+        if pipeline_dir is None:
+            log.error(f'HF download error: id="{hub_id}" no data')
             return None
-    if pipeline_dir is None:
-        log.error(f'HF download error: id="{hub_id}" no data')
-        shared.state.end(jobid)
-        return None
-    try:
-        card = hf.model_info(hub_id).cardData
-        model_info_dict = card.to_dict() if hasattr(card, 'to_dict') else card
-    except Exception:
-        model_info_dict = None
-    if model_info_dict is not None and "prior" in model_info_dict: # some checkpoints need to be downloaded as "hidden" as they just serve as pre- or post-pipelines of other pipelines
-        download_dir = DiffusionPipeline.download(model_info_dict["prior"][0], **download_config)
-        model_info_dict["prior"] = download_dir
-        with open(os.path.join(download_dir, "hidden"), "w", encoding="utf-8") as f: # mark prior as hidden
-            f.write("True")
-    if pipeline_dir is not None:
-        writefile(model_info_dict, os.path.join(pipeline_dir, "model_info.json"))
-    shared.state.end(jobid)
-    return pipeline_dir
+        try:
+            card = hf.model_info(hub_id).cardData
+            model_info_dict = card.to_dict() if hasattr(card, 'to_dict') else card
+        except Exception:
+            model_info_dict = None
+        if model_info_dict is not None and "prior" in model_info_dict: # some checkpoints need to be downloaded as "hidden" as they just serve as pre- or post-pipelines of other pipelines
+            download_dir = DiffusionPipeline.download(model_info_dict["prior"][0], **download_config)
+            model_info_dict["prior"] = download_dir
+            with open(os.path.join(download_dir, "hidden"), "w", encoding="utf-8") as f: # mark prior as hidden
+                f.write("True")
+        if pipeline_dir is not None:
+            writefile(model_info_dict, os.path.join(pipeline_dir, "model_info.json"))
+        return pipeline_dir
+    finally:
+        if job is not None:
+            job.end()
+        else:
+            shared.state.end(jobid)
 
 
 def load_diffusers_models(clear=True):
