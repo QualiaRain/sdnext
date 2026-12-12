@@ -57,6 +57,13 @@ def check_file(filename, path, overwrite):
     fn = helpers.validate_path(fn, allowed_file=True)
     if Path(cut).parent.resolve() != requested or os.path.basename(cut) == os.path.splitext(os.path.basename(name))[1]: # the path limit cut the whole name, or into the folder
         raise HTTPException(status_code=400, detail="Path too long" if too_long else "Invalid filename") # a short path that loses its name has a name the path check strips, such as CON
+    if len(path) > 0 and Path(name).parent != Path('.'):
+        try:
+            same = os.path.samefile(os.path.join(paths.data_path, path), os.path.join(paths.data_path, Path(name).parent))
+        except (OSError, ValueError):
+            same = False
+        if not same: # the path check changed the name of the requested folder: the file would land in another folder, or in none
+            raise HTTPException(status_code=400, detail="Invalid path")
     stem, ext = os.path.splitext(os.path.basename(fn))
     if os.path.basename(fn) != os.path.basename(name) and os.path.basename(name).startswith(stem) and os.path.basename(name).endswith(ext) and len(overwrite) == 0: # the path limit cut the name again, after sanitize looked for a free name: number the stored name by the same test
         folder, counter = os.path.dirname(name), 1
