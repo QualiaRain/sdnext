@@ -271,12 +271,16 @@ class Detailer():
                 edit_warnings.append(f'Detailer: model="{detail_model.__class__.__name__}" strength=ignored')
                 if len(prompt) == 0 or prompt_only_skip:
                     edit_warnings.append(f'Detailer prompt: empty, main prompt used: model="{detail_model.__class__.__name__}" redraws each detection from the prompt')
-        if len(prompt) == 0 or prompt_only_skip:
+        prompt_from_main = len(prompt) == 0 or prompt_only_skip # the main prompt stands in: its lines start again for each model, as before
+        negative_from_main = len(negative) == 0 or negative_only_skip
+        prompt_continues = not prompt_from_main and len(parse_prompt_lines(prompt)[1]) > 1 # the lines typed in the detailer prompt continue across the models of the chain, not those spliced in from the main prompt
+        negative_continues = not negative_from_main and len(parse_prompt_lines(negative)[1]) > 1
+        if prompt_from_main:
             prompt = orig_prompt
         else:
             prompt = prompt.replace('[PROMPT]', orig_prompt)
             prompt = prompt.replace('[prompt]', orig_prompt)
-        if len(negative) == 0 or negative_only_skip:
+        if negative_from_main:
             negative = orig_negative
         else:
             negative = negative.replace('[PROMPT]', orig_negative)
@@ -289,6 +293,8 @@ class Detailer():
         negative_classes = set(negative_classes.keys())
         matched_prompt_classes = set()
         matched_negative_classes = set()
+        prompt_line = 0 # positional lines used by the previous models of the chain
+        negative_line = 0
 
         # skipped classes are excluded from detailing, unless a '[CLASS=name]' line gives the class a prompt
         skip_requested = skip_prompt | skip_negative
@@ -425,8 +431,12 @@ class Detailer():
             labels_this_pass = {(item.label or '').strip().lower() for item in items}
             matched_prompt_classes |= (prompt_classes & labels_this_pass)
             matched_negative_classes |= (negative_classes & labels_this_pass)
-            resolved_prompts = assign_prompts(prompt, items, default=orig_prompt)
-            resolved_negatives = assign_prompts(negative, items, default=orig_negative)
+            resolved_prompts = assign_prompts(prompt, items, default=orig_prompt, start=prompt_line)
+            resolved_negatives = assign_prompts(negative, items, default=orig_negative, start=negative_line)
+            if prompt_continues:
+                prompt_line += len([item for item in items if (item.label or '').strip().lower() not in prompt_classes]) # detections matched by a [CLASS=...] line use no positional line
+            if negative_continues:
+                negative_line += len([item for item in items if (item.label or '').strip().lower() not in negative_classes])
             for j, item in enumerate(items):
                 if shared.state.skipped:
                     shared.state.skipped = False

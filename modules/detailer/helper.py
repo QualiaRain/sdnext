@@ -82,7 +82,7 @@ def split_skip_classes(text: str) -> tuple[set[str], str]:
     return names, '\n'.join(lines)
 
 
-def assign_prompts(text: str, items: list, default: str = '') -> list[str]:
+def assign_prompts(text: str, items: list, default: str = '', start: int = 0) -> list[str]:
     """Resolve a detailer prompt/negative-prompt string into one entry per detection.
 
     Detections whose YOLO label matches a '[CLASS=name]' tag get that tag's text.
@@ -91,6 +91,7 @@ def assign_prompts(text: str, items: list, default: str = '') -> list[str]:
     (matching prior behavior when no class tags are used).
     If there are class tags but no untagged line, remaining detections use the lines of
     default (the main prompt or negative), the same as an explicit '[prompt]' line.
+    start is the number of untagged lines the previous models of the chain have used: the next model continues there.
     """
     class_map, fallback = parse_prompt_lines(text)
     if len(fallback) == 0 and len(class_map) > 0:
@@ -98,7 +99,7 @@ def assign_prompts(text: str, items: list, default: str = '') -> list[str]:
     if len(fallback) == 0:
         fallback = ['']
     resolved = []
-    fallback_idx = 0
+    fallback_idx = start
     for item in items:
         label = (getattr(item, 'label', None) or '').strip().lower()
         if label in class_map:
