@@ -131,6 +131,7 @@ declare global {
     clickDocsPage?: (page: string) => Promise<void>; // ui/docs.ts
     getDocsPage?: () => string; // ui/docs.ts
     getGitHubWikiPage?: () => string; // ui/docs.ts
+    clickGitHubWikiPage?: (page: string) => Promise<void>; // ui/docs.ts
     getGuidanceDocs?: (guider: string | { label?: string }) => void; // ui/guidance.ts
     applyStyles?: (styles?: string | string[] | ArrayLike<{ textContent: string | null }>) => string; // ui/extraNetworks.ts
     cardClicked?: (textToAdd: string) => void; // ui/extraNetworks.ts

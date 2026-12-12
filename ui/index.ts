@@ -20,6 +20,7 @@ import './civitai';
 import './guidance';
 import './hires';
 import './changelog';
+import './docs';
 import './control';
 import './logMonitor';
 import './notification';

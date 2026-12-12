@@ -29,3 +29,4 @@ export function getDocsPage(): string {
 window.clickDocsPage = clickDocsPage;
 window.getDocsPage = getDocsPage;
 window.getGitHubWikiPage = getGitHubWikiPage;
+window.clickGitHubWikiPage = clickGitHubWikiPage;
