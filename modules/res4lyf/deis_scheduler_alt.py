@@ -162,10 +162,9 @@ class RESDEISMultistepScheduler(SchedulerMixin, ConfigMixin):
             alpha, beta = 0.6, 0.6
             ramp = np.linspace(0, 1, num_inference_steps)
             try:
-                import torch.distributions as dist
+                import scipy.stats
 
-                b = dist.Beta(alpha, beta)
-                ramp = b.sample((num_inference_steps,)).sort().values.numpy()
+                ramp = scipy.stats.beta.ppf(ramp, alpha, beta) # quantiles, not random draws: the same schedule for every seed and batch position
             except Exception:
                 pass
             sigmas = sigma_max * (1 - ramp) + sigma_min * ramp
