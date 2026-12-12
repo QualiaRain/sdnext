@@ -1,5 +1,6 @@
 """Deterministic chat command parsing, validation, and session draft handling."""
 
+import os
 import inspect
 import re
 import json
@@ -552,11 +553,25 @@ def get_parameter_choices(context: str, name: str, draft: dict[str, Any] | None 
     return [str(choice) for choice in _choice_values(name, context, draft)]
 
 
+def _resolve_exact_checkpoint(value: str, choices: list[Any]) -> str | None:
+    """Return the checkpoint title whose title or name, else whose base name, equals value ignoring case; None when no single match."""
+    key = value.strip().casefold()
+    checkpoints = [(item.title, getattr(item, 'model_name', None) or item.title) for item in endpoints.get_sd_models() if getattr(item, 'title', None) in choices]
+    matches = list(dict.fromkeys(title for title, model_name in checkpoints if key in {title.casefold(), model_name.casefold()}))
+    if not matches:
+        matches = list(dict.fromkeys(title for title, model_name in checkpoints if key == os.path.basename(model_name).casefold()))
+    return matches[0] if len(matches) == 1 else None
+
+
 def _resolve_choice_fragment(name: str, value: Any, choices: list[Any]):
     if isinstance(value, list):
         return [_resolve_choice_fragment(name, item, choices) for item in value]
     if not isinstance(value, str) or value in choices:
         return value
+    if name in {'model', 'sd_model_checkpoint'}:
+        exact = _resolve_exact_checkpoint(value, choices)
+        if exact is not None:
+            return exact
     fragment = ''.join(character for character in value.casefold() if character.isalnum())
     if not fragment:
         return value

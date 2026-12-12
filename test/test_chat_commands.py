@@ -649,6 +649,27 @@ class TestChatCommands(unittest.TestCase):
         self.assertIn('Meina Unreal XL', result['text'])
         self.assertIn('Meina Mix', result['text'])
 
+    def test_model_command_prefers_exact_checkpoint_name_over_fragments(self):
+        session = self._create_session()
+        available = [
+            SimpleNamespace(title='Diffusers/tiny-sd [1a2b3c4d5e]', model_name='Diffusers/tiny-sd'),
+            SimpleNamespace(title='Diffusers/tiny-sd-xl [5e6f7a8b9c]', model_name='Diffusers/tiny-sd-xl'),
+        ]
+        for command in ('model Diffusers/tiny-sd', 'model diffusers/TINY-SD', 'model tiny-sd', 'set model Diffusers/tiny-sd'):
+            with self.subTest(command=command), \
+                    patch.object(db, '_db_path', return_value=self.db_path), \
+                    patch.object(commands.endpoints, 'get_sd_models', return_value=available), \
+                    patch.object(commands.shared.opts, 'set', return_value=True) as set_setting, \
+                    patch.object(commands.shared.opts, 'save'):
+                result = commands.execute_command(session['id'], command)
+                self.assertIn('sd_model_checkpoint set to Diffusers/tiny-sd [1a2b3c4d5e]', result['text'])
+                set_setting.assert_called_once_with('sd_model_checkpoint', 'Diffusers/tiny-sd [1a2b3c4d5e]')
+        with patch.object(db, '_db_path', return_value=self.db_path), \
+                patch.object(commands.endpoints, 'get_sd_models', return_value=available):
+            result = commands.execute_command(session['id'], 'model tiny')
+        self.assertEqual(result['kind'], 'error')
+        self.assertIn('Ambiguous model name', result['text'])
+
     def test_video_model_command_resolves_full_and_unique_fragments(self):
         session = self._create_session()
         with patch('modules.video_models.models_def.engines', return_value=['WAN Video']), \
