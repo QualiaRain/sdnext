@@ -45,6 +45,26 @@ def merge_prompts(style_prompt: str, prompt: str) -> str:
     return res
 
 
+def _split_choices(text: str) -> list[str]:
+    """Split choices on '|' outside brackets, so [a|b] and (a|b) stay whole; text with unbalanced brackets splits on every '|' as before."""
+    parts = []
+    depth = 0
+    start = 0
+    for i, c in enumerate(text):
+        if c in '<([{':
+            depth += 1
+        elif c in '>)]}':
+            if depth > 0:
+                depth -= 1
+        elif c == '|' and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    if depth != 0:
+        return text.split('|')
+    parts.append(text[start:])
+    return parts
+
+
 def apply_styles_to_prompt(prompt, styles):
     for style in styles:
         prompt = merge_prompts(style, prompt)
@@ -83,7 +103,7 @@ def select_from_weighted_list(inner: str) -> str:
     if not inner or len(inner.strip()) == 0:
         return ''
 
-    parts = [p.strip() for p in inner.split('|')]
+    parts = [p.strip() for p in _split_choices(inner)]
     weighted: dict[str, float] = {}
 
     for p in parts:

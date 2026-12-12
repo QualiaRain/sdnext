@@ -71,6 +71,9 @@ with open(fn, 'r', encoding='utf-8') as f:
     func_src = src[start:end]
 
     exec(func_src, ns) # pylint: disable=exec-used
+    helper = src.find('\ndef _split_choices') # helper of the tested function
+    if helper != -1:
+        exec(src[helper:src.find('\ndef ', helper + 1)], ns) # pylint: disable=exec-used
     func = ns.get(funcname)
     if func is None:
         print('Failed to extract function')
