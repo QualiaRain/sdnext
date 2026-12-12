@@ -580,6 +580,8 @@ class Detailer():
         for attr, val in (overrides or {}).items():
             if val is not None:
                 setattr(p, attr, val)
+        if p.hr_sampler_name is None: # no sampler named: keep the model scheduler, not whatever the previous request left on the pipeline
+            p.hr_sampler_name = 'Default'
         # restore() at yolo.py reads all_prompts[0]/all_negative_prompts[0]; the rest avoid AttributeError downstream
         p.all_prompts = [p.detailer_prompt or '']
         p.all_negative_prompts = [p.detailer_negative or '']
