@@ -44,7 +44,11 @@ def load_safetensors(name, network_on_disk: network.NetworkOnDisk) -> network.Ne
     sd_model = getattr(shared.sd_model, "pipe", shared.sd_model)
 
     # cached
+    stamp = lora_diffusers.file_stamp(network_on_disk.filename)
     cached = lora_cache.get(name, None)
+    if cached is not None and getattr(cached, 'stamp', stamp) != stamp: # the file was replaced under its name since it was read
+        lora_cache.pop(name, None)
+        cached = None
     if cached is not None:
         if l.debug:
             log.trace(f'LoRA: load name="{name}" fn="{network_on_disk.filename}" cache=True')
@@ -65,6 +69,7 @@ def load_safetensors(name, network_on_disk: network.NetworkOnDisk) -> network.Ne
     net = mod.try_load(name, network_on_disk, shared.opts.extra_networks_default_multiplier)
     if net is None:
         return None
+    net.stamp = stamp
     lora_cache[name] = net # the cache keeps the loaded file as a template; every reference gets a clone of it
     return net.clone()
 

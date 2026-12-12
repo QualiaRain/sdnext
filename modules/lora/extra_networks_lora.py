@@ -355,12 +355,22 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             missing = [name for name in names if name not in loaded]
             if len(missing) > 0: # part of the applied set: a network that did not load, such as on a stop request before its file was read, is applied once a later job loads it
                 requested = requested + [f'missing={",".join(missing)}']
+            if len(l.loaded_networks) > 0: # the files as they were read, also part of the applied set: a file replaced under its name applies again
+                requested = requested + [f'files={",".join(str(getattr(n, "stamp", "")) for n in l.loaded_networks)}']
             has_changed, reason = self.changed(requested, include, exclude)
             if has_changed:
                 jobid = shared.state.begin('LoRA')
+                applied = {n.key: getattr(n, 'stamp', None) for n in l.previously_loaded_networks}
+                replaced = [n.name for n in l.loaded_networks if applied.get(n.key, getattr(n, 'stamp', None)) != getattr(n, 'stamp', None)]
                 if len(l.previously_loaded_networks) > 0:
                     log.info(f'Network unload: type=LoRA networks={[n.name for n in l.previously_loaded_networks]} mode={networks.effective_mode()}')
                     networks.network_deactivate(include, exclude)
+                if len(replaced) > 0: # a layer that carries a set of the same names and strengths is skipped: restore the layers first, as a request without LoRA does
+                    log.info(f'Network unload: type=LoRA networks={replaced} reason="file replaced"')
+                    loaded = l.loaded_networks.copy()
+                    l.loaded_networks.clear()
+                    networks.network_activate(include, exclude)
+                    l.loaded_networks.extend(loaded)
                 networks.network_activate(include, exclude)
                 debug_log(f'LoRA change: previous={[n.name for n in l.previously_loaded_networks]} current={[n.name for n in l.loaded_networks]}')
                 if len(include) == 0:
