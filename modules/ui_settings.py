@@ -411,7 +411,7 @@ def create_quicksettings(interfaces):
         with gr.Row(elem_id="quicksettings", variant="compact"):
             quicksetting_components = []
             quicksetting_keys = []
-            for k, _item in sorted(quicksettings_list, key=lambda x: quicksettings_names.get(x[1], x[0])):
+            for k, _item in sorted(quicksettings_list, key=lambda x: quicksettings_names.get(x[0], len(quicksettings_names))):
                 component = create_setting_component(k, is_quicksettings=True)
                 quicksetting_components.append(component)
                 quicksetting_keys.append(k)
