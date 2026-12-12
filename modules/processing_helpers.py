@@ -363,7 +363,29 @@ def pass_size(p) -> tuple[int, int]:
     return width, height
 
 
+def rebuild_overlays(p, stretched_from):
+    """whole-picture inpaint overlays are built from the init images before they are stretched to a multiple of the vae scale: rebuild them from the stretched images so the overlay and the generated image share one frame"""
+    from PIL import ImageOps
+    rebuilt = {}
+    overlays = []
+    for i, overlay in enumerate(p.overlay_images):
+        if not isinstance(overlay, Image.Image) or overlay.size != stretched_from:
+            overlays.append(overlay)
+            continue
+        if id(overlay) not in rebuilt: # overlays repeat per batch item: the first occurrence belongs to the init image with the same index
+            image = p.init_images[min(i, len(p.init_images) - 1)]
+            image_masked = Image.new('RGBa', (image.width, image.height))
+            image_to_paste = image.convert("RGBA").convert("RGBa")
+            image_to_mask = ImageOps.invert(p.mask_for_overlay.convert('L')) if p.mask_for_overlay is not None else None
+            image_to_mask = image_to_mask.resize((image.width, image.height), Image.Resampling.BILINEAR) if image_to_mask is not None else None
+            image_masked.paste(image_to_paste, mask=image_to_mask)
+            rebuilt[id(overlay)] = image_masked.convert('RGBA')
+        overlays.append(rebuilt[id(overlay)])
+    p.overlay_images = overlays
+
+
 def resize_init_images(p):
+    stretched_from = None
     try:
         if getattr(p, 'image', None) is not None and getattr(p, 'init_images', None) is None:
             p.init_images = [p.image]
@@ -383,6 +405,7 @@ def resize_init_images(p):
                     tgt_height = vae_scale_factor * (int(p.height) // vae_scale_factor)
                     p.width, p.height = tgt_width, tgt_height
             elif p.init_images[0].size != (tgt_width, tgt_height):
+                stretched_from = p.init_images[0].size
                 log.debug(f'Resizing init images: original={p.init_images[0].width}x{p.init_images[0].height} target={tgt_width}x{tgt_height}')
                 p.init_images = [images.resize_image(1, image, tgt_width, tgt_height, upscaler_name=None) for image in p.init_images]
                 p.height = tgt_height
@@ -397,6 +420,8 @@ def resize_init_images(p):
             if getattr(p, 'mask_for_overlay', None) is not None and p.mask_for_overlay is not None and p.mask_for_overlay.size != (tgt_width, tgt_height):
                 p.mask_for_overlay = decode_images(p.mask_for_overlay)
                 p.mask_for_overlay = images.resize_image(1, p.mask_for_overlay, tgt_width, tgt_height, upscaler_name=None)
+            if stretched_from is not None and getattr(p, 'paste_to', None) is None and len(getattr(p, 'overlay_images', None) or []) > 0:
+                rebuild_overlays(p, stretched_from)
             return tgt_width, tgt_height
     except Exception:
         pass
