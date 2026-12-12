@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
 from modules import errors, shared, processing_helpers, scripts_manager
 from modules.logger import log
 from modules.api import models, helpers, script
-from modules.control import run
+from modules.control import run, processors
 
 
 errors.install()
@@ -212,6 +212,8 @@ class APIControl:
                 continue
             if (len(self.units) > i) and (self.units[i].process_id == u.process) and (self.units[i].model_id == u.model) and (self.units[i].type == ut):
                 unit = self.units[i]
+                if unit.process is not None and unit.process.model is None and u.process not in (None, '', 'None') and not processors.config.get(unit.process.processor_id, {}).get('dirty', False): # a processor that failed to load is loaded again, as the Control tab does on each run; a loaded one is kept, and one unloaded after use loads when it runs
+                    unit.process.load(u.process, force=False)
                 unit.enabled = True
                 unit.strength = u.strength
                 unit.start = u.start
