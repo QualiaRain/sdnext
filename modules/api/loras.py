@@ -4,9 +4,9 @@ from fastapi.exceptions import HTTPException
 def get_lora(lora: str) -> dict:
     """Return full details for a single LoRA network by name. Returns 404 if not found."""
     from modules.lora import lora_load
-    if lora not in lora_load.available_networks:
+    obj = lora_load.available_networks.get(lora, None) or lora_load.available_network_aliases.get(lora, None) # also the names a prompt tag accepts: folder/name and the name with its dots
+    if obj is None:
         raise HTTPException(status_code=404, detail=f"Lora '{lora}' not found")
-    obj = lora_load.available_networks[lora]
     return obj.__dict__
 
 

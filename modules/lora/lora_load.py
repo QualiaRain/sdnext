@@ -117,14 +117,26 @@ def maybe_recompile_model(names, te_multipliers):
     return recompile_model, skip_lora_load
 
 
-def add_network(filename):
-    """Register one network file in the available-network tables."""
+def read_network(filename):
+    """Entry for one network file, None when it cannot be read; reads the file's metadata and hash, so a folder scan runs it in parallel."""
     if not os.path.isfile(filename):
-        return
+        return None
     name = os.path.splitext(os.path.basename(filename))[0]
     name = name.replace('.', '_')
     try:
-        entry = network.NetworkOnDisk(name, filename)
+        return network.NetworkOnDisk(name, filename)
+    except Exception as e: # OSError such as FileNotFoundError and PermissionError, or a file that is not a network
+        log.error(f'LoRA: filename="{filename}" {e}')
+        return None
+
+
+def add_network(filename, entry=None):
+    """Register one network file in the available-network tables."""
+    if entry is None:
+        entry = read_network(filename)
+    if entry is None:
+        return
+    try:
         available_networks[entry.name] = entry
         if entry.alias in available_network_aliases:
             forbidden_network_aliases[entry.alias.lower()] = 1
@@ -156,8 +168,9 @@ def list_available_networks():
 
     candidates = sorted(files_cache.list_files(shared.cmd_opts.lora_dir, ext_filter=[".pt", ".ckpt", ".safetensors"]))
     with get_executor(max_workers=shared.max_workers) as executor:
-        for fn in candidates:
-            executor.submit(add_network, fn)
+        entries = list(executor.map(read_network, candidates))
+    for fn, entry in zip(candidates, entries, strict=True): # in path order: of two files with the same name in different folders the same one is listed on every scan
+        add_network(fn, entry)
     t1 = time.time()
     l.timer.list = t1 - t0
     log.info(f'Available LoRAs: path="{shared.cmd_opts.lora_dir}" items={len(available_networks)} folders={len(forbidden_network_aliases)} time={t1 - t0:.2f}')
