@@ -279,6 +279,7 @@ class State:
             self.api = api
         self.history('end', task_id or self.id)
         self.clear()
+        self.textinfo = None # the info text of the job that ended, such as a failed merge's message or the last file hashed: the progress endpoint reports it while idle until the next job begins
         modules.devices.torch_gc()
 
     def step(self, step:int=1):
