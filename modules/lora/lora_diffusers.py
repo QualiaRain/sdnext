@@ -79,6 +79,18 @@ def load_per_module(sd_model: diffusers.DiffusionPipeline, filename: str, adapte
     return adapter_name
 
 
+diffuser_files = {} # adapter name -> stamp of the file it was loaded from, None after a load that failed
+
+
+def file_stamp(filename: str) -> str:
+    """Size and modification time of a file, empty when it cannot be read: a file that was completed or replaced since has another stamp."""
+    try:
+        st = os.stat(filename)
+        return f'{st.st_size}:{st.st_mtime_ns}'
+    except OSError:
+        return ''
+
+
 def load_diffusers(name: str, network_on_disk: network.NetworkOnDisk, lora_scale:float=shared.opts.extra_networks_default_multiplier, lora_module=None, reason: str = '') -> network.Network | None:
     t0 = time.time()
     name = name.replace(".", "_")
@@ -88,6 +100,15 @@ def load_diffusers(name: str, network_on_disk: network.NetworkOnDisk, lora_scale
     if not hasattr(sd_model, 'load_lora_weights'):
         log.error(f'Network load: type=LoRA class={sd_model.__class__} method=diffusers does not implement load lora')
         return None
+    stamp = file_stamp(network_on_disk.filename)
+    if diffuser_files.get(name, stamp) != stamp: # the file changed since this adapter was loaded from it, or the load failed part way: an adapter left under the name would be taken as the loaded one
+        try:
+            sd_model.unfuse_lora(components=list(sd_model.get_list_adapters())) # the components that carry adapters: the default of some pipelines names a component they do not have and raises
+            sd_model.delete_adapters(name)
+        except Exception:
+            pass
+    adapter = name
+    diffuser_files[adapter] = stamp
     try:
         if lora_module is not None and isinstance(lora_module, list) and len(lora_module) > 0:
             name = load_per_module(sd_model, network_on_disk.filename, adapter_name=name, lora_modules=lora_module)
@@ -106,8 +127,10 @@ def load_diffusers(name: str, network_on_disk: network.NetworkOnDisk, lora_scale
                 log.error(f'Network load: type=LoRA name="{name}" method=diffusers {e}')
             if l.debug:
                 errors.display(e, "LoRA")
+            diffuser_files[adapter] = None
             return None
     if name is None:
+        diffuser_files[adapter] = None
         return None
     if name not in diffuser_loaded:
         list_adapters = sd_model.get_list_adapters()

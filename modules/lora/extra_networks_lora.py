@@ -327,6 +327,8 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             missing = lora_load.missing_networks(names)
             if len(missing) > 0: # part of the applied set, as for the native method below: a network whose file is added later loads on the next request
                 requested = requested + [f'missing={",".join(missing)}']
+            if len(names) > 0: # the files as they are now, also part of the applied set: a file that failed to load, such as one half written, or that was replaced under its name loads again once it changed
+                requested = requested + [f'files={",".join(lora_load.file_stamps(names))}']
             has_changed, reason = self.changed(requested)
             if has_changed:
                 jobid = shared.state.begin('LoRA')

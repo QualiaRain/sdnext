@@ -193,6 +193,12 @@ def missing_networks(names):
     return [name for name, found in zip(names, find_networks(names), strict=False) if found is None and not (name.startswith('/') and (os.path.exists(name) or name.split('/')[1:2] == ['huggingface.co']))]
 
 
+def file_stamps(names):
+    """Stamp of each name's file as the LoRA folder tables or a local path give it now, without reading the folder: part of the diffusers method's applied set, so a file that was completed or replaced is loaded again."""
+    found = [available_network_aliases.get(name, None) for name in names]
+    return [lora_diffusers.file_stamp(entry.filename if entry is not None else name) if entry is not None or name.startswith('/') else '' for name, entry in zip(names, found, strict=False)]
+
+
 def gather_networks(names):
     networks_on_disk = find_networks(names)
     for i in range(len(names)):
