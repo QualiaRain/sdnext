@@ -32,7 +32,7 @@ class ResUpload(BaseModel):
 
 
 def check_file(filename, path, overwrite):
-    if len(path) > 0 and (os.path.isabs(path) or not os.path.isdir(path)):
+    if len(path) > 0 and (os.path.isabs(path) or not os.path.isdir(os.path.join(paths.data_path, path))): # relative to the data folder, where the file is stored
         raise HTTPException(status_code=400, detail="Invalid path")
     fn = os.path.basename(filename)
     if not fn or fn in {'.', '..'}:
@@ -40,7 +40,8 @@ def check_file(filename, path, overwrite):
     namegen = FilenameGenerator()
     fn = os.path.join(path, fn)
     parts = len(Path(fn).parts)
-    fn = namegen.sanitize(fn, unique=len(overwrite) == 0) # with overwrite, the name a first upload gets
+    root = os.path.join(paths.data_path, '') if len(path) > 0 and len(paths.data_path) > 0 else '' # a file in a folder is stored below the data folder: look for a free name there
+    fn = namegen.sanitize(root + fn, base=root, unique=len(overwrite) == 0)[len(root):] # with overwrite, the name a first upload gets
     if os.path.isabs(fn):
         raise HTTPException(status_code=400, detail="Absolute paths are not allowed")
     if len(Path(fn).parts) < parts: # the file name sanitized to nothing: the folder would be taken as the name
@@ -66,7 +67,7 @@ def check_file(filename, path, overwrite):
             raise HTTPException(status_code=400, detail="Invalid path")
     stem, ext = os.path.splitext(os.path.basename(fn))
     if os.path.basename(fn) != os.path.basename(name) and os.path.basename(name).startswith(stem) and os.path.basename(name).endswith(ext) and len(overwrite) == 0: # the path limit cut the name again, after sanitize looked for a free name: number the stored name by the same test
-        folder, counter = os.path.dirname(name), 1
+        folder, counter = os.path.join(paths.data_path, os.path.dirname(name)), 1
         while os.path.lexists(os.path.join(folder, os.path.basename(fn))):
             suffix = f'-{counter}'
             fn = os.path.join(os.path.dirname(fn), stem[:len(stem) - len(suffix)] + suffix + ext) # same length, so the name still fits
