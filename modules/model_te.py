@@ -143,9 +143,7 @@ def load_vit_g():
 
 
 def set_clip(pipe):
-    if loaded_te == shared.opts.sd_text_encoder:
-        return
-    sd_hijack_te.prompt_cache.cache.clear()
+    sd_hijack_te.prompt_cache.cache.clear() # the caller decides whether the selection changed: the name loaded last says nothing about the model that is loaded now
     from modules.sd_models import move_model
     if 'vit-l' in shared.opts.sd_text_encoder.lower() and hasattr(shared.sd_model, 'text_encoder') and shared.sd_model.text_encoder.__class__.__name__ == 'CLIPTextModel':
         try:
