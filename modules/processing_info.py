@@ -210,6 +210,14 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
         args['Sampler range'] = get_opt('schedulers_timesteps_range') if get_opt('schedulers_timesteps_range') != shared.opts.data_labels.get('schedulers_timesteps_range').default else None
         args['Sampler shift'] = get_opt('schedulers_shift') if get_opt('schedulers_shift') != shared.opts.data_labels.get('schedulers_shift').default else None
         args['Sampler dynamic shift'] = get_opt('schedulers_dynamic_shift') if get_opt('schedulers_dynamic_shift') != shared.opts.data_labels.get('schedulers_dynamic_shift').default else None
+        args['Sampler base shift'] = get_opt('schedulers_base_shift') if get_opt('schedulers_base_shift') != shared.opts.data_labels.get('schedulers_base_shift').default else None
+        args['Sampler max shift'] = get_opt('schedulers_max_shift') if get_opt('schedulers_max_shift') != shared.opts.data_labels.get('schedulers_max_shift').default else None
+        args['Sampler base seq'] = get_opt('schedulers_base_image_seq_len') if get_opt('schedulers_base_image_seq_len') != shared.opts.data_labels.get('schedulers_base_image_seq_len').default else None
+        args['Sampler max seq'] = get_opt('schedulers_max_image_seq_len') if get_opt('schedulers_max_image_seq_len') != shared.opts.data_labels.get('schedulers_max_image_seq_len').default else None
+        args['UniPC variant'] = get_opt('uni_pc_variant') if get_opt('uni_pc_variant') != shared.opts.data_labels.get('uni_pc_variant').default else None
+        if get_opt('schedulers_sigma_adjust') != 1.0: # the range decides which steps 'Sigma adjust' changes
+            args['Sigma adjust start'] = get_opt('schedulers_sigma_adjust_min') if get_opt('schedulers_sigma_adjust_min') != shared.opts.data_labels.get('schedulers_sigma_adjust_min').default else None
+            args['Sigma adjust end'] = get_opt('schedulers_sigma_adjust_max') if get_opt('schedulers_sigma_adjust_max') != shared.opts.data_labels.get('schedulers_sigma_adjust_max').default else None
 
     for k, v in p.extra_generation_params.items():
         if isinstance(v, (list, tuple)) and (job_size > index) and (len(v) > 1) and (len(v) == job_size): # likely a per-job param

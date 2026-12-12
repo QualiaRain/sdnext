@@ -129,6 +129,13 @@ mapping = [
     ('Sampler base seq', 'schedulers_base_image_seq_len'),
     ('Sampler max seq', 'schedulers_max_image_seq_len'),
     ('Sampler dynamic shift', 'schedulers_dynamic_shift'),
+    ('Sampler base shift', 'schedulers_base_shift'),
+    ('Sampler max shift', 'schedulers_max_shift'),
+    ('Sampler Eta', 'scheduler_eta'),
+    ('UniPC variant', 'uni_pc_variant'),
+    ('Sigma adjust', 'schedulers_sigma_adjust'),
+    ('Sigma adjust start', 'schedulers_sigma_adjust_min'),
+    ('Sigma adjust end', 'schedulers_sigma_adjust_max'),
     # Token Merging
     ('ToMe', 'tome_ratio'),
     ('ToDo', 'todo_ratio'),
