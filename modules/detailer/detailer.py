@@ -231,7 +231,9 @@ class Detailer():
                 return np_image
 
         models = []
-        if len(shared.opts.detailer_args) > 0:
+        if len(getattr(p, 'detailer_models', None) or []) > 0: # a request's models win over the expert list, as the infotext reports them
+            models = list(p.detailer_models)
+        elif len(shared.opts.detailer_args) > 0:
             models = [m.strip() for m in re.split(r'[\n,;]+', shared.opts.detailer_args)]
             models = [m for m in models if len(m) > 0]
         if len(models) == 0:
