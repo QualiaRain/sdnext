@@ -27,12 +27,13 @@ class SDUpscaleScript(scripts_manager.Script):
 
     def run(self, p, _, overlap, upscaler_index, scale_factor): # pylint: disable=arguments-differ
         init_img = None
-        if hasattr(p, 'init_images') and p.init_images is not None:
+        if getattr(p, 'init_images', None) is not None and len(p.init_images) > 0: # a control request without an input image has an empty list
             init_img = p.init_images[0]
-        elif p.task_args.get('image', None) is not None:
+        elif p.task_args.get('image', None) is not None and len(p.task_args['image']) > 0:
             init_img = p.task_args['image'][0]
 
         if init_img is None:
+            log.error('SD upscale: no input image')
             return None
         init_img = flatten(init_img, opts.img2img_background_color)
 
