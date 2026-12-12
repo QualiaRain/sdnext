@@ -280,6 +280,7 @@ def network_load(names, te_multipliers=None, unet_multipliers=None, dyn_dims=Non
             if l.debug:
                 log.trace(f'LoRA: list={sd_model.get_list_adapters()}')
                 log.trace(f'LoRA: active={sd_model.get_active_adapters()}')
+            lora_diffusers.unfuse_changed(sd_model) # before set_adapters changes the strength the fused adapters are subtracted at
             sd_model.set_adapters(adapter_names=lora_diffusers.diffuser_loaded, adapter_weights=lora_diffusers.diffuser_scales)
             sd_model.enable_lora() # set_adapters does not clear the disabled flag left by a prior removal
         except Exception as e:
@@ -290,6 +291,7 @@ def network_load(names, te_multipliers=None, unet_multipliers=None, dyn_dims=Non
         try:
             if shared.opts.lora_fuse_diffusers and not lora_overrides.disable_fuse():
                 sd_model.fuse_lora(adapter_names=lora_diffusers.diffuser_loaded, lora_scale=1.0, fuse_unet=True, fuse_text_encoder=True) # diffusers with fuse uses fixed scale since later apply does the scaling
+                lora_diffusers.diffuser_fused.update(zip(lora_diffusers.diffuser_loaded, lora_diffusers.diffuser_scales, strict=False))
                 # sd_model.unload_lora_weights() # optionally unload fused lora as we dont need it, but it may cause issues with some models
             l.timer.activate += time.time() - t1
         except Exception as e:

@@ -80,6 +80,20 @@ def load_per_module(sd_model: diffusers.DiffusionPipeline, filename: str, adapte
 
 
 diffuser_files = {} # adapter name -> stamp of the file it was loaded from, None after a load that failed
+diffuser_fused = {} # adapter name -> strength it was last fused with
+
+
+def unfuse_changed(sd_model: diffusers.DiffusionPipeline):
+    """Unfuse while a fused adapter is not requested at the strength it was fused with: fusing skips an adapter that is fused already, and unfusing subtracts at the strength the adapter has then."""
+    wanted = dict(zip(diffuser_loaded, diffuser_scales, strict=False))
+    fused = getattr(sd_model, 'fused_loras', None) or set()
+    if all(name in wanted and diffuser_fused.get(name) == wanted[name] for name in fused):
+        return
+    try:
+        sd_model.unfuse_lora(components=list(sd_model.get_list_adapters())) # the components that carry adapters: the default of some pipelines names a component they do not have and raises
+        diffuser_fused.clear()
+    except Exception as e:
+        log.error(f'Network load: type=LoRA action=unfuse {e}')
 
 
 def file_stamp(filename: str) -> str:
