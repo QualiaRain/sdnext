@@ -87,14 +87,18 @@ def load_t5(name=None, cache_dir=None):
 
     if t5 is not None:
         loaded_te = name
+        if fn is not None:
+            t5.sd_te_file = fn # the file this encoder was read from: a model loader that read the selected file leaves set_t5 nothing to do
     return t5
 
 
 def set_t5(pipe, module, t5=None, cache_dir=None):
     global loaded_te # pylint: disable=global-statement
-    if loaded_te == shared.opts.sd_text_encoder:
-        return pipe
     if pipe is None or not hasattr(pipe, module):
+        return pipe
+    fn = t5 if t5 is not None and os.path.exists(t5) else te_dict.get(t5)
+    if fn is not None and getattr(getattr(pipe, module), 'sd_te_file', None) == fn: # the model has this file's encoder already; the name loaded last says nothing about the model that is loaded now
+        loaded_te = shared.opts.sd_text_encoder
         return pipe
     try:
         t5 = load_t5(name=t5, cache_dir=cache_dir)

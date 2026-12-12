@@ -1649,11 +1649,11 @@ def reload_text_encoder(initial=False):
     if hasattr(shared.sd_model, 'text_encoder') and te is not None and 'vit' in te.lower():
         from modules.model_te import set_clip
         set_clip(pipe=shared.sd_model)
-    elif len(t5) > 0:
+    elif len(t5) > 0 and te not in (None, 'Default'): # 'Default' has no file to swap in: the model is loaded again below with its own encoder
         from modules.model_te import set_t5
         log.debug(f'Load module: type=t5 path="{te}" module="{t5[0]}"')
         set_t5(pipe=shared.sd_model, module=t5[0], t5=te, cache_dir=shared.opts.hfcache_dir)
-    elif hasattr(shared.sd_model, 'text_encoder_3'):
+    elif hasattr(shared.sd_model, 'text_encoder_3') and te not in (None, 'Default'):
         from modules.model_te import set_t5
         log.debug(f'Load module: type=t5 path="{te}" module="text_encoder_3"')
         set_t5(pipe=shared.sd_model, module='text_encoder_3', t5=te, cache_dir=shared.opts.hfcache_dir)
