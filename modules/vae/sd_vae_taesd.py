@@ -16,7 +16,7 @@ warned = False
 loaded_vae = None
 loaded_cls = None
 loaded_type = None
-fallback = False # the last load_failed() was true: that decode ran the full vae
+fallback = False # the last decode asked for as tiny, remote or REPA-E ran the full vae instead: load_failed() was true, the remote call or the REPA-E loader gave nothing
 dtype = devices.dtype_vae if (devices.dtype_vae != torch.bfloat16) else torch.float16 # taesd does not play nice with bfloat16
 
 

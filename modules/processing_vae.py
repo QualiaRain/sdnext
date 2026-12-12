@@ -322,12 +322,14 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
         tensors = remote_decode(latents=latents, width=width, height=height)
         if use_job:
             shared.state.end(jobid)
+        sd_vae_taesd.fallback = tensors is None or len(tensors) == 0 # nothing came back: the full decode below runs
         if tensors is not None and len(tensors) > 0:
             return vae_postprocess(tensors, model, output_type)
 
     if vae_type == 'Repa':
         from modules.vae.sd_vae_repa import repa_load
         vae = repa_load(latents)
+        sd_vae_taesd.fallback = vae is None # no REPA-E decoder: the full decode below runs
         vae_type = 'Full'
         if vae is not None:
             model.vae = vae
