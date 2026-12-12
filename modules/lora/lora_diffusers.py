@@ -11,6 +11,18 @@ from modules.lora import lora_common as l
 
 diffuser_loaded = []
 diffuser_scales = []
+diffuser_wrapped = set() # adapters this method put on a model: they wrap its layers until unloaded, also while a request without LoRA has them disabled and diffuser_loaded is empty
+
+
+def wrapped() -> bool:
+    """True while an adapter this method loaded is on the loaded model."""
+    sd_model = getattr(shared.sd_model, "pipe", shared.sd_model)
+    if len(diffuser_wrapped) == 0 or not hasattr(sd_model, 'get_list_adapters'):
+        return False
+    try:
+        return any(adapter in diffuser_wrapped for adapters in sd_model.get_list_adapters().values() for adapter in adapters)
+    except Exception:
+        return False
 
 
 def read_lora(sd_model: diffusers.DiffusionPipeline, filename: str):
@@ -105,6 +117,7 @@ def load_diffusers(name: str, network_on_disk: network.NetworkOnDisk, lora_scale
         else:
             diffuser_loaded.append(name)
             diffuser_scales.append(lora_scale)
+            diffuser_wrapped.add(name)
     net = network.Network(name, network_on_disk)
     net.mtime = os.path.getmtime(network_on_disk.filename)
     l.timer.activate += time.time() - t0

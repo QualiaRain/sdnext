@@ -246,10 +246,11 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
             return
         if previous == 'native':
             networks.network_remove()
-        elif previous == 'diffusers' and len(lora_diffusers.diffuser_loaded) > 0:
+        elif previous == 'diffusers' and (len(lora_diffusers.diffuser_loaded) > 0 or lora_diffusers.wrapped()): # adapters disabled by a request without LoRA still wrap the layers, and the native method cannot load onto a wrapped layer
             unload_diffusers()
             lora_diffusers.diffuser_loaded.clear()
             lora_diffusers.diffuser_scales.clear()
+            lora_diffusers.diffuser_wrapped.clear()
             sd_models.set_diffuser_offload(shared.sd_model, op="model") # unload_lora_weights unwraps modules and detaches offload hooks
         sd_model = getattr(shared.sd_model, 'pipe', shared.sd_model)
         if sd_model is not None and hasattr(sd_model, 'loaded_loras'):
