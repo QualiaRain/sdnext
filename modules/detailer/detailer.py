@@ -219,6 +219,7 @@ class Detailer():
             return np_image
         if not hasattr(p, 'detailer_active'):
             p.detailer_active = 0
+        p.detailer_loaded = {} # name: loaded, so a standalone caller can tell a detector that failed to load from one that found nothing
         if np_image is None or p.detailer_active >= p.batch_size * p.n_iter:
             return np_image
 
@@ -332,6 +333,7 @@ class Detailer():
             model_args = {k.strip(): v.strip() for k, v in (arg.split('=') for arg in model_args if '=' in arg)}
 
             name, model = self.load(model_name)
+            p.detailer_loaded[model_name] = model is not None
             if model is None:
                 log.warning(f'Detailer: model="{name}" not loaded')
                 continue
@@ -537,8 +539,9 @@ class Detailer():
         if len(unmatched_skip) > 0:
             log.warning(f'Detailer skip: class tags did not match any detection across models={models}: unmatched={sorted(unmatched_skip)}')
 
-        if image is not None:
-            np_images.append(np.array(image))
+        if image is None: # no detector ran: the input unchanged, as on the other early returns
+            return np_image
+        np_images.append(np.array(image))
         if detailer_opt(p, 'detailer_include_detections', 'detailer_save') and annotated is not None:
             np_images.append(annotated) # save debug image with boxes
         return np_images

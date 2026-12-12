@@ -176,6 +176,10 @@ class APIProcess:
         image = decode_base64_to_image(req.image)
         if image is None:
             return JSONResponse(status_code=400, content={"error": "invalid image"})
+        requested = [m.split(':', 1)[0] for m in (req.detailer_models or [])] # parsed as restore() does: the name before the first ':', not stripped
+        unknown = [m for m in requested if m not in shared.detailer.list and not any(family in m for family in ('LocateAnything', 'Qwen3-VL', 'Florence-2', 'Grounding-DINO', 'Rex-Omni', 'Facebook-SAM3'))] # as in post_detect
+        if len(requested) > 0 and len(unknown) == len(requested): # a chain where some names are known runs those, as before
+            return JSONResponse(status_code=400, content={"error": f"Detail model not found: id={', '.join(unknown)}"})
 
         # Per-request overrides for the non-primary detailer fields; None values fall through to opts
         # via detailer_opt(p, attr) -> shared.opts.<attr>.
@@ -221,6 +225,9 @@ class APIProcess:
                 result = shared.detailer.restore(np.array(image), p)
             finally:
                 shared.state.end(jobid, api=False)
+        loaded = getattr(p, 'detailer_loaded', None) or {}
+        if len(loaded) > 0 and not any(loaded.values()): # every detector restore tried failed to load, which would otherwise read as nothing found
+            return JSONResponse(status_code=500, content={"error": f"Detail model failed to load: id={', '.join(loaded)}"})
 
         annotated_b64 = None
         if isinstance(result, list) and len(result) > 0:
