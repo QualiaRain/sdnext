@@ -349,7 +349,7 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
 
     if latents.shape[-1] <= 4: # not a latent, likely an image
         decoded = latents.float().cpu().numpy()
-    elif vae_type == 'Tiny':
+    elif vae_type == 'Tiny' and not sd_vae_taesd.load_failed(): # a tiny decoder that cannot be loaded falls through to the full decode below
         decoded = taesd_vae_decode(latents=latents)
         if torch.is_tensor(decoded):
             decoded = 2.0 * decoded - 1.0 # typical normalized range

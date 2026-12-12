@@ -93,6 +93,16 @@ def load_model():
     return loaded_vae
 
 
+def load_failed():
+    """Try to load the tiny decoder; True when that raised, for example because the decoder could not be downloaded"""
+    try:
+        load_model()
+    except Exception as e:
+        log.error(f'Decode: type=Tiny error="{e}" fallback=full')
+        return True
+    return False
+
+
 def decode(latents):
     if (latents is None) or (not shared.sd_loaded) or (max(latents.shape) > 384):
         return latents
