@@ -92,7 +92,9 @@ def post_upload(file: UploadFile, overwrite: str = Form(''), path: str = Form(''
         content = file.file.read()
         with open(fn, 'wb') as f:
             f.write(content)
-        res = ResUpload(input=file.filename, output=fn, mime=file.content_type, size=len(content), overwrite=len(overwrite) > 0)
+        import mimetypes
+        mime = file.content_type if file.content_type is not None else (mimetypes.guess_type(os.path.basename(file.filename))[0] or 'application/octet-stream') # a part without a content type: from the file name, as the PUT route defaults; the base name only, a name shaped like a URL with a bad host makes guess_type raise
+        res = ResUpload(input=file.filename, output=fn, mime=mime, size=len(content), overwrite=len(overwrite) > 0)
         log.trace(f'API upload: {res.dict()}')
         return res
     except Exception as e:
