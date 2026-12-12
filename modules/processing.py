@@ -2,6 +2,7 @@ import os
 import json
 import time
 import zlib
+from collections import defaultdict
 import numpy as np
 from PIL import Image, ImageOps
 from modules import shared, devices, errors, images, scripts_manager, memstats, script_callbacks, extra_networks, sd_models, sd_checkpoint, sd_vae, processing_helpers, processing_grading, timer, masking
@@ -543,6 +544,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             p.init(p.all_prompts, p.all_seeds)
         debug(f'Processing inner: args={vars(p)}')
         p.iter_init_images = p.init_images # required so we use same starting non-processed images for each batch sequence
+        initial_network_data = None if p.network_data is None else {k: list(v) for k, v in p.network_data.items()} # what the caller set; each batch adds the tags of its own prompts to it
         for n in range(p.n_iter):
             p.init_images = p.iter_init_images
             if p.n_iter > 1:
@@ -551,6 +553,9 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             debug(f'Processing inner: iteration={n+1}/{p.n_iter}')
             p.iteration = n
             if n > 0:
+                p.network_data = None if initial_network_data is None else defaultdict(list, {k: list(v) for k, v in initial_network_data.items()}) # not the tags of the batches before, or of their refiner prompts
+                for key in ('LoRA networks', 'LoRA hashes', 'LoRA refused', 'LoRA tags'): # written by the LoRA activation of the batch before; this batch writes its own, a batch without LoRA none
+                    p.extra_generation_params.pop(key, None)
                 shared.state.batch_skips = shared.state.skip_requests # the skips made so far ended with the batches before
             if shared.state.interrupted:
                 log.debug(f'Process interrupted: {n+1}/{p.n_iter}')
