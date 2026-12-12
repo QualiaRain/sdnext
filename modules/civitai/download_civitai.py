@@ -746,7 +746,8 @@ def download_civit_preview(model_path: str, preview_url: str, meta: dict | None 
         if os.path.exists(base + ext):
             return 304, '', 'already exists'
         candidates = [preview_url]
-    jobid = shared.state.begin('Download CivitAI')
+    from modules.call_queue import SideJob
+    job = SideJob('Download CivitAI') # beside a running request the job state is that request's: the download writes its History entries only
     try:
         for url in candidates:
             r = shared.req(url, stream=True)
@@ -800,7 +801,7 @@ def download_civit_preview(model_path: str, preview_url: str, meta: dict | None 
         log.error(f'CivitAI preview error: url={preview_url} file="{base}" {e}')
         return 500, '', str(e)
     finally:
-        shared.state.end(jobid)
+        job.end()
 
 
 def declared_sha256(version_id: int, url: str, filename: str, token: str | None = None) -> str:

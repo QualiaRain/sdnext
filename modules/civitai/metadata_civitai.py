@@ -52,6 +52,7 @@ def resolve_sha256(entries: list[tuple[str, dict]], size_limit: int | None = Non
     The hashes-addnet store and sshs_model_hash are kohya tensor hashes, which CivitAI never matches.
     """
     from modules import hashes
+    from modules.call_queue import SideJob
     resolved, notes, todo, seen = {}, {}, [], set()
     for page, item in entries:
         fn = item.get('filename') or ''
@@ -74,12 +75,13 @@ def resolve_sha256(entries: list[tuple[str, dict]], size_limit: int | None = Non
         return resolved, notes
 
     def hash_file(fn: str) -> str | None:
-        return None if state.interrupted else hashes.calculate_sha256(fn, quiet=True)
+        return None if (own and state.interrupted) else hashes.calculate_sha256(fn, quiet=True) # a sweep that began beside a running request does not take that request's stop flag for its own
 
     def process_hash(fn: str, title: str | None, get_sha: Callable[[], str | None]):
         nonlocal cached
-        state.job_no += 1
-        state.textinfo = os.path.basename(fn)
+        if SideJob.owns_state(): # beside a running request the job state is that request's: its counters and info text are left as they are
+            state.job_no += 1
+            state.textinfo = os.path.basename(fn)
         try:
             sha = get_sha()
         except Exception as e:
@@ -95,8 +97,10 @@ def resolve_sha256(entries: list[tuple[str, dict]], size_limit: int | None = Non
             cached += 1
 
     log.info(f'CivitAI metadata: hashing files={len(todo)} size={sum(os.path.getsize(fn) for fn, _title in todo) / GIB:.1f}GB')
-    jobid = state.begin('CivitAI hash')
-    state.job_count = len(todo)
+    job = SideJob('CivitAI hash') # a sweep runs outside the queue: beside a running request it writes its History entries only
+    own = job.record is None
+    if SideJob.owns_state():
+        state.job_count = len(todo)
     cached = 0
     try:
         if max_workers == 0:
@@ -111,7 +115,7 @@ def resolve_sha256(entries: list[tuple[str, dict]], size_limit: int | None = Non
     finally:
         if cached > 0:
             hashes.save_cache()
-        state.end(jobid)
+        job.end()
     return resolved, notes
 
 
