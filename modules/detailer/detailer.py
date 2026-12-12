@@ -295,6 +295,8 @@ class Detailer():
         warned_conflict_classes = set()
 
         main_network_data = p.network_data # networks of the main pass are still active when detailer starts
+        image_index = p.iteration * p.batch_size + p.batch_index # the image of the request being detailed
+        image_seed = p.all_seeds[image_index] if image_index < len(p.all_seeds or []) else p.seed # its own seed, so it can be reproduced alone from its infotext
         active_network_data = main_network_data
 
         for i, model_val in enumerate(models):
@@ -362,6 +364,7 @@ class Detailer():
                 'detailer': True,
                 'batch_size': 1,
                 'n_iter': 1,
+                'seed': image_seed,
                 'prompt': prompt,
                 'negative_prompt': negative,
                 'denoising_strength': p.detailer_strength,
