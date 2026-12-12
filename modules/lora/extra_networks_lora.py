@@ -185,6 +185,28 @@ def parse(p, params_list, step=0):
     return names, te_multipliers, unet_multipliers, dyn_dims, lora_modules, block_specs, components
 
 
+def malformed(params, step=0, steps=0):
+    """Why a tag cannot be applied, such as one without a name or with a strength or dyn= value that is not a number; None for a tag that can."""
+    if len(params.positional) == 0 or not str(params.positional[0]).strip():
+        return 'no name'
+    values = [(key, params.named[key]) for key in ('te', 'unet', 'in', 'mid', 'out') if key in params.named]
+    if 'te' not in params.named and len(params.positional) > 1 and '@' in str(params.positional[1]): # a stepwise weight, read as te
+        values.append(('weight', params.positional[1]))
+    for key, value in values:
+        try:
+            value = get_stepwise(value, step, steps) if '@' in str(value) else float(value)
+            if not isinstance(value, (int, float)):
+                return f'{key}={value}'
+        except Exception:
+            return f'{key}={value}'
+    if 'dyn' in params.named:
+        try:
+            int(params.named['dyn'])
+        except Exception:
+            return f'dyn={params.named["dyn"]}'
+    return None
+
+
 def explicit_components(params):
     """Components one reference names with a module= argument or a component tag; empty when it names none."""
     given = [COMPONENT_TAGS[str(x).lower()] for x in params.positional[1:] if str(x).lower() in COMPONENT_TAGS]
@@ -301,6 +323,14 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
         if include is None:
             include = []
         self.errors.clear()
+        valid = []
+        for params in params_list: # a malformed tag would fail the whole activation and leave the previous request's networks applied
+            reason = malformed(params, step, getattr(p, 'steps', 0))
+            if reason is None:
+                valid.append(params)
+            else:
+                log.warning(f'Network load: type=LoRA tag="<lora:{":".join(str(item) for item in params.items)}>" skip="{reason}"')
+        params_list = valid
         if self.active:
             if self.model != shared.opts.sd_model_checkpoint: # reset if model changed
                 self.active = False
