@@ -62,7 +62,6 @@ class Detailer():
         self.model_name = None
         self.models = {} # cache loaded models
         self.list = {}
-        self.ui_mode = True
         self.cmd_dir = shared.opts.yolo_dir
         self.enumerate()
 
@@ -596,9 +595,8 @@ class Detailer():
         p.do_not_save_grid = True
         return p
 
-    def change_mode(self, dropdown, text):
-        self.ui_mode = not self.ui_mode
-        if self.ui_mode:
+    def change_mode(self, dropdown, text, ui_mode: bool):
+        if ui_mode:
             value = [val.split(':', 1)[0].strip() for val in text.split(',') if val.strip()]
             return gr.update(visible=True, value=value), gr.update(visible=False), gr.update(visible=True)
         else:
@@ -606,28 +604,23 @@ class Detailer():
             return gr.update(visible=False), gr.update(visible=True, value=value), gr.update(visible=False)
 
     def ui(self, tab: str):
-        def ui_settings_change(merge, detailers, text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg): # pylint: disable=unused-argument
-            shared.opts.detailer_merge = merge
-            shared.opts.detailer_models = detailers
-            shared.opts.detailer_args = text if not self.ui_mode else ''
-            # shared.opts.detailer_classes = classes
-            shared.opts.detailer_padding = padding
-            shared.opts.detailer_blur = blur
-            shared.opts.detailer_conf = min_confidence
-            shared.opts.detailer_max = max_detected
-            shared.opts.detailer_min_size = min_size
-            shared.opts.detailer_max_size = max_size
-            shared.opts.detailer_iou = iou
-            shared.opts.detailer_sigma_adjust = renoise_value
-            shared.opts.detailer_sigma_adjust_max = renoise_end
-            shared.opts.detailer_save = save
-            shared.opts.detailer_sort = sort
-            shared.opts.detailer_segmentation = seg
-            # shared.opts.detailer_resolution = resolution
+        mode = {'ui': True} # dropdown (True) or expert text list (False), of this tab's accordion only
+
+        def settings_change(key: str):
+            def change(value): # writes only the option of the control that changed, so the other tabs' stale controls never overwrite it
+                if key == 'detailer_args':
+                    value = value if not mode['ui'] else ''
+                    if not mode['ui']:
+                        log.debug(f'Detailer expert: {value}')
+                setattr(shared.opts, key, value)
+                shared.opts.save(silent=True)
+            return change
+
+        def toggle_mode(dropdown, text):
+            mode['ui'] = not mode['ui']
+            shared.opts.detailer_args = '' if mode['ui'] else ', '.join(dropdown) # the option follows the mode shown, also when the shown value does not change
             shared.opts.save(silent=True)
-            # log.debug(f'Detailer settings: models={detailers} classes={classes} strength={strength} conf={min_confidence} max={max_detected} iou={iou} size={min_size}-{max_size} padding={padding} steps={steps} resolution={resolution} save={save} sort={sort} seg={seg}')
-            if not self.ui_mode:
-                log.debug(f'Detailer expert: {text}')
+            return self.change_mode(dropdown, text, mode['ui'])
 
         with gr.Accordion(open=False, label="Detailer", elem_id=f"{tab}_detailer_accordion", elem_classes=["small-accordion"]):
             with gr.Row():
@@ -643,7 +636,7 @@ class Detailer():
                 detailers_text = gr.Textbox(label="Detailer list", elem_id=f"{tab}_detailers_text", placeholder="Comma separated list of detailer models", lines=2, visible=False, interactive=True)
                 refresh_btn = ui_common.create_refresh_button(detailers, self.enumerate, elem_id='yolo_models_refresh')
                 ui_mode = ui_components.ToolButton(value=ui_symbols.view, elem_id=f'{tab}_yolo_models_list')
-                ui_mode.click(fn=self.change_mode, inputs=[detailers, detailers_text], outputs=[detailers, detailers_text, refresh_btn])
+                ui_mode.click(fn=toggle_mode, inputs=[detailers, detailers_text], outputs=[detailers, detailers_text, refresh_btn])
             with gr.Row():
                 classes = gr.Textbox(label="Detailer classes or instructions", placeholder="List of classes or human instructions", elem_id=f"{tab}_detailer_classes")
             if tab == 'extras': # Process tab is standalone, there is no base prompt to fall back to
@@ -694,21 +687,10 @@ class Detailer():
                         d_seed = gr.Number(label='Seed', value=-1, precision=0, elem_id=f"{tab}_detailer_seed")
                 sampler_block = {'sampler': d_sampler, 'prediction': d_prediction, 'shift': d_shift, 'cfg_scale': d_cfg, 'options': d_options, 'seed': d_seed}
 
-            merge.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            detailers.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            detailers_text.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            classes.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            padding.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            blur.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            min_confidence.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            max_detected.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            min_size.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            max_size.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            iou.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            resolution.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            save.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            sort.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
-            seg.change(fn=ui_settings_change, inputs=[merge, detailers, detailers_text, classes, strength, padding, blur, min_confidence, max_detected, min_size, max_size, iou, steps, renoise_value, renoise_end, resolution, save, sort, seg], outputs=[])
+            for component, key in ((merge, 'detailer_merge'), (detailers, 'detailer_models'), (detailers_text, 'detailer_args'), (padding, 'detailer_padding'), (blur, 'detailer_blur'),
+                                   (min_confidence, 'detailer_conf'), (max_detected, 'detailer_max'), (min_size, 'detailer_min_size'), (max_size, 'detailer_max_size'), (iou, 'detailer_iou'),
+                                   (renoise_value, 'detailer_sigma_adjust'), (renoise_end, 'detailer_sigma_adjust_max'), (save, 'detailer_save'), (sort, 'detailer_sort'), (seg, 'detailer_segmentation')):
+                component.change(fn=settings_change(key), inputs=[component], outputs=[])
             if tab == 'extras':
                 return enabled, prompt, negative, steps, strength, resolution, classes, sampler_block
             return enabled, prompt, negative, steps, strength, resolution, classes
