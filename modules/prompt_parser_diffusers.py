@@ -397,7 +397,8 @@ class DiffusersTextualInversionManager(BaseTextualInversionManager):
         replacements = {}
         for token in unique_tokens:
             if token in added_tokens:
-                if getattr(self.pipe, 'embedding_db', None) is not None:
+                # a special token is an added token too but never an embedding: the unknown token for text the tokenizer cannot split, a literal <|endoftext|>, the pad token '!' of OpenCLIP tokenizers
+                if getattr(self.pipe, 'embedding_db', None) is not None and token not in tokenizer.all_special_tokens:
                     self.pipe.embedding_db.embeddings_used.append(token)
                 replacement = token
                 i = 1
