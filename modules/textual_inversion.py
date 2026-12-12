@@ -149,7 +149,7 @@ def insert_tokens(embeddings: list, tokenizers: list):
     for embedding in embeddings:
         if embedding is not None:
             tokens += embedding.tokens
-    added = [AddedToken(token, normalized=False) for token in tokens]
+    added = [AddedToken(token, normalized=False, single_word=True) for token in tokens] # single_word: a name matches as a whole word, not inside another word
     for tokenizer in tokenizers:
         tokenizer.add_tokens(added)
 
