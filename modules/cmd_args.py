@@ -109,9 +109,9 @@ def main_args():
     group_config = parser.add_argument_group('Configuration')
     add_config_arg(group_config, data_path)
     group_config.add_argument("--ui-config", type=str, default=os.environ.get("SD_UICONFIG", os.path.join(data_path, 'ui-config.json')), help="Use specific UI configuration file, default: %(default)s")
-    group_config.add_argument("--freeze", default=os.environ.get("SD_FREEZE", False), action='store_true', help="Disable editing settings")
-    group_config.add_argument("--medvram", default=os.environ.get("SD_MEDVRAM", False), action='store_true', help="Split model stages and keep only active part in VRAM, default: %(default)s")
-    group_config.add_argument("--lowvram", default=os.environ.get("SD_LOWVRAM", False), action='store_true', help="Split model components and keep only active part in VRAM, default: %(default)s")
+    group_config.add_argument("--freeze", default=env_flag("SD_FREEZE", False), action='store_true', help="Disable editing settings")
+    group_config.add_argument("--medvram", default=env_flag("SD_MEDVRAM", False), action='store_true', help="Split model stages and keep only active part in VRAM, default: %(default)s")
+    group_config.add_argument("--lowvram", default=env_flag("SD_LOWVRAM", False), action='store_true', help="Split model components and keep only active part in VRAM, default: %(default)s")
     group_config.add_argument("--disable", default=os.environ.get("SD_DISABLE", ''),  help="Disable specific UI tabs: %(default)s")
 
     group_compute = parser.add_argument_group('Compute Engine')
