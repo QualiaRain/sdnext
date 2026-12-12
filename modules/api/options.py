@@ -53,6 +53,7 @@ def get_options_info():
     import gradio as gr
     from modules.shared_legacy import LegacyOption
     from modules.ui_components import DropdownEditable
+    from modules.options_handler import secrets_pattern
     component_map = {
         gr.Slider: "slider",
         gr.Checkbox: "switch",
@@ -103,7 +104,7 @@ def get_options_info():
             "component_args": serializable_args,
             "default": info.default,
             "is_legacy": isinstance(info, LegacyOption),
-            "is_secret": getattr(info, "secret", False),
+            "is_secret": any(key.endswith(pattern) for pattern in secrets_pattern), # stored in secrets.json, as Options does it
         }
     return {"options": options_info, "sections": list(sections_seen.values())}
 
