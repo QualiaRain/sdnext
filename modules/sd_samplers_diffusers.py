@@ -475,26 +475,33 @@ class DiffusionSampler:
         sched_sigma = get_override('schedulers_sigma')
         if len(timesteps) == 0:
             sigma_applied = sched_sigma == 'default'  # 'default' is always valid; track whether a chosen method actually applies
+            listed = set(self.config)
+            accepted = listed | set(inspect.signature(constructor, follow_wrapped=True).parameters) # a chosen method also applies when the preset does not list it but the scheduler accepts it; flowmatch is not widened, flow sigmas on an epsilon model make TDD non-finite
             if 'sigma_schedule' in self.config and sched_sigma != 'default':
                 self.config['sigma_schedule'] = sched_sigma
                 sigma_applied = True
             if sched_sigma == 'default' and shared.sd_model_type in flow_models and 'use_flow_sigmas' in self.config:
                 self.config['use_flow_sigmas'] = True
-            elif sched_sigma == 'betas' and 'use_beta_sigmas' in self.config:
+            elif sched_sigma == 'betas' and 'use_beta_sigmas' in accepted:
                 self.config['use_beta_sigmas'] = True
                 sigma_applied = True
-            elif sched_sigma == 'karras' and 'use_karras_sigmas' in self.config:
+            elif sched_sigma == 'karras' and 'use_karras_sigmas' in accepted:
                 self.config['use_karras_sigmas'] = True
                 sigma_applied = True
             elif sched_sigma == 'flowmatch' and 'use_flow_sigmas' in self.config:
                 self.config['use_flow_sigmas'] = True
                 sigma_applied = True
-            elif sched_sigma == 'exponential' and 'use_exponential_sigmas' in self.config:
+            elif sched_sigma == 'exponential' and 'use_exponential_sigmas' in accepted:
                 self.config['use_exponential_sigmas'] = True
                 sigma_applied = True
-            elif sched_sigma == 'lambdas' and 'use_lu_lambdas' in self.config:
+            elif sched_sigma == 'lambdas' and 'use_lu_lambdas' in accepted:
                 self.config['use_lu_lambdas'] = True
                 sigma_applied = True
+            chosen = {'betas': 'use_beta_sigmas', 'karras': 'use_karras_sigmas', 'exponential': 'use_exponential_sigmas', 'lambdas': 'use_lu_lambdas'}.get(sched_sigma)
+            if chosen is not None and chosen not in listed and self.config.get(chosen) is True: # applied through the constructor: keep another method of the model defaults from being copied in next to it, the schedulers take only one
+                for other in ('use_beta_sigmas', 'use_karras_sigmas', 'use_exponential_sigmas', 'use_lu_lambdas'):
+                    if other != chosen and other in accepted and other not in self.config:
+                        self.config[other] = False
             if not sigma_applied:
                 if debug or not shared.opts.schedulers_fallback:
                     raise errors.ValidationError(f'Sampler: name="{name}" does not support sigma="{sched_sigma}"')

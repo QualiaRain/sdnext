@@ -181,7 +181,8 @@ class ABNorsettScheduler(SchedulerMixin, ConfigMixin):
         # t = sigma * 1000. Use standard linear scaling.
         # This ensures the model receives the correct time embedding for the shifted noise level.
         # We assume Flow sigmas are in [1.0, 0.0] range (before shift) and model expects [1000, 0].
-        timesteps = sigmas * self.config.num_train_timesteps
+        from .scheduler_utils import sigmas_to_timesteps
+        timesteps = sigmas_to_timesteps(self.config, self.alphas_cumprod, sigmas)
 
         self.sigmas = torch.from_numpy(np.concatenate([sigmas, [0.0]])).to(device=device, dtype=dtype)
         self.timesteps = torch.from_numpy(timesteps).to(device=device, dtype=dtype)

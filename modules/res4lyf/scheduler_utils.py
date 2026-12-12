@@ -105,6 +105,14 @@ def sigma_to_t(sigma: np.ndarray, log_sigmas: np.ndarray) -> np.ndarray:
     return t.reshape(sigma.shape).astype(np.float32)
 
 
+def sigmas_to_timesteps(config, alphas_cumprod: torch.Tensor, sigmas: np.ndarray) -> np.ndarray:
+    """Timesteps the model expects for these sigmas: linear for flow sigmas, interpolated over the training sigmas for discrete models."""
+    sigmas = np.asarray(sigmas, dtype=np.float64)
+    if getattr(config, "use_flow_sigmas", False) or getattr(config, "prediction_type", None) == "flow_prediction":
+        return sigmas * config.num_train_timesteps
+    return sigma_to_t(sigmas, np.log(get_base_sigmas(alphas_cumprod))).astype(np.float64)
+
+
 def get_dynamic_shift(mu, base_shift, max_shift, base_seq_len, max_seq_len):
     m = (max_shift - base_shift) / (max_seq_len - base_seq_len)
     b = base_shift - m * base_seq_len

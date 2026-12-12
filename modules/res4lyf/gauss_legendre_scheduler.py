@@ -246,7 +246,8 @@ class GaussLegendreScheduler(SchedulerMixin, ConfigMixin):
 
         sigmas_interpolated = np.array(sigmas_expanded)
         # Linear remapping for Flow Matching
-        timesteps_expanded = sigmas_interpolated * self.config.num_train_timesteps
+        from .scheduler_utils import sigmas_to_timesteps
+        timesteps_expanded = sigmas_to_timesteps(self.config, self.alphas_cumprod, sigmas_interpolated)
 
         self.sigmas = torch.from_numpy(sigmas_interpolated).to(device=device, dtype=dtype)
         self.timesteps = torch.from_numpy(timesteps_expanded + self.config.steps_offset).to(device=device, dtype=dtype)
