@@ -523,7 +523,8 @@ class DiffusionSampler:
         if 'beta_end' in self.config and get_override('schedulers_beta_end') > 0:
             self.config['beta_end'] = get_override('schedulers_beta_end')
         sched_shift = get_override('schedulers_shift')
-        if 'shift' in self.config and sched_shift > 0:
+        shift_discrete = getattr(constructor, '__module__', '').startswith('modules.res4lyf') and not (self.config.get('use_flow_sigmas') or self.config.get('prediction_type') == 'flow_prediction' or ('Flow' in name and name not in flow_exclude)) # Res4Lyf schedulers shift whatever sigmas they build, but the shift formula fits flow sigmas in 0..1 only: with shift 3, discrete sigmas from 14.6 down collapse to 1.45
+        if 'shift' in self.config and sched_shift > 0 and not shift_discrete:
             self.config['shift'] = sched_shift
         if 'flow_shift' in self.config and sched_shift > 0:
             self.config['flow_shift'] = sched_shift
