@@ -77,7 +77,7 @@ def _read_info_file_cached(path: str, _mtime_ns: int, _size: int, _inode: int, e
 
 @lru_cache(maxsize=4096)
 def _read_description_file_cached(path: str, _mtime_ns: int, _size: int, _inode: int): # pylint: disable=unused-argument
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8-sig", errors="replace") as f: # without a leading byte order mark
         return f.read()
 
 

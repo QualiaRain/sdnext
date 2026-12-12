@@ -182,7 +182,7 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
                 matched = os.path.sep + trimmed + os.path.sep in folders # a folder under the wildcards folder
             if matched:
                 try:
-                    with open(file, encoding='utf-8') as f:
+                    with open(file, encoding='utf-8-sig') as f: # a byte order mark, as Windows editors write, is not part of the first line
                         lines = f.readlines()
                         lines = [line.split('#')[0].strip('\n').strip() for line in lines]
                         lines = [line for line in lines if len(line) > 0]
