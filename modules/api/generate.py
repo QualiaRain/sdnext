@@ -168,6 +168,8 @@ class APIGenerate:
         init_images = img2imgreq.init_images
         if init_images is None:
             return JSONResponse(status_code=400, content={"error": "Init image is none"})
+        if img2imgreq.resize_mode is not None and not 0 <= img2imgreq.resize_mode < len(shared.resize_modes): # checked before the run: the infotext indexes the mode names after the whole generation
+            return JSONResponse(status_code=400, content={"error": f"Invalid resize_mode: {img2imgreq.resize_mode}, needs to be one of 0..{len(shared.resize_modes) - 1}: {', '.join(shared.resize_modes)}"})
         mask = img2imgreq.mask
         if mask:
             mask = helpers.decode_base64_to_image(mask)
