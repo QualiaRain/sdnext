@@ -73,9 +73,12 @@ def parse(infotext):
     debug(f'Params: {params}')
 
     for key, val in params.copy().items():
-        val = unquote(val).strip(" ,\n").replace('\\\n', '')
+        if key in ('Prompt', 'Negative prompt', 'Template', 'Negative template'):
+            continue # prompt text is kept as written: a trailing comma, quotes or digits are part of the prompt
+        quoted = unquote(val)
+        val = quoted if quoted is not val else quoted.strip(" ,\n").replace('\\\n', '') # a quoted value is exactly what quote() wrote
         size = re_size.match(val)
-        if val.replace('.', '', 1).isdecimal(): # isdigit also accepts superscripts that int() rejects
+        if val.replace('.', '', 1).isdecimal() and ('.' in val or (len(val) <= 20 and int(val) < 2**64)): # isdigit also accepts superscripts that int() rejects; a longer number stays text, json answers cannot carry it
             params[key] = float(val) if '.' in val else int(val)
         elif val == "True":
             params[key] = True
