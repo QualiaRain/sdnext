@@ -61,6 +61,8 @@ class SideJob:
         return job is None or (job.record is None and shared.state.id == job.id)
 
     def end(self, api=None):
+        if self.record is None and shared.state.id == self.id:
+            shared.state.textinfo = None # info text the call wrote on its own job, such as the extension being checked: the job state keeps it when the job ends, and the progress endpoint would report it until the next job begins
         SideJob.local.job = None
         if self.record is not None:
             self.record.end()
