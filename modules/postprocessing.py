@@ -77,7 +77,7 @@ def run_postprocessing(extras_mode,
         for image, name, ext in zip(image_data, image_names, image_ext, strict=False): # pylint: disable=redefined-argument-from-local
             log.debug(f'Process: image={image}')
             info = ''
-            if shared.state.interrupted:
+            if shared.state.stop_requested(): # also a stop made while the previous image was processed, which the job a script or upscaler begins clears from the flag
                 log.debug('Postprocess interrupted')
                 break
             if isinstance(image, str):
