@@ -90,9 +90,23 @@ def apply_none_offload(sd_model, quiet:bool=False):
         remove_group_offload(sd_model)
         if hasattr(sd_model, 'maybe_free_model_hooks'):
             sd_model.maybe_free_model_hooks()
-        sd_model = accelerate.hooks.remove_hook_from_module(sd_model, recurse=True)
     except Exception:
         pass
+    for pipe in get_pipe_variants(sd_model): # offload hooks sit on the components, a pipeline has no children to recurse into
+        if pipe is None:
+            continue
+        for module_name in get_module_names(pipe):
+            module = getattr(pipe, module_name, None)
+            if isinstance(module, torch.nn.Module) and hasattr(module, '_hf_hook'):
+                network_layer_name = getattr(module, "network_layer_name", None)
+                try:
+                    accelerate.hooks.remove_hook_from_module(module, recurse=True)
+                except Exception as e:
+                    log.warning(f'Offload: remove hook module={module_name} {e}')
+                if network_layer_name:
+                    module.network_layer_name = network_layer_name
+        if getattr(pipe, '_all_hooks', None):
+            pipe._all_hooks = [] # pylint: disable=protected-access # else maybe_free_model_hooks at the end of each pipeline call puts model offload back
     sd_models.move_model(sd_model, devices.device, force=True)
 
 
