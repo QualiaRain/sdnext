@@ -86,6 +86,10 @@ def run_modelmerger(id_task, **kwargs):  # pylint: disable=unused-argument
     kwargs.pop("alpha_out_blocks", None)
     kwargs.pop("alpha_preset", None)
 
+    if kwargs.get("merge_mode", None) not in merge_utils.BETA_METHODS: # hidden beta slider, preset and manual fields are unused by this method
+        for key in ["beta", "beta_preset", "beta_preset_lambda", "beta_base", "beta_in_blocks", "beta_mid_block", "beta_out_blocks"]:
+            kwargs.pop(key, None)
+
     if kwargs.get("beta_base", None) and kwargs.get("beta_in_blocks", None) and kwargs.get("beta_mid_block", None) and kwargs.get("beta_out_blocks", None):
         try:
             beta = [float(x) for x in
