@@ -178,7 +178,8 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
     if allowed_dirs is not None:
         allowed += allowed_folders(tuple(allowed_dirs))
     decoded = unquote(fn).replace('%3A', ':')
-    sanitized = sanitize_filename(decoded)
+    existing = None if allowed_file else next((name for name in (decoded, fn) if os.path.exists(name) and any(folder in Path(name).resolve().parents for folder in allowed)), None) # an existing file or folder inside the allowed folders is used as named: the file-name sanitizer rewrites names to another existing file, or to none; outside paths keep the sanitized lookup, so answers tell nothing about what exists there
+    sanitized = existing or sanitize_filename(decoded)
     resolved = Path(sanitized).resolve()
     if not any(folder in resolved.parents for folder in allowed):
         if debug:
