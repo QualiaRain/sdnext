@@ -486,8 +486,7 @@ def get_latent_history():
 
 def post_latent_history(req: models.ReqLatentHistory):
     """Select a latent history entry by name. Returns the index of the selected entry."""
-    shared.history.index = shared.history.find(req.name)
-    return shared.history.index
+    return shared.history.select(req.name)
 
 def post_watermark(req: models.ReqWatermark):
     """Apply a watermark to an image or visible image watermark to a video."""

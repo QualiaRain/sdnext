@@ -49,6 +49,7 @@ class Item:
 class History:
     def __init__(self):
         self.index = -1
+        self.selected_item = None # the entry select() chose: runs added before the next read move its position
         self.nested = False # set while a pass runs inside another run, such as a detail pass on a crop
         self.latents = deque(maxlen=1024)
 
@@ -74,6 +75,11 @@ class History:
     @property
     def selected(self):
         items = list(self.latents) # index 0 is the newest entry
+        if self.selected_item is not None:
+            self.index = next((i for i, item in enumerate(items) if item is self.selected_item), -1)
+            if self.index == -1:
+                log.warning(f'History: selected entry is no longer stored: time={self.selected_item.ts} count={self.count}') # trimmed or cleared since it was selected: use the last run
+            self.selected_item = None
         explicit = 0 <= self.index < len(items)
         start = self.index if explicit else 0
         self.index = -1
@@ -142,6 +148,12 @@ class History:
             if item.name == name:
                 return i
         return -1
+
+    def select(self, name):
+        """Select an entry by name for the next read of selected and return its current index."""
+        self.index = self.find(name)
+        self.selected_item = self.latents[self.index] if self.index >= 0 else None
+        return self.index
 
     def add(self, latent, preview=None, info=None, ops=None, images=None):
         if ops is None:
