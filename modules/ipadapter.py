@@ -431,11 +431,11 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
             pipe.set_ip_adapter_scale(p.ip_adapter_layers)
             ip_str = ';'.join(adapter_names) + ':' + json.dumps(p.ip_adapter_layers)
         else:
+            ip_str =  [f'{os.path.splitext(adapter)[0]}:{scale}:{start}:{end}:{crop}' for adapter, scale, start, end, crop in zip(adapter_names, adapter_scales, adapter_starts, adapter_ends, adapter_crops, strict=False)] # requested scales: a unit with start > 0 is zeroed below until the step callback reaches its start
             for i in range(len(adapter_scales)):
                 if adapter_starts[i] > 0:
                     adapter_scales[i] = 0.00
             pipe.set_ip_adapter_scale(adapter_scales if len(adapter_scales) > 1 else adapter_scales[0])
-            ip_str =  [f'{os.path.splitext(adapter)[0]}:{scale}:{start}:{end}:{crop}' for adapter, scale, start, end, crop in zip(adapter_names, adapter_scales, adapter_starts, adapter_ends, adapter_crops, strict=False)]
         if hasattr(pipe, 'transformer') and 'Nunchaku' in pipe.transformer.__class__.__name__:
             if isinstance(repos, str):
                 sd_models.clear_caches(full=True)
@@ -451,7 +451,7 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         p.task_args['ip_adapter_image'] = crop_images(adapter_images, adapter_crops)
         if len(adapter_masks) > 0:
             p.cross_attention_kwargs = { 'ip_adapter_masks': adapter_masks }
-        p.extra_generation_params["IP Adapter"] = ';'.join(ip_str)
+        p.extra_generation_params["IP Adapter"] = ip_str if isinstance(ip_str, str) else ';'.join(ip_str) # layer options build one string
         t1 = time.time()
         log.info(f'IP adapter: {ip_str} image={adapter_images} mask={adapter_masks is not None} time={t1-t0:.2f}')
     except Exception as e:
