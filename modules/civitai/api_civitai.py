@@ -211,7 +211,7 @@ def post_download(request: dict):
 
     Callers send either url + filename, or version_id + file_id, in which case
     the server resolves the url, save name, hash and companion type itself."""
-    from modules.civitai.download_civitai import download_manager
+    from modules.civitai.download_civitai import download_manager, path_in_folder
     url = request.get('url', '')
     filename = request.get('filename', '')
     folder = request.get('folder', '')
@@ -254,8 +254,11 @@ def post_download(request: dict):
             from modules import paths
             folder = os.path.join(paths.models_path, folder)
         from modules import paths as _paths
-        if not os.path.realpath(folder).startswith(os.path.realpath(_paths.models_path)):
+        models_root = os.path.realpath(_paths.models_path)
+        if os.path.realpath(folder) != models_root and not path_in_folder(models_root, os.path.realpath(folder)):
             return JSONResponse(content={"error": "path outside models directory"}, status_code=400)
+    if filename and not path_in_folder(folder, os.path.join(folder, filename)):
+        return JSONResponse(content={"error": "invalid filename"}, status_code=400)
     item = download_manager.enqueue(
         url=url,
         folder=folder,

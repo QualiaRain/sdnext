@@ -65,6 +65,11 @@ class DownloadItem:
         }
 
 
+def path_in_folder(folder: str, path: str) -> bool:
+    """True when path lies inside folder: a file name with '..' or an absolute name must not move a download out of its folder."""
+    return os.path.abspath(path).startswith(os.path.join(os.path.abspath(folder), ''))
+
+
 class DownloadManager:
     def __init__(self, max_workers: int = 2):
         self._queue: deque[DownloadItem] = deque()
@@ -180,6 +185,12 @@ class DownloadManager:
         url_hash = hashlib.sha256(item.url.encode('utf-8')).hexdigest()[:8]
         temp_file = os.path.join(item.folder, f'{url_hash}.tmp')
         final_file = os.path.abspath(os.path.join(item.folder, item.filename))
+        if item.filename and not path_in_folder(item.folder, final_file):
+            item.status = "failed"
+            item.error = 'invalid filename'
+            item.completed_at = datetime.now()
+            log.error(f'CivitAI download invalid filename: id={item.id} file="{item.filename}" folder="{item.folder}"')
+            return
 
         # Check if already exists
         if os.path.isfile(final_file):
@@ -250,8 +261,14 @@ class DownloadManager:
             if not item.filename or item.filename == "Unknown":
                 cn = r.headers.get('content-disposition', '')
                 if 'filename=' in cn:
-                    item.filename = cn.split('filename=')[-1].strip('"')
+                    item.filename = os.path.basename(cn.split('filename=')[-1].strip('"'))
                     final_file = os.path.join(item.folder, item.filename)
+                    if not path_in_folder(item.folder, final_file):
+                        item.status = "failed"
+                        item.error = 'invalid filename'
+                        item.completed_at = datetime.now()
+                        log.error(f'CivitAI download invalid filename: id={item.id} file="{item.filename}" folder="{item.folder}"')
+                        return
 
             block_size = 65536  # 64KB blocks
             written = starting_pos
