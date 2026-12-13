@@ -362,8 +362,9 @@ def create_ui():
                     kwargs = {}
                     for x in inspect.getfullargspec(modelmerger)[0]:
                         kwargs[x] = locals()[x]
+                    keep_zero = ['alpha', 'beta'] if merge_mode in BETA_METHODS else ['alpha'] # a ratio of 0 is a valid value
                     for key in list(kwargs.keys()):
-                        if kwargs[key] in [None, "None", "", 0, []]:
+                        if kwargs[key] in [None, "None", "", 0, []] and not (key in keep_zero and kwargs[key] == 0):
                             del kwargs[key]
                     del kwargs['dummy_component']
                     if kwargs.get("custom_name", None) is None:
