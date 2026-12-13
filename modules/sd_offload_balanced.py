@@ -29,6 +29,7 @@ class OffloadHook(accelerate.hooks.ModelHook):
         self.cpu = int(shared.cpu_memory * shared.opts.diffusers_offload_max_cpu_memory * 1024*1024*1024)
         self.offload_map = {}
         self.param_map = {}
+        self.size_maps = {} # checkpoint name: (offload_map, param_map) of the other pipes this hook manages, such as the refiner
         self.last_pre = None
         self.last_post = None
         self.last_cls = None
@@ -55,6 +56,14 @@ class OffloadHook(accelerate.hooks.ModelHook):
 
     def model_size(self):
         return sum(self.offload_map.values())
+
+    def switch(self, checkpoint_name) -> bool:
+        """Point the size maps at another pipe on this hook; True when that pipe was sized before."""
+        self.size_maps[self.checkpoint_name] = (self.offload_map, self.param_map)
+        known = checkpoint_name in self.size_maps
+        self.offload_map, self.param_map = self.size_maps.pop(checkpoint_name, ({}, {}))
+        self.checkpoint_name = checkpoint_name
+        return known
 
     def matches(self, module, names: list, module_name: str | None = None) -> bool:
         return offload_matches(module, module_name, names)
@@ -301,9 +310,12 @@ def apply_balanced_offload(sd_model=None, exclude: list[str] | None = None, forc
     t0 = time.time()
     cached = True
     checkpoint_name = sd_model.sd_checkpoint_info.name if getattr(sd_model, "sd_checkpoint_info", None) is not None else sd_model.__class__.__name__
-    if force or (s.offload_hook_instance is None) or (s.offload_hook_instance.min_watermark != shared.opts.diffusers_offload_min_gpu_memory) or (s.offload_hook_instance.max_watermark != shared.opts.diffusers_offload_max_gpu_memory) or (checkpoint_name != s.offload_hook_instance.checkpoint_name):
+    if force or (s.offload_hook_instance is None) or (s.offload_hook_instance.min_watermark != shared.opts.diffusers_offload_min_gpu_memory) or (s.offload_hook_instance.max_watermark != shared.opts.diffusers_offload_max_gpu_memory):
         cached = False
         s.offload_hook_instance = OffloadHook(checkpoint_name, silent=silent)
+    elif checkpoint_name != s.offload_hook_instance.checkpoint_name: # another pipe such as the refiner: apply to its components with the same hook instead of replacing the hook the other pipe carries
+        cached = False
+        silent = s.offload_hook_instance.switch(checkpoint_name) or silent # stats are logged the first time a pipe is applied
 
     if cached and shared.opts.diffusers_offload_pre:
         s.debug_move('Offload: type=balanced op=apply skip')
