@@ -16868,7 +16868,10 @@ function sortFiles(files) {
   return [...files].sort((a, b) => Number(isModel(b)) - Number(isModel(a)) || rank(a) - rank(b) || (b.size || 0) - (a.size || 0));
 }
 function escapeHTML3(text) {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return text.replace(/[&<>"'$]/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+function descText(desc) {
+  return escapeHTML3(new DOMParser().parseFromString(desc, "text/html").body.textContent || "");
 }
 function versionRows(version, divider) {
   const files = sortFiles(version.files);
@@ -16893,7 +16896,7 @@ function versionRows(version, divider) {
       first ? versionCell(new Date(version.mtime).toLocaleDateString()) : "",
       cell(size),
       first ? versionCell(escapeHTML3(version.availability || "unknown")) : "",
-      first ? versionCell(`<div>${version.desc || "no description available"}</div>`) : ""
+      first ? versionCell(`<div>${version.desc ? descText(version.desc) : "no description available"}</div>`) : ""
     ];
     return `<tr>${cells.join("")}</tr>`;
   }).join("");
@@ -16913,20 +16916,20 @@ async function modelCardClick(id) {
   const data = dataArray[0];
   currentModel = data;
   const versionsHTML = data.versions.map((v, i) => versionRows(v, i > 0)).join("");
-  const url2 = `<a href="${data.url}" target="_blank" rel="noopener noreferrer">${data.name || "unknown"}</a>`;
-  const creator = `<a href="https://civitai.com/user/${data.creator}" target="_blank" rel="noopener noreferrer">${data.creator || "unknown"}</a>`;
+  const url2 = `<a href="${data.url}" target="_blank" rel="noopener noreferrer">${escapeHTML3(data.name || "unknown")}</a>`;
+  const creator = `<a href="https://civitai.com/user/${escapeHTML3(String(data.creator))}" target="_blank" rel="noopener noreferrer">${escapeHTML3(data.creator || "unknown")}</a>`;
   const images = data.versions.map((v) => v.images).flat().map((i) => i.url);
   const modelHTML = modelDetailsHTML.format({
     name: url2,
-    type: data.type || "unknown",
-    tags: data.tags?.join(", ") || "",
+    type: escapeHTML3(data.type || "unknown"),
+    tags: escapeHTML3(data.tags?.join(", ") || ""),
     nsfw: data.nsfw ? "yes" : "no",
     level: data.level?.toString() || "",
-    availability: data.availability || "unknown",
+    availability: escapeHTML3(data.availability || "unknown"),
     downloads: data.downloads?.toString() || "",
     creator,
-    desc: data.desc || "no description available",
-    image: images.length > 0 ? images[0] : "/sdapi/v1/network/thumb?filename=ui/assets/missing.png",
+    desc: data.desc ? descText(data.desc) : "no description available",
+    image: images.length > 0 ? escapeHTML3(images[0]) : "/sdapi/v1/network/thumb?filename=ui/assets/missing.png",
     versions: versionsHTML || ""
   });
   el2.innerHTML = modelHTML;

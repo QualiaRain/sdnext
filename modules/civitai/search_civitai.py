@@ -97,6 +97,6 @@ def create_model_cards(response: CivitSearchResponse) -> str:
                     previews.append(image.url)
         if not previews:
             previews = ['/sdapi/v1/network/thumb?filename=ui/assets/missing.png']
-        all_cards += card.format(id=model.id, name=model.name, type=model.type, preview=previews[0])
+        all_cards += card.format(id=model.id, name=escape(str(model.name)), type=escape(str(model.type)), preview=escape(str(previews[0])))
     html = details + cards.format(cards=all_cards)
     return html

@@ -136,7 +136,12 @@ function sortFiles(files: CivitFile[]): CivitFile[] {
 }
 
 function escapeHTML(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return text.replace(/[&<>"'$]/g, (c) => `&#${c.charCodeAt(0)};`); // $ too: String.prototype.format passes values as replacement patterns ($&, $')
+}
+
+// Descriptions arrive as CivitAI html with the tags stripped: decode the entities in an inert document so they display as before, then escape
+function descText(desc: string): string {
+  return escapeHTML(new DOMParser().parseFromString(desc, 'text/html').body.textContent || '');
 }
 
 function versionRows(version: CivitVersion, divider: boolean): string {
@@ -162,7 +167,7 @@ function versionRows(version: CivitVersion, divider: boolean): string {
       first ? versionCell((new Date(version.mtime)).toLocaleDateString()) : '',
       cell(size),
       first ? versionCell(escapeHTML(version.availability || 'unknown')) : '',
-      first ? versionCell(`<div>${version.desc || 'no description available'}</div>`) : '',
+      first ? versionCell(`<div>${version.desc ? descText(version.desc) : 'no description available'}</div>`) : '',
     ];
     return `<tr>${cells.join('')}</tr>`;
   }).join('');
@@ -184,20 +189,20 @@ export async function modelCardClick(id) {
   currentModel = data;
 
   const versionsHTML = data.versions.map((v: CivitVersion, i: number) => versionRows(v, i > 0)).join('');
-  const url = `<a href="${data.url}" target="_blank" rel="noopener noreferrer">${data.name || 'unknown'}</a>`;
-  const creator = `<a href="https://civitai.com/user/${data.creator}" target="_blank" rel="noopener noreferrer">${data.creator || 'unknown'}</a>`;
+  const url = `<a href="${data.url}" target="_blank" rel="noopener noreferrer">${escapeHTML(data.name || 'unknown')}</a>`;
+  const creator = `<a href="https://civitai.com/user/${escapeHTML(String(data.creator))}" target="_blank" rel="noopener noreferrer">${escapeHTML(data.creator || 'unknown')}</a>`;
   const images = data.versions.map((v: CivitVersion) => v.images).flat().map((i: CivitImage) => i.url); // TODO image gallery
   const modelHTML = modelDetailsHTML.format({
     name: url,
-    type: data.type || 'unknown',
-    tags: data.tags?.join(', ') || '',
+    type: escapeHTML(data.type || 'unknown'),
+    tags: escapeHTML(data.tags?.join(', ') || ''),
     nsfw: data.nsfw ? 'yes' : 'no',
     level: data.level?.toString() || '',
-    availability: data.availability || 'unknown',
+    availability: escapeHTML(data.availability || 'unknown'),
     downloads: data.downloads?.toString() || '',
     creator,
-    desc: data.desc || 'no description available',
-    image: images.length > 0 ? images[0] : '/sdapi/v1/network/thumb?filename=ui/assets/missing.png',
+    desc: data.desc ? descText(data.desc) : 'no description available',
+    image: images.length > 0 ? escapeHTML(images[0]) : '/sdapi/v1/network/thumb?filename=ui/assets/missing.png',
     versions: versionsHTML || '',
   });
   el.innerHTML = modelHTML;
