@@ -148,6 +148,8 @@ class APIGenerate:
                 p.script_args = tuple(script_args) # Need to pass args as tuple here
                 if selectable_scripts is not None:
                     processed = scripts_manager.scripts_txt2img.run(p, *script_args) # Need to pass args as list here
+                    if processed is None: # a script that returns None leaves the generation to the main pass, as the ui runs it
+                        processed = process_images(p)
                 else:
                     processed = process_images(p)
                 processed = scripts_manager.scripts_txt2img.after(p, processed, *script_args)
@@ -212,6 +214,8 @@ class APIGenerate:
                 p.script_args = tuple(script_args) # Need to pass args as tuple here
                 if selectable_scripts is not None:
                     processed = scripts_manager.scripts_img2img.run(p, *script_args) # Need to pass args as list here
+                    if processed is None: # a script that returns None leaves the generation to the main pass, as the ui runs it
+                        processed = process_images(p)
                 else:
                     processed = process_images(p)
                 processed = scripts_manager.scripts_img2img.after(p, processed, *script_args)
