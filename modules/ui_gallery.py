@@ -1,16 +1,26 @@
 import os
+from pathlib import Path
 from urllib.parse import unquote
 import gradio as gr
 from PIL import Image
-from modules import ui_symbols, ui_common, images, video, modelstats
+from modules import shared, ui_symbols, ui_common, images, video, modelstats
 from modules.logger import log
 from modules.ui_components import ToolButton
 from modules.video_models.video_codecs import is_video_file
 
 
+def media_allowed(fn):
+    """The file is below an allowed folder, the check of the gallery thumbnail route, by resolved path and without its name rewriting"""
+    from modules.api import helpers
+    if shared.demo is None:
+        return False
+    resolved = Path(fn).resolve()
+    return any(folder in resolved.parents for folder in helpers.allowed_folders(tuple(shared.demo.allowed_paths)))
+
+
 def read_media(fn):
     fn = unquote(fn).replace('%3A', ':')
-    if not os.path.isfile(fn):
+    if not os.path.isfile(fn) or not media_allowed(fn): # the same answer for a file outside the allowed folders as for a missing one
         log.error(f'Gallery not found: file="{fn}"')
         return [[], None, '', '', f'Media not found: {fn}']
     stat_size, stat_mtime = modelstats.stat(fn)

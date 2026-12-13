@@ -9,6 +9,7 @@ Covers:
 
 - the thumb route, called as the server registers it, on one clip per container, plus an image and an uppercase extension
 - ``ui_gallery.read_media`` taking the video branch for every container (only ts reached the image branch before)
+- ``ui_gallery.read_media`` refusing a file outside the allowed folders
 - the frontend's extension list in ``ui/gallery.ts`` naming every container
 - ``gr_tempdir.cleanup_tmpdr`` removing preview copies of every container and nothing else
 - ``video_codecs.is_video_file`` on extensions, cases and paths
@@ -241,13 +242,26 @@ def test_read_media_every_container():
         return 'av not installed'
     from modules import ui_gallery
     images = []
-    for ext, fn in clips.items():
-        updates = ui_gallery.read_media(fn)
-        if not (isinstance(updates[1], dict) and updates[1].get('visible') is True and updates[1].get('value') == fn):
-            images.append(ext)
-    assert not images, f'containers previewed as images: {images}'
-    updates = ui_gallery.read_media(make_image())
+    with demo([work_dir]):
+        for ext, fn in clips.items():
+            updates = ui_gallery.read_media(fn)
+            if not (isinstance(updates[1], dict) and updates[1].get('visible') is True and updates[1].get('value') == fn):
+                images.append(ext)
+        assert not images, f'containers previewed as images: {images}'
+        updates = ui_gallery.read_media(make_image())
     assert updates[1].get('visible') is False, f'image previewed as video: {updates[1]}'
+
+
+def test_read_media_outside_allowed_folders():
+    """The preview opened any path the page sent; a file outside the allowed folders answers like a missing one."""
+    from modules import ui_gallery
+    image = make_image()
+    with demo([work_dir]):
+        updates = ui_gallery.read_media(image)
+    assert updates[2] == 'gallery media probe', f'allowed image not opened: {updates[2]!r}'
+    with demo([os.path.join(work_dir, 'other')]):
+        updates = ui_gallery.read_media(image)
+    assert updates[:4] == [[], None, '', ''] and updates[4] == f'Media not found: {image}', f'image outside the allowed folders opened: {updates}'
 
 
 # ============================================================
@@ -334,6 +348,7 @@ def run_all():
         run_test(cat, fn)
     cat = category('preview')
     run_test(cat, test_read_media_every_container)
+    run_test(cat, test_read_media_outside_allowed_folders)
     cat = category('frontend')
     run_test(cat, test_frontend_lists_every_container)
     cat = category('cleanup')
