@@ -12296,9 +12296,7 @@ function htmlEscape(text) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 function parseLogLine(line) {
-  let str = line.replaceAll("\n", " ").replaceAll("\\", "\\\\");
-  const tracebackIndex = str.indexOf("Traceback");
-  if (tracebackIndex !== -1) str = str.substring(0, tracebackIndex);
+  const str = line.replace(/[\u0000-\u001f]/g, " ").replaceAll("\\", "\\\\");
   const parsed = JSON.parse(str);
   return {
     created: Number(parsed.created ?? Date.now()),
