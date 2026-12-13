@@ -95,8 +95,8 @@ def create_models_table(rows: list | None = None):
             tbody += f"""
                 <tr>
                     <td data-sort-value="{model_name.lower()}">{model_name}</td>
-                    <td data-sort-value="{typ_name.lower()}">{typ_name}</td>
                     <td data-sort-value="{guess_name.lower()}">{guess_name}</td>
+                    <td data-sort-value="{typ_name.lower()}">{typ_name}</td>
                     <td data-sort-value="{pipeline_name.lower()}">{pipeline_name}</td>
                     <td data-sort-value="{size}">{size:.3f} GB</td>
                     <td data-sort-value="{mtime_sort}">{mtime}</td>
