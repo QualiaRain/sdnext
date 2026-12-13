@@ -69,8 +69,9 @@ class ModelScopeScript(scripts_manager.Script):
                 sd_models.list_models()
                 checkpoint = sd_models.get_closest_checkpoint_match(os.path.join(os.path.basename(shared.opts.diffusers_dir), model['path']), local=True) or sd_models.get_closest_checkpoint_match(model['path']) # listed under the diffusers folder name; the bare repo id is found only by the hub search, which auto-download off skips
             if checkpoint is None:
-                log.error(f'Text2Video: failed to find model={model["path"]}')
-                return None
+                shared.state.error = f'Text2Video: failed to find model={model["path"]}' # an error, not None: None would let the main pass render a still image with the loaded model
+                log.error(shared.state.error)
+                return processing.Processed(p, [], p.seed, shared.state.error)
             log.debug(f'Text2Video loading: model={checkpoint}')
             shared.opts.sd_model_checkpoint = checkpoint.name
             sd_models.reload_model_weights(op='model')
