@@ -264,6 +264,8 @@ def caption_image(image, clip_model, blip_model, mode, overrides=None):
     finally:
         # Clear per-request overrides
         _clip_overrides = None
+        if overrides:
+            update_caption_params() # back to the settings: batch caption and analyze use the loaded captioner's config as is
     job.end()
     return prompt
 
