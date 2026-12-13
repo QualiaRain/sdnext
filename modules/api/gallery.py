@@ -3,6 +3,7 @@ import os
 import time
 import asyncio
 import base64
+from pathlib import Path
 from secrets import compare_digest
 from urllib.parse import quote, unquote
 from anyio import CapacityLimiter, to_thread
@@ -249,6 +250,14 @@ def register_api(api): # register api
             content = { 'error': str(e) }
             return JSONResponse(content=content)
 
+    def folder_allowed(folder: str) -> bool:
+        """The folder is an allowed folder or below one, compared by resolved path without the name rewriting of validate_path, so custom browser folders outside the install folder still list"""
+        from modules.api import helpers
+        if shared.demo is None:
+            return False
+        resolved = Path(folder).resolve()
+        return any(allowed == resolved or allowed in resolved.parents for allowed in helpers.allowed_folders(tuple(shared.demo.allowed_paths)))
+
     thumb_limiter: CapacityLimiter | None = None
 
     # @app.get("/sdapi/v1/browser/thumb", response_model=dict)
@@ -289,7 +298,11 @@ def register_api(api): # register api
             folder = unquote(folder).replace('%3A', ':')
             t0 = time.time()
             numFiles = 0
-            files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile
+            if folder_allowed(folder): # the http listing checks the folder too
+                files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile
+            else:
+                log.warning(f'Gallery: type=ws folder="{folder}" not allowed')
+                files = []
             # files.sort(key=os.path.getmtime)
             for msg in listing_lines(folder, files):
                 numFiles += 1
