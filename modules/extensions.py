@@ -189,6 +189,17 @@ class Extension:
         res = [x for x in res if os.path.splitext(x.path)[1].lower() == extension and os.path.isfile(x.path)]
         return res
 
+    @staticmethod
+    def upstream(repo) -> str:
+        # the checked-out branch's remote-tracking branch, so an install of a branch stays on it; detached or untracked checkouts follow the remote's default branch
+        try:
+            tracking = repo.active_branch.tracking_branch()
+            if tracking is not None and tracking.is_valid():
+                return tracking.path
+        except Exception:
+            pass
+        return 'origin'
+
     def check_updates(self):
         try:
             repo = git.Repo(self.path)
@@ -202,7 +213,7 @@ class Extension:
                 self.status = "new commits"
                 return
         try:
-            origin = repo.rev_parse('origin')
+            origin = repo.rev_parse(self.upstream(repo))
             if repo.head.commit != origin:
                 self.can_update = True
                 self.status = "behind HEAD"
@@ -214,13 +225,14 @@ class Extension:
         self.can_update = False
         self.status = "latest"
 
-    def git_fetch(self, commit='origin'):
+    def git_fetch(self, commit=None):
         repo = git.Repo(self.path)
         # Fix: `error: Your local changes to the following files would be overwritten by merge`,
         # because WSL2 Docker set 755 file permissions instead of 644, this results to the error.
         repo.git.fetch(all=True)
-        repo.git.reset('origin', hard=True)
-        repo.git.reset(commit, hard=True)
+        upstream = self.upstream(repo)
+        repo.git.reset(upstream, hard=True)
+        repo.git.reset(commit or upstream, hard=True)
         self.have_info_from_repo = False
 
 
