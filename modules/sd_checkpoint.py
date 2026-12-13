@@ -119,7 +119,7 @@ class CheckpointInfo:
 
 
 def setup_model():
-    list_models()
+    list_models(initial=True)
     # sd_hijack_accelerate.hijack_hfhub()
     # sd_hijack_accelerate.hijack_torch_conv()
 
@@ -144,7 +144,7 @@ def replace_items(target: dict, items: dict):
         target.update(items)
 
 
-def list_models():
+def list_models(initial: bool = False):
     t0 = time.time()
     new_list: dict[str, CheckpointInfo] = {} # built aside and swapped in at the end: a request that reads the lists during a refresh sees the previous content
     new_aliases: dict[str, CheckpointInfo] = {}
@@ -166,7 +166,8 @@ def list_models():
         checkpoint_info = CheckpointInfo(shared.cmd_opts.ckpt)
         if checkpoint_info.name is not None and os.path.exists(checkpoint_info.filename):
             checkpoint_info.register(new_list, new_aliases)
-            shared.opts.data['sd_model_checkpoint'] = checkpoint_info.title
+            if initial: # --ckpt selects the model at startup: a later refresh of the list keeps the selection made since
+                shared.opts.data['sd_model_checkpoint'] = checkpoint_info.title
         elif shared.cmd_opts.ckpt != shared.default_sd_model_file:
             log.warning(f'Load model: path="{shared.cmd_opts.ckpt}" not found')
     log.info(f'Available Models: safetensors="{shared.opts.ckpt_dir}":{len(safetensors_list)} diffusers="{shared.opts.diffusers_dir}":{len(diffusers_list)} reference={len(list(shared.reference_models))} items={len(new_list)} time={time.time()-t0:.2f}')
