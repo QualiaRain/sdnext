@@ -52,8 +52,8 @@ class WeightClass:
         for key, value in self.ratioDict.items():
             if key in ["alpha", "beta"]:
                 for i, v in enumerate(value):
-                    if isinstance(v, str) and v.upper() in BLOCK_WEIGHTS_PRESETS.keys():
-                        value[i] = BLOCK_WEIGHTS_PRESETS[v.upper()]
+                    if isinstance(v, str) and v.upper() in ALL_PRESETS.keys():
+                        value[i] = ALL_PRESETS[v.upper()]
                     else:
                         value[i] = [float(x) for x in v.split(",")] if isinstance(v, str) else v
                         if not isinstance(value[i], list):

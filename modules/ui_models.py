@@ -424,13 +424,14 @@ def create_ui():
 
                 def load_presets(presets, ratio):
                     for i, p in enumerate(presets):
-                        presets[i] = BLOCK_WEIGHTS_PRESETS[p]
+                        presets[i] = BLOCK_WEIGHTS_PRESETS[p] if p in BLOCK_WEIGHTS_PRESETS else SDXL_BLOCK_WEIGHTS_PRESETS[p]
                     if len(presets) == 2:
                         preset = interpolate(presets, ratio)
                     else:
                         preset = presets[0]
                     preset = [f'{x:.3f}' if int(x) != x else str(x) for x in preset] # pylint: disable=consider-using-f-string
-                    preset = [preset[0], ",".join(preset[1:13]), preset[13], ",".join(preset[14:])]
+                    n = (len(preset) - 2) // 2 # blocks per side: 12 for sd15, 9 for sdxl
+                    preset = [preset[0], ",".join(preset[1:n+1]), preset[n+1], ",".join(preset[n+2:])]
                     return [gr.update(value=x) for x in preset] + [gr.update(selected=2)]
 
                 def preset_choices(sdxl):
