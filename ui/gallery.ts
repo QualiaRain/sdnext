@@ -156,7 +156,7 @@ function setGallerySelectionByElement(element, options) {
 }
 
 function buildGalleryFileUrl(path) {
-  return new URL(`/file=${encodeURI(path)}`, window.location.origin).toString();
+  return new URL(`/file=${encodeURIComponent(path)}`, window.location.origin).toString();
 }
 
 window.getGallerySelection = () => ({ index: gallerySelection.index, files: gallerySelection.files });
@@ -509,7 +509,7 @@ async function delayFetchThumb(fn, signal) {
   try {
     outstanding++;
     const ts = t0.toString();
-    const res = await authFetch(`${window.api}/browser/thumb?file=${encodeURI(fn)}&ts=${ts}&exif=false`, { priority: 'low' });
+    const res = await authFetch(`${window.api}/browser/thumb?file=${encodeURIComponent(fn)}&ts=${ts}&exif=false`, { priority: 'low' });
     if (!res?.ok) {
       error(`fetchThumb: ${res.statusText}`);
       return undefined;
@@ -633,7 +633,7 @@ class GalleryFile extends HTMLElement {
           }
         }
       } catch (err) { // thumb fetch failed so assign actual image
-        img.src = `file=${this.src}`;
+        img.src = `file=${encodeURIComponent(this.src)}`;
         pb.stats.error = (pb.stats.error || 0) + 1;
       }
     }
@@ -1214,14 +1214,14 @@ async function fetchFilesHT(evt, controller) {
   updateStatusLine(['Folder', evt.target.name], 'in-progress');
   let numFiles = 0;
 
-  const res = await authFetch(`${window.api}/browser/files?folder=${encodeURI(evt.target.name)}`);
+  const res = await authFetch(`${window.api}/browser/files?folder=${encodeURIComponent(evt.target.name)}`);
   if (!res || res.status !== 200) {
     updateStatusLine(['Folder', evt.target.name], ['Failed', res?.statusText || 'No response']);
     return;
   }
   const jsonData = await res.json();
   for (const line of jsonData) {
-    const data = decodeURI(line).split('##F##');
+    const data = line.split('##F##').map(decodeURIComponent); // the server quotes every reserved character of folder and file, which decodeURI would leave escaped
     const fileName = data[1];
     const ext = fileName.split('.').pop().toLowerCase();
     if (SUPPORTED_EXTENSIONS.includes(ext)) {
@@ -1274,7 +1274,7 @@ async function fetchFilesWS(evt) { // fetch file-by-file list over websockets
 
   ws.onmessage = (event) => {
     t1 = performance.now();
-    const data = decodeURI(event.data).split('##F##');
+    const data = event.data.split('##F##').map(decodeURIComponent);
     if (data[0] === '#END#') {
       ws.close();
     } else {
@@ -1420,7 +1420,7 @@ async function overlayInfo(evt) {
   evt.stopPropagation();
   const tgt = document.getElementById('html_info_formatted_gallery');
   if (!tgt) return;
-  const res = await authFetch(`${window.api}/png-info?file=${encodeURI(currentImage)}`);
+  const res = await authFetch(`${window.api}/png-info?file=${encodeURIComponent(currentImage)}`);
   if (!res || res.status !== 200) return;
   const data = await res.json();
   log('galleryInfo res', data);
