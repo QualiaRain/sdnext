@@ -159,8 +159,7 @@ def load_diffusers_models(clear=True):
     place = shared.opts.diffusers_dir
     if place is None or len(place) == 0 or not os.path.isdir(place):
         place = os.path.join(paths.models_path, 'Diffusers')
-    if clear:
-        diffuser_repos.clear()
+    repos = [] if clear else list(diffuser_repos) # built aside and swapped in at the end: a request that reads the list during a scan sees the previous content
     already_found = []
     try:
         for folder in os.listdir(place):
@@ -180,7 +179,7 @@ def load_diffusers_models(clear=True):
 
                 if has_index or has_component_layout(folder): # direct download of diffusers model
                     repo = { 'name': name, 'filename': name, 'friendly': friendly, 'folder': folder, 'path': folder, 'hash': None, 'mtime': os.path.getmtime(folder), 'model_info': os.path.join(folder, 'model_info.json'), 'model_index': index_file }
-                    diffuser_repos.append(repo)
+                    repos.append(repo)
                     continue
 
                 snapshots = os.listdir(os.path.join(folder, "snapshots"))
@@ -203,13 +202,14 @@ def load_diffusers_models(clear=True):
                         continue
                     repo = { 'name': name, 'filename': name, 'friendly': friendly, 'folder': folder, 'path': commit, 'hash': snapshot, 'mtime': mtime, 'model_info': info, 'model_index': index, 'model_config': config }
                     already_found.append(name)
-                    diffuser_repos.append(repo)
+                    repos.append(repo)
                     if os.path.exists(os.path.join(folder, 'hidden')):
                         continue
             except Exception as e:
                 debug(f'Error analyzing diffusers model: "{folder}" {e}')
     except Exception as e:
         log.error(f"Error listing diffusers: {place} {e}")
+    diffuser_repos[:] = repos
     # log.debug(f'Scanning diffusers cache: folder="{place}" items={len(list(diffuser_repos))} time={time.time()-t0:.2f}')
     return diffuser_repos
 

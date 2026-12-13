@@ -95,11 +95,13 @@ class CheckpointInfo:
         self.metadata = read_metadata_from_safetensors(filename)
         # log.debug(f'Checkpoint: type={self.type} name={self.name} filename={self.filename} hash={self.shorthash} title={self.title}')
 
-    def register(self):
-        checkpoints_list[self.title] = self
+    def register(self, lst: dict | None = None, aliases: dict | None = None):
+        lst = checkpoints_list if lst is None else lst
+        aliases = checkpoint_aliases if aliases is None else aliases
+        lst[self.title] = self
         for i in [self.name, self.filename, self.shorthash, self.title]:
             if i is not None:
-                checkpoint_aliases[i] = self
+                aliases[i] = self
 
     def calculate_shorthash(self):
         self.sha256 = hashes.sha256(self.filename, f"checkpoint/{self.name}")
@@ -134,10 +136,18 @@ def checkpoint_titles(use_short=False) -> list[str]:
     return sorted([x.title for x in checkpoints_list.values()], key=alphanumeric_key)
 
 
+def replace_items(target: dict, items: dict):
+    if list(target) == list(items): # same entries in the same order: no change of size that a request iterating the dict would fail on
+        target.update(items)
+    else:
+        target.clear()
+        target.update(items)
+
+
 def list_models():
     t0 = time.time()
-    checkpoints_list.clear()
-    checkpoint_aliases.clear()
+    new_list: dict[str, CheckpointInfo] = {} # built aside and swapped in at the end: a request that reads the lists during a refresh sees the previous content
+    new_aliases: dict[str, CheckpointInfo] = {}
     ext_filter = [".safetensors"]
     model_list = list(modelloader.load_models(model_path=model_path, model_url=None, command_path=shared.opts.ckpt_dir, ext_filter=ext_filter, download_name=None, ext_blacklist=[".vae.ckpt", ".vae.safetensors"]))
     safetensors_list = []
@@ -145,24 +155,23 @@ def list_models():
         checkpoint_info = CheckpointInfo(filename)
         safetensors_list.append(checkpoint_info)
         if checkpoint_info.name is not None:
-            checkpoint_info.register()
+            checkpoint_info.register(new_list, new_aliases)
     diffusers_list = []
     for repo in modelloader.load_diffusers_models(clear=True):
         checkpoint_info = CheckpointInfo(repo['name'], sha=repo['hash'], folder=repo['path'])
         diffusers_list.append(checkpoint_info)
         if checkpoint_info.name is not None:
-            checkpoint_info.register()
+            checkpoint_info.register(new_list, new_aliases)
     if shared.cmd_opts.ckpt is not None:
         checkpoint_info = CheckpointInfo(shared.cmd_opts.ckpt)
         if checkpoint_info.name is not None and os.path.exists(checkpoint_info.filename):
-            checkpoint_info.register()
+            checkpoint_info.register(new_list, new_aliases)
             shared.opts.data['sd_model_checkpoint'] = checkpoint_info.title
         elif shared.cmd_opts.ckpt != shared.default_sd_model_file:
             log.warning(f'Load model: path="{shared.cmd_opts.ckpt}" not found')
-    log.info(f'Available Models: safetensors="{shared.opts.ckpt_dir}":{len(safetensors_list)} diffusers="{shared.opts.diffusers_dir}":{len(diffusers_list)} reference={len(list(shared.reference_models))} items={len(checkpoints_list)} time={time.time()-t0:.2f}')
-    sorted_items = sorted(checkpoints_list.items(), key=lambda cp: cp[1].filename)
-    checkpoints_list.clear()
-    checkpoints_list.update(sorted_items)
+    log.info(f'Available Models: safetensors="{shared.opts.ckpt_dir}":{len(safetensors_list)} diffusers="{shared.opts.diffusers_dir}":{len(diffusers_list)} reference={len(list(shared.reference_models))} items={len(new_list)} time={time.time()-t0:.2f}')
+    replace_items(checkpoints_list, dict(sorted(new_list.items(), key=lambda cp: cp[1].filename)))
+    replace_items(checkpoint_aliases, new_aliases)
 
 
 def update_model_hashes(model_list: dict | None = None, model_type: str = 'checkpoint'):
