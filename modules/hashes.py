@@ -80,8 +80,9 @@ def sha256_from_cache(filename: str, title: str, *, store: KnownHashStores | str
     if title not in hashes:
         return None
     cached = hashes[title]
-    ondisk_mtime = os.path.getmtime(filename) if os.path.isfile(filename) else 0
-    if ondisk_mtime > cached["mtime"] or not cached["sha256"]:
+    if not cached["sha256"]:
+        return None
+    if os.path.isfile(filename) and os.path.getmtime(filename) != cached["mtime"]: # any change, also to an older time, as for a file restored from a backup or copied with its times
         return None
     return cached["sha256"]
 
