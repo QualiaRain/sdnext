@@ -341,6 +341,8 @@ def process_hires(p: processing.StableDiffusionProcessing, output):
                 p.hr_resize_context = p.resize_context
             p.hr_upscale_to_x = int(p.width * p.hr_scale) if p.hr_resize_x == 0 else p.hr_resize_x
             p.hr_upscale_to_y = int(p.height * p.hr_scale) if p.hr_resize_y == 0 else p.hr_resize_y
+        if p.hr_upscaler is None and p.hr_resize_mode > 0:
+            p.hr_upscaler = 'None' # a request that leaves the upscaler out resizes without one, as the default 'None' does
 
         # hires runs on original pipeline
         if hasattr(shared.sd_model, 'restore_pipeline') and (shared.sd_model.restore_pipeline is not None) and (not shared.opts.control_hires):
