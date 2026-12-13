@@ -481,6 +481,7 @@ class UltimateSDUpscaleScript(scripts_manager.Script):
         processing.fix_seed(p)
 
         p.do_not_save_grid = True
+        save_result = not p.do_not_save_samples # the tile passes are never saved, the result only when the request saves its images
         p.do_not_save_samples = True
         p.inpaint_full_res = False
         p.n_iter = 1
@@ -510,5 +511,8 @@ class UltimateSDUpscaleScript(scripts_manager.Script):
         upscaler.add_extra_info()
         upscaler.process()
         result_images = upscaler.result_images
+        if processing.get_opt(p, 'samples_save') and save_result and p.outpath_samples is not None and (processing.get_opt(p, 'keep_incomplete') or not (state.error or state.stop_requested())): # a stopped upscale, or one with a failed tile, is saved only with 'Save interrupted media', as SD Upscale does
+            for image in result_images:
+                images.save_image(image, p.outpath_samples, "", p.seed, p.prompt[0] if type(p.prompt) == list else p.prompt, processing.get_opt(p, 'samples_format'), info=upscaler.initial_info, p=p)
 
         return Processed(p, result_images, p.seed, upscaler.initial_info if upscaler.initial_info is not None else "")
