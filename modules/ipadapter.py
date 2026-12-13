@@ -418,6 +418,7 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
             kwargs['weight_name'] = names if len(names) > 1 else names[0]
         if len(revisions) > 0:
             kwargs['revision'] = revisions[0]
+        kwargs['cache_dir'] = shared.opts.hfcache_dir # as the image encoder: huggingface_hub would otherwise use HF_HOME/hub
         if shared.opts.offline_mode:
             kwargs["local_files_only"] = True
         stripped = group_offload_strip(pipe)
