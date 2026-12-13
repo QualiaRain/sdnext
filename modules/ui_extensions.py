@@ -234,12 +234,11 @@ def uninstall_extension(extension_path, search_text, sort_column):
         found = found[0]
         try:
             shutil.rmtree(found.path, ignore_errors=False, onerror=errorRemoveReadonly) # pylint: disable=deprecated-argument
-            # extensions.extensions = [extension for extension in extensions.extensions if os.path.abspath(found.path) != os.path.abspath(extension_path)]
         except Exception as e:
             log.warning(f'Extension uninstall failed: {found.path} {e}')
+        if not os.path.isdir(found.path) and found in extensions.extensions: # gone from disk: the table and later refreshes show it as not installed
+            extensions.extensions.remove(found)
         list_extensions()
-        global extensions_list # pylint: disable=global-statement
-        extensions_list = [ext for ext in extensions_list if ext['name'] != found.name]
         log.info(f'Extension uninstalled: {found.path}')
         code = create_html(search_text, sort_column)
         return code, f"Extension uninstalled: {found.path} | Restart required"
