@@ -206,6 +206,9 @@ def is_protected_folder(fn: str) -> bool: # folders the app itself uses, which a
         if key.startswith('outdir_') and key not in ('outdir_samples', 'outdir_grids'): # relative output folders are below their base folder
             value = paths.resolve_output_path(shared.opts.outdir_grids if '_grids' in key else shared.opts.outdir_samples, value)
         folders.append(value)
+    for cred in (shared.opts.secretsfn, shared.cmd_opts.auth_file): # the folders that hold the secrets and auth files, also through a link: validate_path accepts a folder before its credentials-file check
+        if isinstance(cred, str) and cred.strip():
+            folders.extend((os.path.dirname(os.path.abspath(cred)), os.path.dirname(os.path.realpath(cred))))
     protected = {Path(f).resolve() for f in folders}
     if any(resolved == folder or resolved in folder.parents for folder in protected):
         return True
