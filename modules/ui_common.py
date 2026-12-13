@@ -113,6 +113,7 @@ def infotext_to_html(text):
 
 
 def delete_files(js_data, files, all_files, index):
+    from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
     try:
         data = json.loads(js_data)
     except Exception:
@@ -133,7 +134,7 @@ def delete_files(js_data, files, all_files, index):
     for _image_index, filedata in enumerate(files, start_index):
         try:
             fn = os.path.normpath(filedata['name'])
-            if reference_dir in fn:
+            if reference_dir in fn or is_credentials_file(fn):
                 log.warning(f'Delete: file="{fn}" not allowed')
                 continue
             if os.path.exists(fn) and os.path.isfile(fn):
@@ -146,7 +147,7 @@ def delete_files(js_data, files, all_files, index):
                     log.warning(f'Delete: image="{fn}" ui mismatch')
             base, _ext = os.path.splitext(fn)
             desc = f'{base}.txt'
-            if os.path.exists(desc) and os.path.isfile(desc):
+            if os.path.exists(desc) and os.path.isfile(desc) and not is_credentials_file(desc):
                 os.remove(desc)
                 log.warning(f'Delete: text="{fn}"')
         except Exception as e:
