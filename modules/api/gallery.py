@@ -272,7 +272,10 @@ def register_api(api): # register api
         try:
             t0 = time.time()
             from modules.api import helpers
-            folder = helpers.validate_path(folder, allowed_folder=True)
+            if os.path.isdir(folder) and folder_allowed(folder): # same rule as the websocket listing, which also accepts an allowed folder itself such as a custom browser folder
+                folder = str(Path(folder).resolve())
+            else:
+                folder = helpers.validate_path(folder, allowed_folder=True)
             files = files_cache.directory_files(folder, recursive=True)
             lines = list(listing_lines(folder, files))
             t1 = time.time()
