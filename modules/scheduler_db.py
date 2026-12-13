@@ -439,14 +439,14 @@ def claim_next_task(db_path=None, force_only=False):
         return _task(connection.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone())
 
 
-def retry_or_fail(task_id, error, retry_delay=60, db_path=None):
+def retry_or_fail(task_id, error, retry_delay=60, db_path=None, retry=True):
     initialize(db_path)
     with _connection(db_path) as connection:
         connection.execute('BEGIN IMMEDIATE')
         row = connection.execute('SELECT attempts, max_attempts FROM tasks WHERE id = ? AND status = ?', (task_id, 'running')).fetchone()
         if row is None:
             return False
-        if row['attempts'] < row['max_attempts']:
+        if retry and row['attempts'] < row['max_attempts']:
             due = _timestamp(dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=retry_delay))
             connection.execute(
                 "UPDATE tasks SET status = 'scheduled', retry_at = ?, last_error = ? WHERE id = ?",

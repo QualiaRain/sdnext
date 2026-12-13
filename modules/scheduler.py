@@ -456,13 +456,14 @@ def _execute_video_task(task):
 
 
 def run_once():
-    from modules import call_queue
+    from modules import call_queue, shared
     if call_queue.is_locked():
         return False
     task = scheduler_db.claim_next_task(force_only=not scheduler_enabled())
     if task is None:
         return False
     log.debug(f'Scheduler: claimed task id={task["id"]} attempt={task["attempts"]}')
+    stops, skips = shared.state.interrupt_requests, shared.state.skip_requests
     try:
         task['image_blobs'] = scheduler_db.get_task(task['id'], include_images=True)['image_blobs']
         if task.get('mode', 'control') == 'video':
@@ -471,8 +472,13 @@ def run_once():
         else:
             _run_task(task, lock=True)
     except Exception as exc:
-        scheduler_db.retry_or_fail(task['id'], exc, retry_delay=_task_retry_delay)
-        log.error(f'Scheduler: task failed id={task["id"]} attempt={task["attempts"]}: {exc}')
+        stopped = 'Stopped' if shared.state.interrupt_requests != stops else 'Skipped' if shared.state.skip_requests != skips else None # the user pressed stop or skip while the task ran: the missing output is what they asked for, a retry would run the task again
+        if stopped:
+            scheduler_db.retry_or_fail(task['id'], f'{stopped} by user', retry=False)
+            log.info(f'Scheduler: task {stopped.lower()} id={task["id"]} attempt={task["attempts"]}: {exc}')
+        else:
+            scheduler_db.retry_or_fail(task['id'], exc, retry_delay=_task_retry_delay)
+            log.error(f'Scheduler: task failed id={task["id"]} attempt={task["attempts"]}: {exc}')
     return True
 
 
