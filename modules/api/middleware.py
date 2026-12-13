@@ -123,9 +123,17 @@ def setup_middleware(app: FastAPI, cmd_opts):
             validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
             if '/file=' in endpoint or '/file/' in endpoint: # the gradio file routes (/file= and the older /file/) serve any file below the install folder and the allowed folders
                 from pathlib import Path
+                from gradio import utils as gr_utils
                 from modules.api.helpers import is_credentials_file
                 for route in ('/file=', '/file/'):
-                    if route in endpoint and is_credentials_file(str(Path(endpoint.split(route, 1)[1]))): # normalized as gradio does, so a trailing / or /. names the same file
+                    if route not in endpoint:
+                        continue
+                    name = endpoint.split(route, 1)[1]
+                    try:
+                        served = str(gr_utils.abspath(name)) # the path gradio opens: its non-strict resolve drops '..' even after a missing folder
+                    except Exception:
+                        served = name
+                    if is_credentials_file(str(Path(name))) or is_credentials_file(served): # Path normalizes a trailing / or /. as gradio does
                         raise HTTPException(status_code=403, detail="File not allowed")
             ts = time.time()
             res: Response = await call_next(req)
