@@ -9,7 +9,7 @@ from modules.logger import console
 from modules.logger import log
 from modules.sd_models import read_state_dict
 from modules.merging import merge_methods
-from modules.merging.merge_utils import WeightClass
+from modules.merging.merge_utils import WeightClass, BETA_METHODS
 from modules.merging.merge_rebasin import (
     apply_permutation,
     update_model_a,
@@ -107,6 +107,8 @@ def merge_models(
 ) -> dict:
     thetas = load_thetas(models, prune, device, precision)
     # log.info(f'Merge start: models={models.values()} precision={precision} clip={weights_clip} rebasin={re_basin} prune={prune} threads={threads}')
+    if merge_mode not in BETA_METHODS:
+        kwargs.pop("beta", None)  # a hidden beta from the manual block fields or a preset is unused by this method; do not validate it against the model
     weight_matcher = WeightClass(thetas["model_a"], **kwargs)
     if kwargs.get("re_basin", False):
         merged = rebasin_merge(
