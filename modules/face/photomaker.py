@@ -74,25 +74,29 @@ def photo_maker(p: processing.StableDiffusionProcessing, app, model: str, input_
     log.debug(f'PhotoMaker: model="{model}" uri="{repo_id}/{fn}" images={len(input_images)} trigger={trigger} args={p.task_args}')
 
     # load photomaker adapter
-    shared.sd_model.load_photomaker_adapter(
-        photomaker_path,
-        trigger_word=trigger,
-        weight_name='photomaker-v2.bin' if is_v2 else 'photomaker-v1.bin',
-        pm_version='v2' if is_v2 else 'v1',
-        device=devices.device,
-        cache_dir=shared.opts.hfcache_dir,
-    )
-    shared.sd_model.set_adapters(["photomaker"], adapter_weights=[strength])
+    try:
+        shared.sd_model.load_photomaker_adapter(
+            photomaker_path,
+            trigger_word=trigger,
+            weight_name='photomaker-v2.bin' if is_v2 else 'photomaker-v1.bin',
+            pm_version='v2' if is_v2 else 'v1',
+            device=devices.device,
+            cache_dir=shared.opts.hfcache_dir,
+        )
+        shared.sd_model.set_adapters(["photomaker"], adapter_weights=[strength])
 
-    # analyze faces
-    if is_v2:
-        id_embed_list = []
-        for i, source_image in enumerate(input_images):
-            faces = app.get(cv2.cvtColor(np.array(source_image), cv2.COLOR_RGB2BGR))
-            face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*(x['bbox'][3]-x['bbox'][1]))[-1]  # only use the maximum face
-            id_embed_list.append(torch.from_numpy(face['embedding']))
-            log.debug(f'PhotoMaker: face={i+1} score={face.det_score:.2f} gender={"female" if face.gender==0 else "male"} age={face.age} bbox={face.bbox}')
-        p.task_args['id_embeds'] = torch.stack(id_embed_list).to(device=devices.device, dtype=devices.dtype)
+        # analyze faces
+        if is_v2:
+            id_embed_list = []
+            for i, source_image in enumerate(input_images):
+                faces = app.get(cv2.cvtColor(np.array(source_image), cv2.COLOR_RGB2BGR))
+                face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*(x['bbox'][3]-x['bbox'][1]))[-1]  # only use the maximum face
+                id_embed_list.append(torch.from_numpy(face['embedding']))
+                log.debug(f'PhotoMaker: face={i+1} score={face.det_score:.2f} gender={"female" if face.gender==0 else "male"} age={face.age} bbox={face.bbox}')
+            p.task_args['id_embeds'] = torch.stack(id_embed_list).to(device=devices.device, dtype=devices.dtype)
+    except Exception:
+        shared.sd_model.unload_lora_weights() # the swapped pipeline shares the original UNet: do not leave the photomaker LoRA on it when the job fails
+        raise
 
     # run processing
     # processed: processing.Processed = processing.process_images(p)
