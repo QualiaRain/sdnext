@@ -137,7 +137,34 @@ def is_deferred():
 def App_create_app(blocks, *args, **kwargs):
     if is_deferred():
         return None
-    return original_App_create_app(blocks, *args, **kwargs)
+    app = original_App_create_app(blocks, *args, **kwargs)
+    render_api_info(app)
+    return app
+
+
+def render_api_info(app):
+    """the /info route returns a plain dict, which fastapi passes through jsonable_encoder on the event loop, most of the request for its 11 MB answer
+    same route rendered by its own response class inside the handler: same bytes, no event loop stall; jsonable_encoder only when the class cannot serialize the dict"""
+    try:
+        from fastapi.encoders import jsonable_encoder
+        from fastapi.routing import APIRoute
+
+        def make_api_info(response_class):
+            def api_info(serialize: bool = True):
+                info = gradio.blocks.get_api_info(app.get_blocks().config, serialize)
+                try:
+                    return response_class(info)
+                except TypeError:
+                    return response_class(jsonable_encoder(info))
+            return api_info
+
+        for i, route in enumerate(app.router.routes):
+            if isinstance(route, APIRoute) and route.path in ('/info', '/info/') and route.endpoint.__name__ == 'api_info':
+                response_class = getattr(route.response_class, 'value', route.response_class)
+                app.router.routes[i] = APIRoute(route.path, make_api_info(response_class), methods=route.methods, dependencies=route.dependencies, name=route.name, response_class=response_class,
+                                                include_in_schema=route.include_in_schema, dependency_overrides_provider=route.dependency_overrides_provider)
+    except Exception as e:
+        log.warning(f'Gradio api info route: error="{e}"')
 
 
 def Blocks_get_config_file(self, *args, **kwargs):
