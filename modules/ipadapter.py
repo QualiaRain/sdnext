@@ -355,6 +355,13 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
     if hasattr(p, 'ip_adapter_names'):
         if isinstance(p.ip_adapter_names, str):
             p.ip_adapter_names = [p.ip_adapter_names]
+        units = len(p.ip_adapter_names)
+        keep = [i for i, adapter_name in enumerate(p.ip_adapter_names) if adapter_name is not None and adapter_name.lower() != 'none']
+        if 0 < len(keep) < units: # units left at None: drop their per-unit entries so every list stays aligned with the adapters that load
+            for attr in ['ip_adapter_names', 'ip_adapter_scales', 'ip_adapter_crops', 'ip_adapter_starts', 'ip_adapter_ends', 'ip_adapter_images', 'ip_adapter_masks']:
+                values = getattr(p, attr, None)
+                if isinstance(values, list) and len(values) == units:
+                    setattr(p, attr, [values[i] for i in keep])
         adapters = [ADAPTERS_ALL.get(adapter_name, None) for adapter_name in p.ip_adapter_names if adapter_name is not None and adapter_name.lower() != 'none']
         adapter_names = p.ip_adapter_names
     else:
