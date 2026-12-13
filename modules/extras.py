@@ -41,6 +41,14 @@ def run_modelmerger(id_task, **kwargs):  # pylint: disable=unused-argument
         return [*[gr.update() for _ in range(4)], "tensordict not available"]
 
     jobid = shared.state.begin('Merge')
+    try:
+        return merge_and_save(jobid, **kwargs)
+    except Exception:
+        shared.state.end(jobid) # an error outside merge_models, such as a failed save, would leave the job running until the next one begins
+        raise
+
+
+def merge_and_save(jobid, **kwargs):
     t0 = time.time()
 
     def fail(message):
@@ -181,6 +189,7 @@ def run_modelmerger(id_task, **kwargs):  # pylint: disable=unused-argument
     _, extension = os.path.splitext(output_modelname)
 
     if os.path.exists(output_modelname) and not kwargs.get("overwrite", False):
+        shared.state.end(jobid)
         return [*[gr.Dropdown.update(choices=sd_models.checkpoint_titles()) for _ in range(4)], f"Model already exists: {output_modelname}"]
     if extension.lower() == ".safetensors":
         safetensors.torch.save_file(theta_0, output_modelname, metadata=metadata)
