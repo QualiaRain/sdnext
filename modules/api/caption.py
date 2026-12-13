@@ -345,25 +345,10 @@ def do_caption(image, req):
 
 def do_analyze(image, req):
     from modules.caption import vqa
-    from modules.caption.models_def import analyze_question
-    if req.question is None or len(req.question.strip()) < 2:
-        question = analyze_question
-    else:
-        question = req.question.strip()
-    if req.prompt is None or len(req.prompt.strip()) < 2:
-        from modules import images, infotext
-        info, _items = images.read_info_from_image(image)
-        items = infotext.parse(info)
-        prompt = (items.get('Prompt', None) or items.get('prompt', None)) if isinstance(items, dict) else None
-        if prompt is None:
-            return 'Error: No prompt found in image metadata.', None
-    else:
-        prompt = req.prompt.strip()
-    prompt = f"{question}\n\nDESCRIPTION: {prompt}"
-    answer = vqa.analyze(
-        question="Use Prompt",
+    answer = vqa.analyze( # builds the instruction and DESCRIPTION text as the Caption tab does, with the analyze instructions for an empty question and the image metadata prompt for an empty prompt
+        question=req.question.strip() if req.question else req.question,
         system_prompt=req.system,
-        prompt=prompt,
+        prompt=req.prompt.strip() if req.prompt else req.prompt,
         image=image,
         model_name=req.model,
         prefill=req.prefill,
