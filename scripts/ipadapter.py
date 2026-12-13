@@ -97,7 +97,7 @@ class IPAdapterScript(scripts_manager.Script):
         unload = args.pop(0)
         if getattr(p, 'ip_adapter_names', []) == []:
             p.ip_adapter_names = args[:MAX_ADAPTERS][:units]
-        if getattr(p, 'ip_adapter_scales', [0.0]) == [0.0]:
+        if getattr(p, 'ip_adapter_scales', [0.0]) == [0.0] and getattr(p, 'ip_adapter_images', []) == []: # a caller that gives the images (api) gives their scales too, and 0.0 is a valid one
             p.ip_adapter_scales = args[MAX_ADAPTERS:MAX_ADAPTERS*2][:units]
         if getattr(p, 'ip_adapter_images', []) == []:
             p.ip_adapter_images = args[MAX_ADAPTERS*2:MAX_ADAPTERS*3][:units]
