@@ -106,7 +106,10 @@ def init_script_args(p, request, default_script_args, selectable_scripts, select
     script_args = default_script_args.copy()
     # position 0 in script_arg is the idx+1 of the selectable script that is going to be run when using scripts.scripts_*2img.run()
     if selectable_scripts:
-        for idx in range(len(request.script_args)):
+        count = selectable_scripts.args_to - selectable_scripts.args_from
+        if len(request.script_args) > count: # extra values would land in the args of the scripts after it, or past the end of the list
+            log.warning(f'API: script="{selectable_scripts.title()}" args={len(request.script_args)} accepted={count} extra args ignored')
+        for idx in range(min(count, len(request.script_args))): # as for always on scripts below
             script_args[selectable_scripts.args_from + idx] = request.script_args[idx]
         script_args[0] = selectable_script_idx + 1
     # Now check for always on scripts
