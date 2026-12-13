@@ -86,7 +86,7 @@ class OffloadHook(accelerate.hooks.ModelHook):
         do_offload = (self.last_pre != _id) or (module.__class__.__name__ != self.last_cls)
 
         if do_offload and self.offload_allowed(module): # offload every other module first time when new module starts pre-forward
-            if shared.opts.diffusers_offload_pre:
+            if shared.opts.diffusers_offload_pre and shared.opts.diffusers_offload_mode == 'balanced' and s.offload_hook_instance is not None: # a hook left on a component after a switch away from balanced must not re-hook the others
                 t0 = time.time()
                 s.debug_move(f'Offload: type=balanced op=pre module={module.__class__.__name__}')
                 sd_offload_aux.evict_aux(reason=f'pre:{module.__class__.__name__}')
@@ -152,7 +152,7 @@ class OffloadHook(accelerate.hooks.ModelHook):
     def post_forward(self, module, output):
         if self.last_post != id(module):
             self.last_post = id(module)
-        if getattr(module, "offload_post", False) and (module.device != devices.cpu):
+        if getattr(module, "offload_post", False) and (module.device != devices.cpu) and shared.opts.diffusers_offload_mode == 'balanced' and s.offload_hook_instance is not None:
             apply_balanced_offload_to_module(module, op='post')
         return output
 

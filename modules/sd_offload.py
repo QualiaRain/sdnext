@@ -92,11 +92,16 @@ def apply_none_offload(sd_model, quiet:bool=False):
             sd_model.maybe_free_model_hooks()
     except Exception:
         pass
-    for pipe in get_pipe_variants(sd_model): # offload hooks sit on the components, a pipeline has no children to recurse into
+    refiner = sd_models.model_data.sd_refiner if sd_model is sd_models.model_data.sd_model else None # not a pipe variant: a balanced hook it keeps would evict and re-hook the base components on its next pass
+    refiner_hooked = refiner is not None and refiner is not sd_model and (bool(getattr(refiner, '_all_hooks', None)) or any(hasattr(getattr(refiner, module_name, None), '_hf_hook') for module_name in get_module_names(refiner)))
+    pipes = get_pipe_variants(sd_model) + (get_pipe_variants(refiner) if refiner_hooked else [])
+    for pipe in pipes: # offload hooks sit on the components, a pipeline has no children to recurse into
         if pipe is None:
             continue
         for module_name in get_module_names(pipe):
             module = getattr(pipe, module_name, None)
+            if isinstance(module, torch.nn.Module):
+                clear_cpu_master(module) # balanced offload pins its host copy on the component, and nothing but balanced offload uses it
             if isinstance(module, torch.nn.Module) and hasattr(module, '_hf_hook'):
                 network_layer_name = getattr(module, "network_layer_name", None)
                 try:
@@ -107,7 +112,11 @@ def apply_none_offload(sd_model, quiet:bool=False):
                     module.network_layer_name = network_layer_name
         if getattr(pipe, '_all_hooks', None):
             pipe._all_hooks = [] # pylint: disable=protected-access # else maybe_free_model_hooks at the end of each pipeline call puts model offload back
+    s.offload_hook_instance = None # a later balanced apply must rebuild the hook and re-hook every component instead of taking the stripped ones as applied
     sd_models.move_model(sd_model, devices.device, force=True)
+    if refiner_hooked:
+        refiner.has_accelerate = False
+        sd_models.move_model(refiner, devices.device, force=True)
 
 
 def set_diffuser_offload(sd_model, op:str='model', quiet:bool=False, force:bool=False):
