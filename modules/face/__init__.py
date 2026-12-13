@@ -130,47 +130,50 @@ class FaceScript(scripts_manager.Script):
         self.original_pipeline = shared.sd_model
         self.original_prompt_attention = shared.opts.prompt_attention
         shared.opts.data['prompt_attention'] = 'fixed'
-        if mode == 'FaceID': # faceid runs as ipadapter in its own pipeline
-            from modules.face.insightface import get_app
-            app = get_app('buffalo_l')
-            from modules.face.faceid import face_id
-            processed_images = face_id(p, app=app, source_images=input_images, model=ip_model, override=ip_override, cache=ip_cache, scale=ip_strength, structure=ip_structure) # run faceid pipeline
-            processed = processing.get_processed(p, images_list=processed_images, seed=p.seed, index_of_first_image=0) # manually created processed object
-        elif mode == 'PhotoMaker': # photomaker creates pipeline and triggers original process_images
-            from modules.face.insightface import get_app
-            app = get_app('buffalo_l')
-            from modules.face.photomaker import photo_maker
-            photo_maker(p, app=app, input_images=input_images, model=pm_model, trigger=pm_trigger, strength=pm_strength, start=pm_start)
-        elif mode == 'InstantID':
-            if hasattr(p, 'init_images') and p.init_images is not None and len(p.init_images) > 0:
-                log.warning('Face: InstantID with init image not supported')
-                input_images += p.init_images
-            from modules.face.insightface import get_app
-            app=get_app('antelopev2')
-            from modules.face.instantid import instant_id # instantid creates pipeline and triggers original process_images
-            processed = instant_id(p, app=app, source_images=input_images, strength=id_strength, conditioning=id_conditioning, cache=id_cache)
+        try:
+            if mode == 'FaceID': # faceid runs as ipadapter in its own pipeline
+                from modules.face.insightface import get_app
+                app = get_app('buffalo_l')
+                from modules.face.faceid import face_id
+                processed_images = face_id(p, app=app, source_images=input_images, model=ip_model, override=ip_override, cache=ip_cache, scale=ip_strength, structure=ip_structure) # run faceid pipeline
+                processed = processing.get_processed(p, images_list=processed_images, seed=p.seed, index_of_first_image=0) # manually created processed object
+            elif mode == 'PhotoMaker': # photomaker creates pipeline and triggers original process_images
+                from modules.face.insightface import get_app
+                app = get_app('buffalo_l')
+                from modules.face.photomaker import photo_maker
+                photo_maker(p, app=app, input_images=input_images, model=pm_model, trigger=pm_trigger, strength=pm_strength, start=pm_start)
+            elif mode == 'InstantID':
+                if hasattr(p, 'init_images') and p.init_images is not None and len(p.init_images) > 0:
+                    log.warning('Face: InstantID with init image not supported')
+                    input_images += p.init_images
+                from modules.face.insightface import get_app
+                app=get_app('antelopev2')
+                from modules.face.instantid import instant_id # instantid creates pipeline and triggers original process_images
+                processed = instant_id(p, app=app, source_images=input_images, strength=id_strength, conditioning=id_conditioning, cache=id_cache)
 
-        if processed is None: # run normal pipeline
-            processed = processing.process_images(p)
+            if processed is None: # run normal pipeline
+                processed = processing.process_images(p)
 
-        if mode == 'FaceSwap': # faceswap runs as postprocessing
-            from modules.face.insightface import get_app
-            app=get_app('buffalo_l')
-            from modules.face.faceswap import face_swap
-            processed.images = face_swap(p, app=app, input_images=processed.images, source_image=input_images[0], cache=fs_cache)
-        elif mode == 'ReSwapper':
-            from modules.face.insightface import get_app
-            app = get_app('buffalo_l', resolution=512)
-            from modules.face.reswapper import reswapper
-            processed.images = reswapper(p, app=app, source_images=processed.images, target_images=input_images, model_name=reswapper_model, original=reswapper_original)
+            if mode == 'FaceSwap': # faceswap runs as postprocessing
+                from modules.face.insightface import get_app
+                app=get_app('buffalo_l')
+                from modules.face.faceswap import face_swap
+                processed.images = face_swap(p, app=app, input_images=processed.images, source_image=input_images[0], cache=fs_cache)
+            elif mode == 'ReSwapper':
+                from modules.face.insightface import get_app
+                app = get_app('buffalo_l', resolution=512)
+                from modules.face.reswapper import reswapper
+                processed.images = reswapper(p, app=app, source_images=processed.images, target_images=input_images, model_name=reswapper_model, original=reswapper_original)
 
-        processed.info = processed.infotext(p, 0)
-        processed.infotexts = [processed.info]
-        if shared.opts.samples_save and not p.do_not_save_samples and processed.images is not None:
-            for i, image in enumerate(processed.images):
-                info = processing.create_infotext(p, index=i)
-                images.save_image(image, path=p.outpath_samples, seed=p.all_seeds[i], prompt=p.all_prompts[i], info=info, p=p)
-
+            processed.info = processed.infotext(p, 0)
+            processed.infotexts = [processed.info]
+            if shared.opts.samples_save and not p.do_not_save_samples and processed.images is not None:
+                for i, image in enumerate(processed.images):
+                    info = processing.create_infotext(p, index=i)
+                    images.save_image(image, path=p.outpath_samples, seed=p.all_seeds[i], prompt=p.all_prompts[i], info=info, p=p)
+        except Exception:
+            self.after(p, None) # scripts.after runs only when run returns: restore the pipeline and prompt attention swapped above before the error reaches the caller
+            raise
         return processed
 
     def after(self, p: processing.StableDiffusionProcessing, processed: processing.Processed, *args): # pylint: disable=unused-argument
