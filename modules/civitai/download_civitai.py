@@ -7,6 +7,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
+from urllib.parse import urlparse
+from urllib3.util import parse_url
 import rich.progress as p
 from installer import log
 from modules import shared, paths
@@ -15,6 +17,16 @@ from modules.logger import console
 
 STALE_PARTIAL_DAYS = 7
 TEMP_FILE_RE = re.compile(r'^[0-9a-f]{8}\.tmp$')
+CIVITAI_HOSTS = ('civitai.com', 'civitai.red')
+
+
+def is_civitai_url(url: str) -> bool:
+    """True when the url's host is a CivitAI host or a subdomain of one; the API token is sent only there."""
+    try: # urllib.parse and urllib3 (which requests connects with) split some urls differently, e.g. a backslash before '@': both must name a CivitAI host
+        hosts = {(urlparse(url).hostname or '').lower(), (parse_url(url).host or '').lower()}
+    except Exception:
+        return False
+    return all(any(host == h or host.endswith(f'.{h}') for h in CIVITAI_HOSTS) for host in hosts)
 
 
 @dataclass
@@ -190,7 +202,7 @@ class DownloadManager:
 
         # Auth
         token = item.token or self._get_token()
-        if token and 'civit' in item.url.lower():
+        if token and is_civitai_url(item.url):
             headers['Authorization'] = f'Bearer {token}'
 
         item.status = "downloading"
