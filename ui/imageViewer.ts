@@ -137,6 +137,10 @@ function decodeBytes(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes).replace(/\0+$/, '');
 }
 
+function escapeHTML(text): string {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
 export async function getExif(el) {
   let exif: any = '';
   try {
@@ -156,7 +160,7 @@ export async function getExif(el) {
   else if (exif.userComment) params = decodeBytes(exif.userComment);
   else params = '';
   // debug('getExif', params);
-  if (params.length > 0) html += `<b>Prompt</b> ${params || ''}<br>`;
+  if (params.length > 0) html += `<b>Prompt</b> ${escapeHTML(params || '')}<br>`;
   html = html.replace('Negative prompt:', '<br><b>Negative</b>');
   html = html.replace('Steps:', '<br><b>Params</b> Steps:');
   html = html.replaceAll('\n', '<br>');

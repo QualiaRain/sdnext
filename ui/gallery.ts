@@ -1412,6 +1412,10 @@ async function overlayDownload(evt) {
   evt.stopPropagation();
 }
 
+function escapeHTML(text): string {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
 async function overlayInfo(evt) {
   evt.stopPropagation();
   const tgt = document.getElementById('html_info_formatted_gallery');
@@ -1427,13 +1431,13 @@ async function overlayInfo(evt) {
   delete params.Prompt;
   delete params.Negative;
   delete params['Negative prompt'];
-  const paramsFormatted = Object.entries(params).map(([key, value]) => `<b>${key}:</b> ${value}`).join(' | ');
+  const paramsFormatted = Object.entries(params).map(([key, value]) => `<b>${escapeHTML(key)}:</b> ${escapeHTML(value)}`).join(' | ');
   tgt.innerHTML = `
-    <div><b>File:</b> ${currentImage}</div>
-    <div><b>Prompt:</b> ${prompt}</div>
-    <div><b>Negative:</b> ${negative}</div>
+    <div><b>File:</b> ${escapeHTML(currentImage)}</div>
+    <div><b>Prompt:</b> ${escapeHTML(prompt)}</div>
+    <div><b>Negative:</b> ${escapeHTML(negative)}</div>
     <div>${paramsFormatted}</div>
-    <div><b>Raw:</b><pre style="white-space: pre-wrap; margin: 0.5em">${raw}</pre></div>
+    <div><b>Raw:</b><pre style="white-space: pre-wrap; margin: 0.5em">${escapeHTML(raw)}</pre></div>
   `;
   const img = document.querySelector('#gallery_gallery img');
   if (img) img.src = `/file=${encodeURIComponent(currentImage)}?t=${Date.now()}`; // Force refresh in case info endpoint is faster than cache update

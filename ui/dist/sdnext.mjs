@@ -14455,6 +14455,9 @@ async function overlayDownload(evt) {
   document.body.removeChild(link);
   evt.stopPropagation();
 }
+function escapeHTML(text) {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
 async function overlayInfo(evt) {
   evt.stopPropagation();
   const tgt = document.getElementById("html_info_formatted_gallery");
@@ -14470,13 +14473,13 @@ async function overlayInfo(evt) {
   delete params.Prompt;
   delete params.Negative;
   delete params["Negative prompt"];
-  const paramsFormatted = Object.entries(params).map(([key, value]) => `<b>${key}:</b> ${value}`).join(" | ");
+  const paramsFormatted = Object.entries(params).map(([key, value]) => `<b>${escapeHTML(key)}:</b> ${escapeHTML(value)}`).join(" | ");
   tgt.innerHTML = `
-    <div><b>File:</b> ${currentImage}</div>
-    <div><b>Prompt:</b> ${prompt}</div>
-    <div><b>Negative:</b> ${negative}</div>
+    <div><b>File:</b> ${escapeHTML(currentImage)}</div>
+    <div><b>Prompt:</b> ${escapeHTML(prompt)}</div>
+    <div><b>Negative:</b> ${escapeHTML(negative)}</div>
     <div>${paramsFormatted}</div>
-    <div><b>Raw:</b><pre style="white-space: pre-wrap; margin: 0.5em">${raw}</pre></div>
+    <div><b>Raw:</b><pre style="white-space: pre-wrap; margin: 0.5em">${escapeHTML(raw)}</pre></div>
   `;
   const img = document.querySelector("#gallery_gallery img");
   if (img) img.src = `/file=${encodeURIComponent(currentImage)}?t=${Date.now()}`;
@@ -14744,6 +14747,9 @@ function decodeBytes(bytes) {
   if (prefix.startsWith("JIS")) return new TextDecoder("shift-jis").decode(data).replace(/\0+$/, "");
   return new TextDecoder().decode(bytes).replace(/\0+$/, "");
 }
+function escapeHTML2(text) {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
 async function getExif(el2) {
   let exif = "";
   try {
@@ -14761,7 +14767,7 @@ async function getExif(el2) {
   if (exif.parameters) params = exif.parameters;
   else if (exif.userComment) params = decodeBytes(exif.userComment);
   else params = "";
-  if (params.length > 0) html += `<b>Prompt</b> ${params || ""}<br>`;
+  if (params.length > 0) html += `<b>Prompt</b> ${escapeHTML2(params || "")}<br>`;
   html = html.replace("Negative prompt:", "<br><b>Negative</b>");
   html = html.replace("Steps:", "<br><b>Params</b> Steps:");
   html = html.replaceAll("\n", "<br>");
@@ -16861,7 +16867,7 @@ function sortFiles(files) {
   };
   return [...files].sort((a, b) => Number(isModel(b)) - Number(isModel(a)) || rank(a) - rank(b) || (b.size || 0) - (a.size || 0));
 }
-function escapeHTML(text) {
+function escapeHTML3(text) {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 function versionRows(version, divider) {
@@ -16874,19 +16880,19 @@ function versionRows(version, divider) {
     const first = i === 0;
     const cell = (content) => `<td${first ? border : ""}>${content}</td>`;
     const link = file ? `<div class="link" onclick="startCivitFileDownload(${version.id}, ${file.id})"> \u{F01DA} </div>` : "";
-    const name = file ? `<a href="${escapeHTML(file.url || "")}" target="_blank" rel="noopener noreferrer">${escapeHTML(file.name || "unknown")}</a>${file.primary ? ' <span title="Primary file">\u2605</span>' : ""}` : "unknown";
+    const name = file ? `<a href="${escapeHTML3(file.url || "")}" target="_blank" rel="noopener noreferrer">${escapeHTML3(file.name || "unknown")}</a>${file.primary ? ' <span title="Primary file">\u2605</span>' : ""}` : "unknown";
     const variant = file ? [fileVariant(file), file.metadata?.size].filter(Boolean).join(" \xB7 ") : "";
     const size = file?.size ? `${(file.size / 1024 / 1024 / 1024).toFixed(2)} GB` : "unknown";
     const cells = [
       cell(link),
-      first ? versionCell(escapeHTML(version.name || "unknown")) : "",
-      cell(escapeHTML(file?.type || "unknown")),
-      first ? versionCell(escapeHTML(version.base || "unknown")) : "",
+      first ? versionCell(escapeHTML3(version.name || "unknown")) : "",
+      cell(escapeHTML3(file?.type || "unknown")),
+      first ? versionCell(escapeHTML3(version.base || "unknown")) : "",
       cell(name),
-      cell(escapeHTML(variant || "-")),
+      cell(escapeHTML3(variant || "-")),
       first ? versionCell(new Date(version.mtime).toLocaleDateString()) : "",
       cell(size),
-      first ? versionCell(escapeHTML(version.availability || "unknown")) : "",
+      first ? versionCell(escapeHTML3(version.availability || "unknown")) : "",
       first ? versionCell(`<div>${version.desc || "no description available"}</div>`) : ""
     ];
     return `<tr>${cells.join("")}</tr>`;
