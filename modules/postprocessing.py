@@ -97,9 +97,9 @@ def run_postprocessing(extras_mode,
                 pp.image.info[k] = v
             if 'parameters' in items:
                 info = items['parameters'] + ', '
-            if (params.get('size-1', 0) != pp.image.width) or (params.get('size-2', 0) != pp.image.height):
-                params['size-1'] = pp.image.width
-                params['size-2'] = pp.image.height
+            if (params.get('Size-1', 0) != pp.image.width) or (params.get('Size-2', 0) != pp.image.height): # infotext.parse keeps the key case: the input's 'Size: WxH' gives Size-1 and Size-2
+                params['Size-1'] = pp.image.width
+                params['Size-2'] = pp.image.height
                 info += f"Size: {pp.image.width}x{pp.image.height}, "
             info = info + ", ".join([k if k == v else f'{k}: {infotext.quote(v)}' for k, v in pp.info.items() if v is not None])
             pp.image.info["postprocessing"] = info
