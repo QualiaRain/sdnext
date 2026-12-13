@@ -22,6 +22,8 @@ sd_metadata_file = os.path.join(paths.data_path, "data", "metadata.json")
 sd_metadata = None
 sd_metadata_pending = 0
 sd_metadata_timer = 0
+sd_metadata_time = 0 # mtime of the metadata file when it was read: an entry of a model file changed after that is stale
+sd_metadata_stat = {} # size and mtime of each model file when its metadata was read or confirmed in this session
 warn_once = False
 
 
@@ -362,9 +364,23 @@ def select_checkpoint(op='model', sd_model_checkpoint=None):
 
 
 def init_metadata():
-    global sd_metadata # pylint: disable=global-statement
+    global sd_metadata, sd_metadata_time # pylint: disable=global-statement
     if sd_metadata is None:
+        sd_metadata_time = os.path.getmtime(sd_metadata_file) if os.path.isfile(sd_metadata_file) else 0
         sd_metadata = shared.readfile(sd_metadata_file, lock=True, as_type="dict") if os.path.isfile(sd_metadata_file) else {}
+
+
+def metadata_current(filename: str) -> bool:
+    """The cached metadata is of the file as it is now: same size and mtime as when it was read or confirmed in this session, or for an entry from the metadata file, no change since that file was written."""
+    try:
+        st = os.stat(filename)
+    except OSError:
+        return True # nothing to compare with: keep what is cached
+    known = sd_metadata_stat.get(filename, None)
+    current = (st.st_mtime <= sd_metadata_time) if known is None else (known == (st.st_size, st.st_mtime))
+    if current:
+        sd_metadata_stat[filename] = (st.st_size, st.st_mtime)
+    return current
 
 
 def extract_thumbnail(filename, data):
@@ -382,11 +398,9 @@ def extract_thumbnail(filename, data):
 
 
 def read_metadata_from_safetensors(filename: str):
-    global sd_metadata # pylint: disable=global-statement
-    if sd_metadata is None:
-        sd_metadata = shared.readfile(sd_metadata_file, lock=True, as_type="dict") if os.path.isfile(sd_metadata_file) else {}
+    init_metadata()
     res = sd_metadata.get(filename, None)
-    if res is not None:
+    if res is not None and metadata_current(filename): # a file replaced in place is read again, also for its thumbnail
         return res
     if not filename.endswith(".safetensors"):
         return {}
@@ -443,6 +457,11 @@ def read_metadata_from_safetensors(filename: str):
         from modules import errors
         errors.display(e, 'Model metadata')
     sd_metadata[filename] = res
+    try:
+        st = os.stat(filename)
+        sd_metadata_stat[filename] = (st.st_size, st.st_mtime)
+    except OSError:
+        pass
     global sd_metadata_pending # pylint: disable=global-statement
     sd_metadata_pending += 1
     t1 = time.time()
