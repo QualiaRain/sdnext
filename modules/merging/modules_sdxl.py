@@ -181,6 +181,7 @@ def load_lora(pipe: diffusers.StableDiffusionXLPipeline, override: dict | None =
     if recipe.lora is None and override is None:
         return
     names = []
+    weights = []
     pipe.unfuse_lora()
     pipe.unload_lora_weights()
     loras = override or recipe.lora
@@ -193,14 +194,15 @@ def load_lora(pipe: diffusers.StableDiffusionXLPipeline, override: dict | None =
                 fn += '.safetensors'
             yield msg(f'lora={fn} weight={weight} fuse={fuse or recipe.fuse}')
             name = os.path.splitext(os.path.basename(lora))[0].replace('.', '').replace(' ', '').replace('-', '').replace('_', '')
-            names.append(name)
             pipe.load_lora_weights(fn, name)
+            names.append(name) # only a loaded LoRA: set_adapters fails on a name that is not loaded
+            weights.append(weight)
         except Exception as e:
             yield msg(f'lora: {e}')
     if len(names) > 0:
-        pipe.set_adapters(adapter_names=names, adapter_weights=list(loras.values()))
+        pipe.set_adapters(adapter_names=names, adapter_weights=weights)
         pipe.fuse_lora(adapter_names=names, lora_scale=fuse or recipe.fuse, components=["unet", "text_encoder", "text_encoder_2"])
-        pipe.unload_lora_weights()
+    pipe.unload_lora_weights() # also what a LoRA that failed part way through loading left in the model
 
 
 def test_model(pipe: diffusers.StableDiffusionXLPipeline, fn: str, **kwargs):
