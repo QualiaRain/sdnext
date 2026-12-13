@@ -304,12 +304,12 @@ def guess_variant(fn, current_guess):
     new_guess = None
     path, fn = fn, match_name(fn)
     if 'inpaint' in fn.lower():
-        if current_guess == 'Stable Diffusion':
+        if current_guess in ('Stable Diffusion', 'Stable Diffusion 1.5'): # the size rule names sd 1.5 files 'Stable Diffusion 1.5'
             new_guess = 'Stable Diffusion Inpaint'
         elif current_guess == 'Stable Diffusion XL':
             new_guess = 'Stable Diffusion XL Inpaint'
     elif 'instruct' in fn.lower():
-        if current_guess == 'Stable Diffusion':
+        if current_guess in ('Stable Diffusion', 'Stable Diffusion 1.5'):
             new_guess = 'Stable Diffusion Instruct'
         elif current_guess == 'Stable Diffusion XL':
             new_guess = 'Stable Diffusion XL Instruct'
