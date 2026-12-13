@@ -140,6 +140,7 @@ class PromptsFromFileScript(scripts_manager.Script):
         infotexts = []
         for args in jobs:
             copy_p = copy.copy(p)
+            copy_p.override_settings = dict(copy_p.override_settings) # processing pops the overrides it consumes (a decode-type vae, an unknown checkpoint) from the dict: each line starts from the request's own
             for k, v in args.items():
                 if k == 'sd_model': # checkpoint for this line only, as a request override
                     copy_p.override_settings = {**copy_p.override_settings, 'sd_model_checkpoint': v}
