@@ -89,7 +89,7 @@ def photo_maker(p: processing.StableDiffusionProcessing, app, model: str, input_
         id_embed_list = []
         for i, source_image in enumerate(input_images):
             faces = app.get(cv2.cvtColor(np.array(source_image), cv2.COLOR_RGB2BGR))
-            face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*x['bbox'][3]-x['bbox'][1])[-1]  # only use the maximum face
+            face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*(x['bbox'][3]-x['bbox'][1]))[-1]  # only use the maximum face
             id_embed_list.append(torch.from_numpy(face['embedding']))
             log.debug(f'PhotoMaker: face={i+1} score={face.det_score:.2f} gender={"female" if face.gender==0 else "male"} age={face.age} bbox={face.bbox}')
         p.task_args['id_embeds'] = torch.stack(id_embed_list).to(device=devices.device, dtype=devices.dtype)

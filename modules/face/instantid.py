@@ -32,7 +32,7 @@ def instant_id(p: processing.StableDiffusionProcessing, app, source_images, stre
     face_images = []
     for i, source_image in enumerate(source_images):
         faces = app.get(cv2.cvtColor(np.array(source_image), cv2.COLOR_RGB2BGR))
-        face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*x['bbox'][3]-x['bbox'][1])[-1]  # only use the maximum face
+        face = sorted(faces, key=lambda x:(x['bbox'][2]-x['bbox'][0])*(x['bbox'][3]-x['bbox'][1]))[-1]  # only use the maximum face
         face_embeds.append(torch.from_numpy(face['embedding']))
         face_images.append(draw_kps(source_image, face['kps']))
         p.extra_generation_params[f"InstantID {i+1}"] = f'{face.det_score:.2f} {"female" if face.gender==0 else "male"} {face.age}y'
