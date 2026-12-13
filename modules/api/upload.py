@@ -35,7 +35,7 @@ def check_file(filename, path, overwrite):
     if len(path) > 0 and (os.path.isabs(path) or not os.path.isdir(os.path.join(paths.data_path, path))): # relative to the data folder, where the file is stored
         raise HTTPException(status_code=400, detail="Invalid path")
     fn = os.path.basename(filename)
-    if not fn or fn in {'.', '..'}:
+    if not fn or fn in {'.', '..'} or '\x00' in fn: # a NUL byte makes every later file system call raise
         raise HTTPException(status_code=400, detail="Invalid filename")
     namegen = FilenameGenerator()
     fn = os.path.join(path, fn)
