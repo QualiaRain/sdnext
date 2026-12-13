@@ -10,6 +10,13 @@ def data_dir() -> str:
     return paths.data_path or paths.script_path
 
 
+def _same_json(item, text: str) -> bool:
+    try:
+        return json.dumps(item, sort_keys=True) == json.dumps(json.loads(text), sort_keys=True)
+    except Exception:
+        return False
+
+
 class UserList:
     def __init__(self, filename: str):
         self._filename = filename
@@ -52,6 +59,11 @@ class UserList:
         with self._lock:
             if name in self._items:
                 self._items.remove(name)
+                self._save()
+                return True
+            legacy = next((i for i, item in enumerate(self._items) if not isinstance(item, str) and _same_json(item, name)), None) # a number or object stored before names had to be strings: the delete route can only send it as text
+            if legacy is not None: # by index: list.remove would take an equal earlier item (0 for false, 1 for 1.0 or true)
+                del self._items[legacy]
                 self._save()
                 return True
             return False
