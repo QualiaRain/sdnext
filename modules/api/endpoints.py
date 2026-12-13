@@ -1,3 +1,4 @@
+import threading
 from fastapi.exceptions import HTTPException
 from fastapi.responses import Response
 from modules import shared
@@ -94,12 +95,29 @@ def get_wildcards():
     from modules import ui_extra_networks_wildcards
     return [{"name": n} for n in ui_extra_networks_wildcards.list_wildcard_names()]
 
+extra_network_build_lock = threading.Lock()
+
+
+def build_extra_network_items(pg):
+    """build the items of an extra networks page that were never built or were invalidated by a refresh: only the networks ui and refresh-loras build them; a built page returns at once"""
+    with extra_network_build_lock:
+        pg.create_items('txt2img')
+
+
+def invalidate_extra_network_page(name: str):
+    """the next request that reads the page lists its items again, after a refresh of the registry it lists"""
+    for pg in shared.extra_networks:
+        if pg.name == name:
+            pg.refresh_time = 0
+
+
 def get_extra_networks(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None): # pylint: disable=redefined-builtin
     """List extra networks (LoRA, checkpoints, embeddings, etc.) with optional filtering by page, name, filename, title, fullname, or hash."""
     res = []
     for pg in shared.extra_networks:
         if page is not None and pg.name != page.lower():
             continue
+        build_extra_network_items(pg)
         for item in pg.items:
             if name is not None and item.get('name', '') != name:
                 continue
@@ -135,6 +153,7 @@ def get_extra_network_detail(page: str, name: str):
     for pg in shared.extra_networks:
         if pg.name.lower() != page.lower():
             continue
+        build_extra_network_items(pg)
         for item in pg.items:
             if item.get('name', '').lower() != name.lower():
                 continue
@@ -166,6 +185,7 @@ def get_extra_network_details(page: str | None = None, name: str | None = None, 
     for pg in shared.extra_networks:
         if page is not None and pg.name != page.lower():
             continue
+        build_extra_network_items(pg)
         for item in pg.items:
             if name is not None and item.get('name', '') != name:
                 continue
@@ -297,11 +317,13 @@ def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bo
 def post_refresh_checkpoints():
     """Rescan checkpoint directories and update the available models list."""
     shared.refresh_checkpoints()
+    invalidate_extra_network_page('model')
     return Response(status_code=204)
 
 def post_refresh_vae():
     """Rescan VAE directories and update the available VAE list."""
     shared.refresh_vaes()
+    invalidate_extra_network_page('vae')
     return Response(status_code=204)
 
 def get_modules():
