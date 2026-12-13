@@ -526,6 +526,9 @@ def webui(restart=False, _exit=False, profiler=None):
         test_server_wiring(app)
     modules.script_callbacks.after_ui_callback()
 
+    collected_ui = gc.collect()
+    gc.freeze() # keep the ui, network lists and extensions out of the full collection that every forced torch_gc runs; must stay before load_model: frozen objects that later become cyclic garbage are never collected
+    log.debug(f'GC: freeze collected={collected_ui} frozen={gc.get_freeze_count()}')
     load_model()
     modules.scheduler.start_worker(shared.cmd_opts.test)
     mount_subpath(app)
