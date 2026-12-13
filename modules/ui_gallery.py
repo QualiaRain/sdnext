@@ -63,6 +63,13 @@ def read_media(fn):
         return [gr.update(visible=True, value=[image]), gr.update(visible=False), geninfo, geninfo, info_html]
 
 
+def open_media(fn):
+    """read_media for the gallery tab: the infotext goes to the formatted panel as escaped html, not raw into the hidden html_info, which gradio still renders as html"""
+    updates = read_media(fn)
+    updates[2] = ui_common.infotext_to_html(updates[2])
+    return updates
+
+
 def create_ui():
     log.debug('UI initialize: tab=gallery')
     with gr.Blocks() as tab:
@@ -84,8 +91,8 @@ def create_ui():
             with gr.Column():
                 btn_gallery_image = gr.Button('', elem_id='tab-gallery-send-image', visible=False, interactive=True)
                 gallery_video = gr.Video(None, elem_id='tab-gallery-video', show_label=False, visible=False)
-                gallery_images, gen_info, html_info, _html_info_formatted, html_log = ui_common.create_output_panel("gallery")
-                btn_gallery_image.click(fn=read_media, _js='gallerySendImage', inputs=[html_info], outputs=[gallery_images, gallery_video, html_info, gen_info, html_log])
+                gallery_images, gen_info, html_info, html_info_formatted, html_log = ui_common.create_output_panel("gallery")
+                btn_gallery_image.click(fn=open_media, _js='gallerySendImage', inputs=[html_info], outputs=[gallery_images, gallery_video, html_info_formatted, gen_info, html_log])
 
     sort_name.click(fn=None, _js='() => gallerySort("name")')
     sort_size.click(fn=None, _js='() => gallerySort("size")')
