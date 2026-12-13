@@ -443,6 +443,8 @@ def post_bookmark(request: dict):
     name = request.get('name', '')
     if not name:
         return JSONResponse(content={"error": "name is required"}, status_code=400)
+    if not isinstance(name, str): # the delete route takes the name as text and could never remove a number or object
+        return JSONResponse(content={"error": "name must be a string"}, status_code=400)
     added = bookmarks.add(name)
     return {"success": added, "name": name}
 
@@ -469,6 +471,8 @@ def post_banned(request: dict):
     name = request.get('name', '')
     if not name:
         return JSONResponse(content={"error": "name is required"}, status_code=400)
+    if not isinstance(name, str): # the delete route takes the name as text and could never remove a number or object
+        return JSONResponse(content={"error": "name must be a string"}, status_code=400)
     added = banned.add(name)
     return {"success": added, "name": name}
 
@@ -700,10 +704,10 @@ def register_api(api):
     api.add_api_route("/sdapi/v2/civitai/metadata/update", post_metadata_update, methods=["POST"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/bookmarks", get_bookmarks, methods=["GET"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/bookmarks", post_bookmark, methods=["POST"], tags=["CivitAI"])
-    api.add_api_route("/sdapi/v2/civitai/bookmarks/{name}", delete_bookmark, methods=["DELETE"], tags=["CivitAI"])
+    api.add_api_route("/sdapi/v2/civitai/bookmarks/{name:path}", delete_bookmark, methods=["DELETE"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/banned", get_banned, methods=["GET"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/banned", post_banned, methods=["POST"], tags=["CivitAI"])
-    api.add_api_route("/sdapi/v2/civitai/banned/{name}", delete_banned, methods=["DELETE"], tags=["CivitAI"])
+    api.add_api_route("/sdapi/v2/civitai/banned/{name:path}", delete_banned, methods=["DELETE"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/history", get_history, methods=["GET"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/history", delete_history, methods=["DELETE"], tags=["CivitAI"])
     api.add_api_route("/sdapi/v2/civitai/check-local", post_check_local, methods=["POST"], tags=["CivitAI"])
