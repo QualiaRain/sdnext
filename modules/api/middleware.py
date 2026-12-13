@@ -121,6 +121,12 @@ def setup_middleware(app: FastAPI, cmd_opts):
             if redirect: # before call_next: the client repeats the request at the new url, so running it here as well would run it twice
                 return redirect
             validate_request(client, endpoint) # before call_next: a request over the limit gets its 429 without running
+            if '/file=' in endpoint or '/file/' in endpoint: # the gradio file routes (/file= and the older /file/) serve any file below the install folder and the allowed folders
+                from pathlib import Path
+                from modules.api.helpers import is_credentials_file
+                for route in ('/file=', '/file/'):
+                    if route in endpoint and is_credentials_file(str(Path(endpoint.split(route, 1)[1]))): # normalized as gradio does, so a trailing / or /. names the same file
+                        raise HTTPException(status_code=403, detail="File not allowed")
             ts = time.time()
             res: Response = await call_next(req)
             duration = str(round(time.time() - ts, 4))

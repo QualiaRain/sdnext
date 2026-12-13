@@ -168,6 +168,16 @@ def allowed_folders(folders: tuple[str, ...]) -> tuple[Path, ...]:
     return tuple({Path(folder).absolute() for folder in folders} | {Path(folder).resolve() for folder in folders}) # resolved forms match files reached through symlinks
 
 
+def is_credentials_file(file: str) -> bool: # the secrets file holds the tokens the options api leaves out of its answers, the auth file holds passwords
+    for fn in (shared.opts.secretsfn, shared.cmd_opts.auth_file):
+        try:
+            if fn and os.path.samefile(file, fn): # any spelling, case on case-insensitive disks, links
+                return True
+        except (OSError, ValueError): # missing file, or a name with a null byte
+            pass
+    return False
+
+
 def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder: bool = False, allowed_file: bool = False):
     if shared.demo is None:
         raise HTTPException(status_code=503, detail="server not ready")
@@ -197,4 +207,6 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
         if debug:
             log.error(f'API validate file:: fn="{fn}" sanitized="{sanitized}" resolved="{resolved}" parents={resolved.parents} allowed={allowed}')
         raise HTTPException(status_code=404, detail=f"file not found: {resolved}")
+    if is_credentials_file(str(resolved)): # inside an allowed folder by default, such as secrets.json in the install folder
+        raise HTTPException(status_code=403, detail="file not allowed")
     return str(resolved)
