@@ -173,15 +173,16 @@ def unapply(pipe, unload: bool = False): # pylint: disable=arguments-differ
         saved = getattr(module, 'ip_adapter_saved_processors', None) if module is not None else None
         if saved is not None:
             module.ip_adapter_saved_processors = None
-            if set(saved) != set(module.attn_processors):
-                saved = None
-        if module is not None and getattr(getattr(module, 'config', None), 'encoder_hid_dim_type', None) == 'ip_image_proj':
-            module.encoder_hid_proj = None
+        reset = module is not None and getattr(getattr(module, 'config', None), 'encoder_hid_dim_type', None) == 'ip_image_proj'
+        if reset:
+            module.encoder_hid_proj = None # before the comparison below: the attention blocks of a Plus image projection add processor keys
             module.config.encoder_hid_dim_type = None # the forward demands image_embeds while this is set
-            if saved is None:
-                module.set_default_attn_processor()
+        if saved is not None and set(saved) != set(module.attn_processors):
+            saved = None
         if saved is not None: # the processors apply() kept: set_default_attn_processor would install the legacy AttnProcessor on every layer
             module.set_attn_processor(dict(saved))
+        elif reset:
+            module.set_default_attn_processor()
     except Exception as e:
         log.error(f'IP adapter unapply: {e}')
     if stripped:
