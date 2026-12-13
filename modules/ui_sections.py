@@ -566,7 +566,11 @@ def create_hires_inputs(tab):
     with gr.Accordion(open=False, label="Refine", elem_id=f"{tab}_refine_accordion", elem_classes=["small-accordion"]):
         with gr.Row(elem_id=f"{tab}_hires_row1"):
             enable_hr = gr.Checkbox(label='Enable refine pass', value=False, elem_id=f"{tab}_enable_hr")
-        hr_resize_mode, hr_upscaler, hr_resize_context, hr_resize_x, hr_resize_y, hr_scale, _selected_scale_tab = create_resize_inputs(tab, None, accordion=False, latent=True, non_zero=False)
+        resize_tab = f'{tab}_hires' if tab == 'img2img' else tab # img2img has its own resize inputs with the same labels and img2img ids
+        hr_resize_mode, hr_upscaler, hr_resize_context, hr_resize_x, hr_resize_y, hr_scale, _selected_scale_tab = create_resize_inputs(resize_tab, None, accordion=False, latent=True, non_zero=False)
+        if resize_tab != tab:
+            for component in [hr_resize_mode, hr_upscaler, hr_resize_context, hr_resize_x, hr_resize_y, hr_scale]:
+                component.ui_config_label = f'Refine {component.label}' # own ui-config keys, so the img2img resize values are not applied to them
         with gr.Row(elem_id=f"{tab}_hires_fix_row2"):
             hr_force = gr.Checkbox(label='Force HiRes', value=False, elem_id=f"{tab}_hr_force")
         with gr.Row(elem_id=f"{tab}_hires_fix_row2"):

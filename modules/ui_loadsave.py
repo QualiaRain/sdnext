@@ -115,7 +115,7 @@ class UiLoadsave:
             for c in x.children:
                 self.add_block(c, path)
         elif x.label is not None:
-            self.add_component(f"{path}/{x.label}", x)
+            self.add_component(f"{path}/{getattr(x, 'ui_config_label', None) or x.label}", x)
         elif isinstance(x, gr.Button) and x.value is not None:
             self.add_component(f"{path}/{x.value}", x)
 
