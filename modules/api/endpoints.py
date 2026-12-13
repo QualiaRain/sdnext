@@ -269,6 +269,7 @@ def post_refresh_unets():
     """Rescan UNet directories and update the available UNet list."""
     import modules.sd_unet
     modules.sd_unet.refresh_unet_list()
+    invalidate_extra_network_page('finetune')
     return Response(status_code=204)
 
 def get_checkpoint():
