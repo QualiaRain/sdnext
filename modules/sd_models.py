@@ -1676,6 +1676,8 @@ def reload_text_encoder(initial=False):
 def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='model', force=False, revision=None):
     global loaded_te # pylint: disable=global-statement
     with load_lock:
+        option_key = 'sd_model_checkpoint' if op == 'model' else 'sd_model_refiner'
+        selected = shared.opts.data.get(option_key, None) # a selection stored while this load runs is newer: the load must not write its title over it
         checkpoint_info = info or select_checkpoint(op=op) # are we selecting model or dictionary
         if checkpoint_info is None:
             unload_model_weights(op=op)
@@ -1715,8 +1717,8 @@ def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='
         else:
             current_checkpoint_info = getattr(sd_model, 'sd_checkpoint_info', None)
             if current_checkpoint_info is not None and checkpoint_info is not None and current_checkpoint_info.filename == checkpoint_info.filename and not force:
-                if op in ('model', 'refiner'): # the option may name the loaded checkpoint under another spelling (name, hash, path): store the title, as a load does
-                    shared.opts.data["sd_model_checkpoint" if op == 'model' else "sd_model_refiner"] = checkpoint_info.title
+                if op in ('model', 'refiner') and shared.opts.data.get(option_key, None) == selected: # the option may name the loaded checkpoint under another spelling (name, hash, path): store the title, as a load does
+                    shared.opts.data[option_key] = checkpoint_info.title
                 shared.state.end(jobid)
                 return None
             else:
@@ -1729,11 +1731,11 @@ def reload_model_weights(sd_model=None, info: CheckpointInfo | None = None, op='
             sd_model = None
             load_diffuser(checkpoint_info, op=op, revision=revision)
             shared.state.end(jobid)
+            if shared.opts.data.get(option_key, None) == selected: # otherwise the queued reload of the newer selection loads it
+                shared.opts.data[option_key] = checkpoint_info.title
             if op == 'model':
-                shared.opts.data["sd_model_checkpoint"] = checkpoint_info.title
                 return model_data.sd_model
             else:
-                shared.opts.data["sd_model_refiner"] = checkpoint_info.title
                 return model_data.sd_refiner
         shared.state.end(jobid)
         return None # should not be here
