@@ -147,6 +147,7 @@ declare global {
     showCardDetails?: (event: Event) => void; // ui/extraNetworks.ts
     sortExtraNetworks?: (fixed?: string) => string; // ui/extraNetworks.ts
     selectStyle?: (name: string) => void; // ui/extraNetworks.ts
+    selectHistory?: (id: string) => void; // ui/extraNetworks.ts
     getGallerySelectedUrl?: () => string | null; // ui/gallery.ts
     getGallerySelection?: () => { index: number; files: { name?: string; title?: string; src?: string }[] }; // ui/gallery.ts
     gallerySendImage?: (images: unknown) => (string | null)[]; // ui/gallery.ts

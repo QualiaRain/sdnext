@@ -498,7 +498,7 @@ function selectHistory(id) {
   const headers = new Headers();
   headers.set('Content-Type', 'application/json');
   const init = { method: 'POST', body: { name: id }, headers };
-  authFetch(`${window.api}/history`, { method: 'POST', body: JSON.stringify({ name: id }), headers });
+  authFetch(`${window.api}/latents`, { method: 'POST', body: JSON.stringify({ name: id }), headers }); // selects the entry the next reprocess uses
 }
 
 let enDirty = false;
@@ -788,3 +788,4 @@ window.refeshDetailsEN = refeshDetailsEN;
 window.extraNetworksSearchButton = extraNetworksSearchButton;
 window.extraNetworksFilterVersion = extraNetworksFilterVersion;
 window.selectStyle = selectStyle;
+window.selectHistory = selectHistory;
