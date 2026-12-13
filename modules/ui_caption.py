@@ -434,7 +434,7 @@ def create_ui():
     ).then(fn=lambda: gr.update(visible=False), inputs=[], outputs=[output_image])
     btn_clip_caption_batch.click(
         fn=openclip.caption_batch,
-        inputs=[dummy, clip_batch_files, clip_batch_folder, clip_batch_str, clip_model, blip_model, clip_mode, clip_save_output, clip_save_append, clip_folder_recursive],
+        inputs=[clip_batch_files, clip_batch_folder, clip_batch_str, clip_model, blip_model, clip_mode, clip_save_output, clip_save_append, clip_folder_recursive],
         outputs=[prompt]
     ).then(fn=lambda: gr.update(visible=False), inputs=[], outputs=[output_image])
 

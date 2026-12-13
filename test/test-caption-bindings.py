@@ -40,5 +40,23 @@ class CaptionBindingTests(unittest.TestCase):
             self.assertEqual(vqa.analyze.call_args.kwargs, {'thinking_mode': True, 'custom_args': 'custom'})
 
 
+    def test_openclip_buttons_pass_one_input_per_parameter(self):
+        functions = {node.name: node for node in ast.parse((root / 'modules/caption/openclip.py').read_text(encoding='utf8')).body if isinstance(node, ast.FunctionDef)}
+        bindings = []
+        for node in ast.walk(ast.parse((root / 'modules/ui_caption.py').read_text(encoding='utf8'))):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'click'):
+                continue
+            kwargs = {keyword.arg: keyword.value for keyword in node.keywords}
+            fn = kwargs.get('fn')
+            if '_js' in kwargs or not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == 'openclip'):
+                continue # a _js handler can rewrite the inputs, as getCaptionActiveTab does for the dummy input
+            parameters = functions[fn.attr].args
+            positional = len(parameters.posonlyargs) + len(parameters.args)
+            inputs = len(kwargs['inputs'].elts)
+            bindings.append(fn.attr)
+            self.assertTrue(positional - len(parameters.defaults) <= inputs <= positional, f'{fn.attr}: inputs={inputs} parameters={positional}') # gradio calls fn(*inputs)
+        self.assertIn('caption_batch', bindings)
+
+
 if __name__ == '__main__':
     unittest.main()
