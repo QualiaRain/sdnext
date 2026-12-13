@@ -229,8 +229,8 @@ def test_model(pipe: diffusers.StableDiffusionXLPipeline, fn: str, **kwargs):
 def get_thumbnail():
     if recipe.thumbnail is None:
         return ''
-    image = Image.open(recipe.thumbnail)
-    image = image.convert('RGB')
+    image = recipe.thumbnail if isinstance(recipe.thumbnail, Image.Image) else Image.open(recipe.thumbnail) # the Thumbnail input gives an image, a script may give a path
+    image = image.convert('RGB') # a copy: the input image is not changed
     image.thumbnail((512, 512), resample=Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=50)
