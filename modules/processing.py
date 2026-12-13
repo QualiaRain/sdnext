@@ -290,11 +290,16 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
 def process_init(p: StableDiffusionProcessing):
     seed = get_fixed_seed(p.seed)
     reset_prompts = False
+    count = p.batch_size * p.n_iter # a prompt given as a string is repeated per image, or as often as the other prompt given as a list (one per image, as prompt matrix sets them): a batch size that does not divide the list leaves fewer images than batch_size*n_iter
+    for prompts in (p.prompt, p.negative_prompt):
+        if isinstance(prompts, list) and len(prompts) > 0:
+            count = len(prompts)
+            break
     if not p.all_prompts:
-        p.all_prompts = p.prompt if isinstance(p.prompt, list) else p.batch_size * p.n_iter * [p.prompt]
+        p.all_prompts = p.prompt if isinstance(p.prompt, list) else count * [p.prompt]
         reset_prompts = True
     if not p.all_negative_prompts:
-        p.all_negative_prompts = p.negative_prompt if isinstance(p.negative_prompt, list) else p.batch_size * p.n_iter * [p.negative_prompt]
+        p.all_negative_prompts = p.negative_prompt if isinstance(p.negative_prompt, list) else count * [p.negative_prompt]
         reset_prompts = True
     if not p.all_seeds:
         reset_prompts = True
