@@ -415,6 +415,51 @@ class TestSchedulerPolicy(unittest.TestCase):
         self.assertEqual(str(retry_or_fail.call_args.args[1]), 'generation failed')
         self.assertEqual(retry_or_fail.call_args.kwargs['retry_delay'], scheduler._task_retry_delay) # pylint: disable=protected-access
 
+    def test_run_once_counts_only_stops_made_while_task_holds_queue(self):
+        from contextlib import nullcontext
+        from modules import call_queue, shared
+
+        def run(task, claimed=None, execute=None):
+            def get_task(_task_id, include_images=False):
+                if claimed:
+                    claimed() # claimed but before the task takes the queue: a stop or skip of a request it waits behind
+                return {'image_blobs': []}
+            with patch.object(call_queue, 'is_locked', return_value=False), \
+                    patch.object(scheduler.scheduler_db, 'claim_next_task', return_value=task), \
+                    patch.object(scheduler.scheduler_db, 'get_task', side_effect=get_task), \
+                    patch.object(scheduler, '_temporary_model_options', return_value=nullcontext()), \
+                    patch.object(scheduler, '_execute_task', side_effect=execute), \
+                    patch.object(scheduler.scheduler_db, 'retry_or_fail') as retry_or_fail:
+                self.assertTrue(scheduler.run_once())
+            shared.state.interrupted = shared.state.skipped = False
+            return retry_or_fail.call_args
+
+        def fail(press=None):
+            def execute(_task):
+                if press:
+                    press()
+                raise RuntimeError('generation failed')
+            return execute
+
+        def handler_skips(_task): # ltx, framepack and minimax take the queue themselves
+            with call_queue.get_lock():
+                shared.state.skip()
+            shared.state.interrupt() # after the handler let go of the queue
+            raise RuntimeError('Model load failed')
+
+        control = {'id': 15, 'attempts': 1, 'parameters': {}}
+        framepack = {'id': 16, 'attempts': 1, 'mode': 'video', 'parameters': {'video': {'surface': 'framepack'}}}
+        call = run(dict(control), claimed=shared.state.interrupt, execute=fail())
+        self.assertEqual((str(call.args[1]), call.kwargs.get('retry', True)), ('generation failed', True))
+        call = run(dict(control), execute=fail(shared.state.interrupt))
+        self.assertEqual((call.args[1], call.kwargs.get('retry', True)), ('Stopped by user', False))
+        call = run(dict(control), execute=fail(shared.state.skip))
+        self.assertEqual((call.args[1], call.kwargs.get('retry', True)), ('Skipped by user', False))
+        call = run(dict(framepack), claimed=shared.state.interrupt, execute=fail())
+        self.assertEqual((str(call.args[1]), call.kwargs.get('retry', True)), ('generation failed', True))
+        call = run(dict(framepack), execute=handler_skips)
+        self.assertEqual((call.args[1], call.kwargs.get('retry', True)), ('Skipped by user', False))
+
     def test_run_once_requests_lock_for_standard_video_replay(self):
         from modules import call_queue
 

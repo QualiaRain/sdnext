@@ -361,11 +361,28 @@ def _temporary_model_options(parameters):
             shared.opts.set(key, value)
 
 
+def _stop_reason(hold):
+    """'Stopped' or 'Skipped' when the user pressed stop or skip while the task held the queue: a press before, for a request the task waited behind, is not for the task."""
+    from modules import shared
+    taken, released = getattr(hold, 'taken', None), getattr(hold, 'released', None)
+    if taken is None:
+        return None
+    stops, skips = released or (shared.state.interrupt_requests, shared.state.skip_requests) # still held: up to now
+    return 'Stopped' if stops != taken[0] else 'Skipped' if skips != taken[1] else None
+
+
 def _run_task(task, lock):
     from modules import call_queue
+    hold = call_queue.Queue.hold
     ctx = call_queue.held_queue() if lock else nullcontext()
     with ctx, _temporary_model_options(task['parameters']): # the task's model is selected and restored while the task holds the queue: a request that waits for it runs on the model the user selected
-        _execute_task(task)
+        if not lock:
+            hold.taken = hold.released = None # ltx, framepack and minimax take the queue themselves: the hold of their handler is the task's, not that of a model option set above
+        try:
+            _execute_task(task)
+        except Exception:
+            task['_stopped'] = _stop_reason(hold) # when the task fails, before its options are restored: a restore takes the queue again
+            raise
 
 
 def _execute_task(task):
@@ -456,14 +473,13 @@ def _execute_video_task(task):
 
 
 def run_once():
-    from modules import call_queue, shared
+    from modules import call_queue
     if call_queue.is_locked():
         return False
     task = scheduler_db.claim_next_task(force_only=not scheduler_enabled())
     if task is None:
         return False
     log.debug(f'Scheduler: claimed task id={task["id"]} attempt={task["attempts"]}')
-    stops, skips = shared.state.interrupt_requests, shared.state.skip_requests
     try:
         task['image_blobs'] = scheduler_db.get_task(task['id'], include_images=True)['image_blobs']
         if task.get('mode', 'control') == 'video':
@@ -472,7 +488,7 @@ def run_once():
         else:
             _run_task(task, lock=True)
     except Exception as exc:
-        stopped = 'Stopped' if shared.state.interrupt_requests != stops else 'Skipped' if shared.state.skip_requests != skips else None # the user pressed stop or skip while the task ran: the missing output is what they asked for, a retry would run the task again
+        stopped = task.get('_stopped') # the user pressed stop or skip while the task ran: the missing output is what they asked for, a retry would run the task again
         if stopped:
             scheduler_db.retry_or_fail(task['id'], f'{stopped} by user', retry=False)
             log.info(f'Scheduler: task {stopped.lower()} id={task["id"]} attempt={task["attempts"]}: {exc}')
