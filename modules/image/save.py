@@ -251,7 +251,7 @@ def atomically_save_image():
             if extension[0] != '.': # add dot if missing
                 extension = '.' + extension
             try:
-                image_format = 'EXR' if extension.lower() == '.exr' else Image.registered_extensions()[extension]
+                image_format = 'EXR' if extension.lower() == '.exr' else Image.registered_extensions()[extension.lower()] # pillow registers lower-case extensions: an upload named .PNG keeps its format
             except Exception:
                 log.warning(f'Save: unknown image format: {extension}')
                 image_format = 'JPEG'
