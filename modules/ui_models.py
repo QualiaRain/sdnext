@@ -596,12 +596,12 @@ def create_ui():
                         resolved, error, _status = resolve_file(int(version_id or 0), int(file_id or 0), token=civit_token)
                         if resolved is None:
                             log.error(f'CivitAI download: {error}')
-                            yield f"<h4>Download failed</h4><div>{error}</div><br>" + model_output
+                            yield f"<h4>Download failed</h4><div>{escape(str(error))}</div><br>" + model_output
                             continue
                         model_url = resolved['url'] or model_url
                         model_name = resolved['filename']
                         model_type = resolved['model_type'] or model_type
-                        msg = f"<h4>Initiating download</h4><div>{model_name} | {model_type} | <a href='{model_url}'>{model_url}</a></div><br>"
+                        msg = f"<h4>Initiating download</h4><div>{escape(str(model_name))} | {escape(str(model_type))} | <a href='{escape(str(model_url))}'>{escape(str(model_url))}</a></div><br>" # CivitAI file names and errors are remote text: shown as text
                         yield msg + model_output
                         download_civit_model(model_url, model_name, model_path, model_type, civit_token,
                                              base_model=model_base, model_id=int(model_id or 0), version_id=int(version_id or 0),
