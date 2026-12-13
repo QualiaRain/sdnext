@@ -141,6 +141,9 @@ def run_modelmerger(id_task, **kwargs):  # pylint: disable=unused-argument
     metadata = None
     if kwargs.get("save_metadata", False):
         metadata = {"format": "pt", "sd_merge_models": {}}
+        for checkpoint_info in [primary_model_info, secondary_model_info, tertiary_model_info]:
+            if checkpoint_info:
+                checkpoint_info.calculate_shorthash() # the recipe needs the source hashes, which may not have been calculated yet
         merge_recipe = {
             "type": "SDNext",  # indicate this model was merged with webui's built-in merger
             "primary_model_hash": primary_model_info.sha256,
