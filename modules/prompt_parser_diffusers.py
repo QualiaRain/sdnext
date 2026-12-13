@@ -104,9 +104,15 @@ class PromptEmbedder:
         if getattr(self.pipe, 'embedding_db', None) is not None:
             self.pipe.embedding_db.embeddings_used.clear() # collected from every prompt encoded below, positive and negative
         seen_prompts = {}
+        seen_schedules = {} # identical batch items parse their schedules once
         # per prompt in batch
         for batchidx, (prompt, negative_prompt) in enumerate(zip(self.prompts, self.negative_prompts, strict=False)):
-            self.prepare_schedule(prompt, negative_prompt)
+            known = seen_schedules.get((prompt, negative_prompt))
+            if known is None:
+                self.prepare_schedule(prompt, negative_prompt)
+                seen_schedules[(prompt, negative_prompt)] = (self.positive_schedule, self.negative_schedule, self.scheduled_prompt)
+            else:
+                self.positive_schedule, self.negative_schedule, self.scheduled_prompt = known
             schedule_key = (
                 tuple(self.positive_schedule) if self.positive_schedule is not None else None,
                 tuple(self.negative_schedule) if self.negative_schedule is not None else None,

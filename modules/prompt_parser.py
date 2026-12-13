@@ -100,6 +100,27 @@ def emphasis_depth(text):
     return deepest
 
 
+def schedulable(text):
+    """False when no scheduled or alternate group can match: brackets are balanced and properly nested and no '[' group holds a ':' or '|' of its own, so the parse would only rebuild the prompt (plain '[word]' de-emphasis)"""
+    stack = []
+    escaped = False
+    for ch in text:
+        if escaped:
+            escaped = False
+        elif ch == '\\':
+            escaped = True
+        elif ch in '([':
+            stack.append(ch)
+            if len(stack) >= 100: # deep nesting stays with the parser
+                return True
+        elif ch == ')' or ch == ']':
+            if not stack or stack.pop() != ('(' if ch == ')' else '['):
+                return True
+        elif ch == '|' or (ch == ':' and stack and stack[-1] == '['):
+            return True
+    return len(stack) > 0
+
+
 def get_learned_conditioning_prompt_schedules(prompts, steps):
     """
     >>> g = lambda p: get_learned_conditioning_prompt_schedules([p], 10)[0]
@@ -172,6 +193,8 @@ def get_learned_conditioning_prompt_schedules(prompts, steps):
 
     def get_schedule(prompt):
         if type(prompt) is str and '[' not in prompt and emphasis_depth(prompt) < 100: # both scheduling rules open with '[', so the parse would only rebuild the prompt; deep nesting stays with the parser, which raises RecursionError on it
+            return [[steps, prompt]]
+        if type(prompt) is str and not schedulable(prompt):
             return [[steps, prompt]]
         try:
             tree = schedule_parser.parse(prompt)
