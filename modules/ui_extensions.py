@@ -107,7 +107,7 @@ def apply_changes(disable_list, update_list, disable_all):
 def check_updates(_id_task, disable_list, search_text, sort_column):
     if shared.cmd_opts.disable_extension_access:
         log.error('Extension: apply changes disallowed because public access is enabled and insecure is not specified')
-        return create_html(search_text, sort_column)
+        return create_html(search_text, sort_column), 'Extension: apply changes disallowed because public access is enabled and insecure is not specified'
     disabled = json.loads(disable_list)
     assert type(disabled) == list, f"wrong disable_list data for apply_and_restart: {disable_list}"
     exts = [ext for ext in extensions.extensions if ext.remote is not None and ext.name not in disabled]
@@ -158,7 +158,7 @@ def sanize_dirname(dirname: str) -> str:
 def install_extension_from_url(dirname, url, branch_name, search_text, sort_column):
     if shared.cmd_opts.disable_extension_access:
         log.error('Extension: apply changes disallowed because public access is enabled and insecure is not specified')
-        return ['', '']
+        return [create_html(search_text, sort_column), 'Extension: apply changes disallowed because public access is enabled and insecure is not specified']
     url = normalize_git_url(url)
     if not url:
         log.error('Extension: url is not specified')
@@ -170,9 +170,9 @@ def install_extension_from_url(dirname, url, branch_name, search_text, sort_colu
     log.info(f'Installing extension: {url} into {target_dir}')
     if os.path.exists(target_dir):
         log.error(f'Extension: path="{target_dir}" directory already exists')
-        return ['', '']
+        return [create_html(search_text, sort_column), html.escape(f'Extension: path="{target_dir}" directory already exists')]
     if any(normalize_git_url(x.remote) == url for x in extensions.extensions if x.remote is not None):
-        return ['', "Extension with this URL is already installed"]
+        return [create_html(search_text, sort_column), "Extension with this URL is already installed"]
     tmpdir = os.path.join(paths.data_path, "tmp", dirname)
     try:
         import git
@@ -210,7 +210,7 @@ def install_extension_from_url(dirname, url, branch_name, search_text, sort_colu
         # errors.display(e, 'GIT')
         shutil.rmtree(tmpdir, True)
         log.error(f'Error installing extension: {url} {e}')
-        return ['', str(e).replace('\n', '<br>')]
+        return [create_html(search_text, sort_column), str(e).replace('\n', '<br>')]
 
 
 def install_extension(extension_to_install, search_text, sort_column):
@@ -508,32 +508,32 @@ def create_ui():
                 outputs=[],
             )
             refresh_extensions_button.click(
-                fn=call_queue.wrap_gradio_call(refresh_extensions_list, extra_outputs=[gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(refresh_extensions_list, extra_outputs=[gr.update()]),
                 inputs=[search_text, sort_column],
                 outputs=[extensions_table, info],
             )
             install_extension_button.click(
-                fn=call_queue.wrap_gradio_call(install_extension, extra_outputs=[gr.update(), gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(install_extension, extra_outputs=[gr.update()]),
                 inputs=[extension_to_install, search_text, sort_column],
                 outputs=[extensions_table, info],
             )
             uninstall_extension_button.click(
-                fn=call_queue.wrap_gradio_call(uninstall_extension, extra_outputs=[gr.update(), gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(uninstall_extension, extra_outputs=[gr.update()]),
                 inputs=[extension_to_install, search_text, sort_column],
                 outputs=[extensions_table, info],
             )
             update_extension_button.click(
-                fn=call_queue.wrap_gradio_call(update_extension, extra_outputs=[gr.update(), gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(update_extension, extra_outputs=[gr.update()]),
                 inputs=[extension_to_install, search_text, sort_column],
                 outputs=[extensions_table, info],
             )
             search_text.change(
-                fn=call_queue.wrap_gradio_call(search_extensions, extra_outputs=[gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(search_extensions, extra_outputs=[gr.update()]),
                 inputs=[search_text, sort_column],
                 outputs=[extensions_table, info],
             )
             sort_column.change(
-                fn=call_queue.wrap_gradio_call(search_extensions, extra_outputs=[gr.update(), gr.update()]),
+                fn=call_queue.wrap_gradio_call(search_extensions, extra_outputs=[gr.update()]),
                 inputs=[search_text, sort_column],
                 outputs=[extensions_table, info],
             )
