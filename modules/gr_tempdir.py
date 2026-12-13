@@ -86,18 +86,18 @@ def check_tmp_file(gradio, filename):
     # Check resolved output paths (base + specific)
     base_samples = shared.opts.outdir_samples
     base_grids = shared.opts.outdir_grids
-    resolved_paths = [
-        paths.resolve_output_path(base_samples, shared.opts.outdir_txt2img_samples),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_img2img_samples),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_extras_samples),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_control_samples),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_save),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_video),
-        paths.resolve_output_path(base_samples, shared.opts.outdir_init_images),
-        paths.resolve_output_path(base_grids, shared.opts.outdir_txt2img_grids),
-        paths.resolve_output_path(base_grids, shared.opts.outdir_img2img_grids),
-        paths.resolve_output_path(base_grids, shared.opts.outdir_control_grids),
-    ]
+    resolved_paths = [paths.resolve_output_path(base, specific) for base, specific in (
+        (base_samples, shared.opts.outdir_txt2img_samples),
+        (base_samples, shared.opts.outdir_img2img_samples),
+        (base_samples, shared.opts.outdir_extras_samples),
+        (base_samples, shared.opts.outdir_control_samples),
+        (base_samples, shared.opts.outdir_save),
+        (base_samples, shared.opts.outdir_video),
+        (base_samples, shared.opts.outdir_init_images),
+        (base_grids, shared.opts.outdir_txt2img_grids),
+        (base_grids, shared.opts.outdir_img2img_grids),
+        (base_grids, shared.opts.outdir_control_grids),
+    ) if specific or base] # an empty folder with an empty base resolves to '.', the install folder: every file in it would pass
     # Also check base folders directly if set
     if base_samples:
         resolved_paths.append(base_samples)
