@@ -12,6 +12,16 @@ from modules.logger import log
 from modules.api import models, helpers
 
 
+def is_credentials_file(file: str) -> bool: # the secrets file holds the tokens the options api leaves out of its answers, the auth file holds passwords
+    for fn in (shared.opts.secretsfn, shared.cmd_opts.auth_file):
+        try:
+            if fn and os.path.samefile(file, fn): # any spelling, case on case-insensitive disks, links
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def get_js(request: Request):
     file = request.query_params.get("file", None)
     if (file is None) or (len(file) == 0):
@@ -26,6 +36,8 @@ def get_js(request: Request):
     if not os.path.exists(file):
         log.error(f"API: file not found: {file}")
         raise HTTPException(status_code=404, detail=f"file not found: {file}")
+    if is_credentials_file(file):
+        raise HTTPException(status_code=403, detail="file not allowed")
     if ext in ['js', 'mjs']:
         media_type = 'application/javascript'
     elif ext in ['map', 'json']:
