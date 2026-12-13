@@ -289,7 +289,11 @@ def caption_batch(batch_files, batch_folder, batch_str, clip_model, blip_model, 
     job = SideJob('Caption batch') # beside a running request the job state is that request's: this call writes its History entries only
     prompts = []
 
-    load_captioner(clip_model, blip_model)
+    try:
+        load_captioner(clip_model, blip_model)
+    except Exception:
+        job.end()
+        raise
     if write:
         file_mode = 'w' if not append else 'a'
         writer = BatchWriter(os.path.dirname(files[0]), mode=file_mode)
@@ -309,7 +313,7 @@ def caption_batch(batch_files, batch_folder, batch_str, clip_model, blip_model, 
                 prompts.append(prompt)
                 if write:
                     writer.add(file, prompt)
-            except OSError as e:
+            except Exception as e: # a file that fails is skipped, as in the VLM and tagger batches
                 log.error(f'CLIP batch: file="{file}" error={e}')
     if write:
         writer.close()
