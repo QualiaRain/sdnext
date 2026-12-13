@@ -250,12 +250,12 @@ def run_model_modules(model_type:str, model_name:str, custom_name:str,
         modules_sdxl.recipe.lora[lora] = float(strength)
     scheduler = sd_samplers.create_sampler(comp_scheduler, None)
     modules_sdxl.recipe.scheduler = scheduler.__class__.__name__ if scheduler is not None else None
-    if precision == 'fp32':
-        modules_sdxl.recipe.precision = torch.float32
+    if precision == 'fp32': # recipe.dtype: the type modules_sdxl loads, converts, saves and labels the merged model with
+        modules_sdxl.recipe.dtype = torch.float32
     elif precision == 'bf16':
-        modules_sdxl.recipe.precision = torch.bfloat16
+        modules_sdxl.recipe.dtype = torch.bfloat16
     else:
-        modules_sdxl.recipe.precision = torch.float16
+        modules_sdxl.recipe.dtype = torch.float16
 
     modules_sdxl.status = status
     yield from modules_sdxl.merge()
