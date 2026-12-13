@@ -429,24 +429,24 @@ def _do_tagger_locked(image, req):
     if not is_deepbooru:
         original_opts['waifudiffusion_character_threshold'] = shared.opts.waifudiffusion_character_threshold
         original_opts['waifudiffusion_model'] = shared.opts.waifudiffusion_model
-    try:
-        shared.opts.tagger_threshold = req.threshold
-        shared.opts.tagger_max_tags = req.max_tags
-        shared.opts.tagger_include_rating = req.include_rating
-        shared.opts.tagger_sort_alpha = req.sort_alpha
-        shared.opts.tagger_use_spaces = req.use_spaces
-        shared.opts.tagger_escape_brackets = req.escape_brackets
-        shared.opts.tagger_exclude_tags = req.exclude_tags
-        shared.opts.tagger_show_scores = req.show_scores
+    try: # request values for this call only, written to opts.data: --freeze refuses settings edits and would drop them
+        shared.opts.data['tagger_threshold'] = req.threshold
+        shared.opts.data['tagger_max_tags'] = req.max_tags
+        shared.opts.data['tagger_include_rating'] = req.include_rating
+        shared.opts.data['tagger_sort_alpha'] = req.sort_alpha
+        shared.opts.data['tagger_use_spaces'] = req.use_spaces
+        shared.opts.data['tagger_escape_brackets'] = req.escape_brackets
+        shared.opts.data['tagger_exclude_tags'] = req.exclude_tags
+        shared.opts.data['tagger_show_scores'] = req.show_scores
         if not is_deepbooru:
-            shared.opts.waifudiffusion_character_threshold = req.character_threshold
-            shared.opts.waifudiffusion_model = req.model
+            shared.opts.data['waifudiffusion_character_threshold'] = req.character_threshold
+            shared.opts.data['waifudiffusion_model'] = req.model
         tags = tagger.tag(image, model_name='DeepBooru' if is_deepbooru else None)
         scores = parse_tagger_scores(tags) if req.show_scores else None
         return tags, scores
     finally:
         for key, value in original_opts.items():
-            setattr(shared.opts, key, value)
+            shared.opts.data[key] = value
 
 
 # =============================================================================
