@@ -60,6 +60,7 @@ class DeepDanbooru:
         sort_alpha: bool | None = None,
         use_spaces: bool | None = None,
         escape_brackets: bool | None = None,
+        character_threshold: float | None = None, # pylint: disable=unused-argument # passed by the Tagger tab and the default caption to either tagger
     ):
         """Run inference and return formatted tag string.
 
@@ -72,6 +73,7 @@ class DeepDanbooru:
             sort_alpha: Sort tags alphabetically vs by confidence
             use_spaces: Use spaces instead of underscores
             escape_brackets: Escape parentheses/brackets in tags
+            character_threshold: Ignored, DeepBooru has no character threshold
 
         Returns:
             Formatted tag string
