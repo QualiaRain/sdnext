@@ -150,7 +150,7 @@ class PromptsFromFileScript(scripts_manager.Script):
                     setattr(copy_p, k, v)
             proc = process_images(copy_p)
             if checkbox_iterate:
-                p.seed = p.seed + (p.batch_size * p.n_iter)
+                p.seed = p.seed + max(p.batch_size * p.n_iter, args.get('batch_size', p.batch_size) * args.get('n_iter', p.n_iter)) # past the seeds this line used: a line with its own --batch_size or --n_iter makes more images than the request
             all_seeds += proc.all_seeds
             all_prompts += proc.all_prompts
             all_negative += proc.all_negative_prompts
