@@ -34,7 +34,8 @@ class UiLoadsave:
             if getattr(obj, 'do_not_save_to_config', False):
                 return
             saved_value = self.ui_settings.get(key, None)
-            self.ui_defaults[key] = getattr(obj, field)
+            if field != 'value' or key not in self.component_mapping: # a value key shared by several components keeps the default of the first, the one component_mapping holds and Set UI defaults reads
+                self.ui_defaults[key] = getattr(obj, field)
             if saved_value is None:
                 pass
             elif condition and not condition(saved_value):
