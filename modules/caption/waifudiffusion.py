@@ -301,16 +301,15 @@ class WaifuDiffusionTagger:
 
         debug_log(f'WaifuDiffusion predict: matched tags general={general_count} character={character_count} rating={rating_count} total={len(tag_probs)}')
 
-        # Sort tags
-        if sort_alpha:
-            sorted_tags = sorted(tag_probs.keys())
-        else:
-            sorted_tags = [t for t, _ in sorted(tag_probs.items(), key=lambda x: -x[1])]
+        # Sort tags by confidence
+        sorted_tags = [t for t, _ in sorted(tag_probs.items(), key=lambda x: -x[1])]
 
-        # Limit number of tags
+        # Limit number of tags: the most confident ones are kept, also when they are shown in alphabetical order
         if max_tags > 0 and len(sorted_tags) > max_tags:
             sorted_tags = sorted_tags[:max_tags]
             debug_log(f'WaifuDiffusion predict: limited to max_tags={max_tags}')
+        if sort_alpha:
+            sorted_tags = sorted(sorted_tags)
 
         # Format output
         result = []

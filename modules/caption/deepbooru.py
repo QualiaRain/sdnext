@@ -105,13 +105,15 @@ class DeepDanbooru:
             if current.startswith("rating:") and not include_rating:
                 continue
             probability_dict[current] = probability
-        if sort_alpha:
-            tags = sorted(probability_dict)
-        else:
-            tags = [tag for tag, _ in sorted(probability_dict.items(), key=lambda x: -x[1])]
+        tags = [tag for tag, _ in sorted(probability_dict.items(), key=lambda x: -x[1])]
         res = []
         filtertags = {x.strip().replace(' ', '_') for x in exclude_tags.split(",")}
-        for filtertag in [x for x in tags if x not in filtertags]:
+        tags = [x for x in tags if x not in filtertags]
+        if max_tags > 0 and len(tags) > max_tags: # the most confident tags are kept, also when they are shown in alphabetical order
+            tags = tags[:max_tags]
+        if sort_alpha:
+            tags = sorted(tags)
+        for filtertag in tags:
             probability = probability_dict[filtertag]
             tag_outformat = filtertag
             if use_spaces:
@@ -121,8 +123,6 @@ class DeepDanbooru:
             if shared.opts.tagger_show_scores:
                 tag_outformat = f"({tag_outformat}:{probability:.2f})"
             res.append(tag_outformat)
-        if max_tags > 0 and len(res) > max_tags:
-            res = res[:max_tags]
         return ", ".join(res)
 
 
