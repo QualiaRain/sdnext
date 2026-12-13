@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import diffusers
 from modules import shared, shared_items, errors, model_tools, paths
@@ -63,6 +64,11 @@ def match_name(fn: str) -> str:
     return os.path.relpath(path, holder) if holder is not None else fn
 
 
+def has_word(key: str, fn: str) -> bool:
+    """A short family keyword as a word of the name, not a fragment of another word (swan, influx, lensflare): no letter right before or after it, digits may follow (wan2.1, flux1, sd35), and a camel case word counts (FluxDev, myFlux)."""
+    return re.search(rf'(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?i:{re.escape(key)})(?![a-z])', fn) is not None
+
+
 def guess_by_name(fn, current_guess):
     new_guess = None
     path, fn = fn, match_name(fn)
@@ -80,7 +86,7 @@ def guess_by_name(fn, current_guess):
         new_guess = 'Stable Cascade'
     elif 'pixart-sigma' in fn.lower():
         new_guess = 'PixArtSigma'
-    elif 'sana' in fn.lower():
+    elif has_word('sana', fn):
         new_guess = 'Sana'
     elif 'lumina-next' in fn.lower():
         new_guess = 'LuminaNext'
@@ -104,7 +110,7 @@ def guess_by_name(fn, current_guess):
         new_guess = 'Boogu'
     elif 'omnigen' in fn.lower():
         new_guess = 'OmniGen'
-    elif 'sd3' in fn.lower():
+    elif has_word('sd3', fn):
         new_guess = 'Stable Diffusion 3'
     elif 'hidream-o1' in fn.lower():
         new_guess = 'HiDreamO1'
@@ -112,7 +118,7 @@ def guess_by_name(fn, current_guess):
         new_guess = 'HiDream'
     elif 'zeta-chroma' in fn.lower() or 'zetachroma' in fn.lower():
         new_guess = 'ZetaChroma'
-    elif 'chroma' in fn.lower() and 'xl' not in fn.lower():
+    elif has_word('chroma', fn) and 'xl' not in fn.lower():
         new_guess = 'Chroma'
     elif 'bluepixel' in fn.lower():
         new_guess = 'BluePixel'
@@ -122,11 +128,11 @@ def guess_by_name(fn, current_guess):
         new_guess = 'FLUX2Klein'
     elif 'flux.2' in fn.lower():
         new_guess = 'FLUX2'
-    elif 'lens' in fn.lower():
+    elif has_word('lens', fn):
         new_guess = 'Lens'
     elif 'ultraflux' in fn.lower():
         new_guess = 'UltraFlux'
-    elif 'flux' in fn.lower() or 'flex.1' in fn.lower():
+    elif has_word('flux', fn) or 'flex.1' in fn.lower():
         size = round(os.path.getsize(path) / 1024 / 1024) if os.path.isfile(path) else 0
         if size > 11000 and size < 16000:
             log.warning(f'Model detected as FLUX UNET model, but attempting to load a base model: file="{path}" size={size} MB')
@@ -145,13 +151,13 @@ def guess_by_name(fn, current_guess):
         new_guess = 'MiniMaxH3Image'
     elif 'minimax' in fn.lower():
         new_guess = 'MiniMaxH3'
-    elif 'wan' in fn.lower():
+    elif has_word('wan', fn):
         new_guess = 'WanAI'
     if 'chronoedit' in fn.lower():
         new_guess = 'ChronoEdit'
     elif 'fibo-2' in fn.lower() or 'fibo2' in fn.lower():
         new_guess = 'BriaFibo2'
-    elif 'bria' in fn.lower() or 'fibo' in fn.lower():
+    elif has_word('bria', fn) or has_word('fibo', fn):
         new_guess = 'BriaFibo'
     elif 'qwen-image-2.1' in fn.lower() or 'qwen_image_2.1' in fn.lower() or 'qwen_image_2_1' in fn.lower():
         new_guess = 'Qwen21'
