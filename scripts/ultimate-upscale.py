@@ -9,6 +9,9 @@ from modules.shared import opts, state
 from modules.logger import log
 
 elem_id = "ultimateupscale"
+target_size_types = ["Default", "Custom", "Rescale"]
+seams_fix_types = ["None", "Band pass", "Half tile offset pass", "Half tile with intersections"]
+redraw_modes = ["Linear", "Chess", "None"]
 
 class USDUMode(Enum):
     LINEAR = 0
@@ -414,9 +417,6 @@ class UltimateSDUpscaleScript(scripts_manager.Script):
 
     def ui(self, is_img2img): # pylint: disable=unused-argument
         elem_id_prefix = f"{self.parent}_{elem_id}"
-        target_size_types = ["Default", "Custom", "Rescale"]
-        seams_fix_types = ["None", "Band pass", "Half tile offset pass", "Half tile with intersections"]
-        redraw_modes = ["Linear", "Chess", "None"]
 
         with gr.Row():
             gr.HTML('<a href="https://github.com/Coyote-A/ultimate-upscale-for-automatic1111/wiki">&nbsp SD Ultimate Upscale</a><br>')
@@ -476,6 +476,17 @@ class UltimateSDUpscaleScript(scripts_manager.Script):
 
         if p.init_images is None or len(p.init_images) == 0: # Dont run on t2i
             return None
+        choices = {'Redraw upscaler': [x.name for x in shared.sd_upscalers], 'Redraw mode': redraw_modes, 'Seams fix': seams_fix_types, 'Target size': target_size_types}
+        values = {'Redraw upscaler': upscaler_index, 'Redraw mode': redraw_mode, 'Seams fix': seams_fix_type, 'Target size': target_size_type}
+        for label, value in values.items(): # the dropdowns give indexes; an api client may send the names that script-info lists, and the api fills missing args with them
+            if isinstance(value, str):
+                names = [x.lower() for x in choices[label]]
+                if value.lower() not in names:
+                    shared.state.error = f'SD Ultimate Upscale: {label}="{value}" unknown, choices={choices[label]}'
+                    log.error(shared.state.error)
+                    return Processed(p, [], p.seed, shared.state.error)
+                values[label] = names.index(value.lower())
+        upscaler_index, redraw_mode, seams_fix_type, target_size_type = values.values()
 
         # Init
         processing.fix_seed(p)
