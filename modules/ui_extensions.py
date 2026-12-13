@@ -35,8 +35,16 @@ re_snake_case = re.compile(r'_(?=[a-zA-z0-9])')
 re_camelCase = re.compile(r'(?<=[a-z])([A-Z])')
 
 
+def same_repo_url(url: str) -> str:
+    return url.strip().removesuffix('/').removesuffix('.git')
+
+
 def get_installed(ext):
-    installed = [e for e in extensions.extensions if (e.remote or '').startswith(ext['url'].replace('.git', ''))]
+    url = same_repo_url(ext['url'])
+    if url == '': # entry of an installed extension without a remote: match it by folder name
+        installed = [e for e in extensions.extensions if e.remote is None and e.name == ext.get('name')]
+    else: # the same repository, not every remote that starts with this url
+        installed = [e for e in extensions.extensions if e.remote is not None and same_repo_url(e.remote) == url]
     return installed[0] if len(installed) > 0 else None
 
 
