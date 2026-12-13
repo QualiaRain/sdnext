@@ -415,13 +415,13 @@ def create_html(search_text, sort_column):
             version_code = f"""<div class="version" style="background: {"--input-border-color-focus" if update_available else "inherit"}">{ext['version']}</div>"""
             folder_name = installed.name if ext.get('url') else ext.get("name", "unknown") # the loader disables by folder name, which an index entry's name need not be; an entry without a url is the folder itself
             enabled_code = f"""<input class="gr-check-radio gr-checkbox" style="display:block;margin:auto;width:fit-content;" name="enable_{html.escape(folder_name)}" type="checkbox" {'checked="checked"' if ext.get("enabled", False) else ''}>"""
-            masked_path = html.escape(ext.get("path", "").replace('\\', '/'))
+            masked_path = html.escape(json.dumps(ext.get("path", "").replace('\\', '/'))) # a JS string literal: the browser decodes the html escapes before it runs the handler
             if not ext['is_builtin']:
-                install_code = f"""<button onclick="uninstall_extension(this, '{masked_path}')" class="lg secondary gradio-button custom-button extension-button">uninstall</button>"""
+                install_code = f"""<button onclick="uninstall_extension(this, {masked_path})" class="lg secondary gradio-button custom-button extension-button">uninstall</button>"""
             if update_available:
-                install_code += f"""<button onclick="update_extension(this, '{masked_path}')" class="lg secondary gradio-button custom-button extension-button">update</button>"""
+                install_code += f"""<button onclick="update_extension(this, {masked_path})" class="lg secondary gradio-button custom-button extension-button">update</button>"""
         else:
-            install_code = f"""<button onclick="install_extension(this, '{html.escape(ext.get('url', ''))}')" class="lg secondary gradio-button custom-button extension-button">install</button>"""
+            install_code = f"""<button onclick="install_extension(this, {html.escape(json.dumps(ext.get('url', '')))})" class="lg secondary gradio-button custom-button extension-button">install</button>"""
         tags_text = ", ".join([f"<span class='extension-tag'>{x}</span>" for x in tags])
         if ext.get('status', None) is None or type(ext['status']) == str: # old format
             ext['status'] = 0
