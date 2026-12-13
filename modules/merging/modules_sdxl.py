@@ -182,6 +182,7 @@ def load_lora(pipe: diffusers.StableDiffusionXLPipeline, override: dict | None =
         return
     names = []
     weights = []
+    loaded = {}
     pipe.unfuse_lora()
     pipe.unload_lora_weights()
     loras = override or recipe.lora
@@ -197,8 +198,11 @@ def load_lora(pipe: diffusers.StableDiffusionXLPipeline, override: dict | None =
             pipe.load_lora_weights(fn, name)
             names.append(name) # only a loaded LoRA: set_adapters fails on a name that is not loaded
             weights.append(weight)
+            loaded[lora] = weight
         except Exception as e:
             yield msg(f'lora: {e}')
+    if not override: # the run's own LoRA list, not a caller's override
+        recipe.lora = loaded # the saved recipe metadata lists only the LoRAs that loaded and were fused
     if len(names) > 0:
         pipe.set_adapters(adapter_names=names, adapter_weights=weights)
         pipe.fuse_lora(adapter_names=names, lora_scale=fuse or recipe.fuse, components=["unet", "text_encoder", "text_encoder_2"])
