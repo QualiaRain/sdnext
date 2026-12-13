@@ -40,6 +40,8 @@ def same_repo_url(url: str) -> str:
 
 
 def get_installed(ext):
+    if ext.get('installed_path'): # entry built from an installed folder: that folder, not the first one with the same remote
+        return next((e for e in extensions.extensions if e.path == ext['installed_path']), None)
     url = same_repo_url(ext['url'])
     if url == '': # entry of an installed extension without a remote: match it by folder name
         installed = [e for e in extensions.extensions if e.remote is None and e.name == ext.get('name')]
@@ -75,6 +77,7 @@ def list_extensions():
             "added": ext.ctime,
             "created": ext.ctime,
             "updated": ext.mtime,
+            "installed_path": ext.path,
         }
         if ext.name not in exclude_extensions:
             extensions_list.append(entry)
