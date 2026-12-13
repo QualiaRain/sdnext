@@ -3,6 +3,7 @@ Additional params for Text-to-Video
 <https://huggingface.co/docs/diffusers/api/pipelines/text_to_video>
 """
 
+import os
 import gradio as gr
 from modules import scripts_manager, processing, shared, video, sd_models, modelloader
 from modules.logger import log
@@ -64,8 +65,9 @@ class ModelScopeScript(scripts_manager.Script):
             checkpoint = sd_models.get_closest_checkpoint_match(model['path'])
             if checkpoint is None:
                 log.debug(f'Text2Video downloading: model={model["path"]}')
-                checkpoint = modelloader.download_diffusers_model(hub_id=model['path'])
+                modelloader.download_diffusers_model(hub_id=model['path']) # returns the download folder, not a checkpoint: look the model up again once it is listed
                 sd_models.list_models()
+                checkpoint = sd_models.get_closest_checkpoint_match(os.path.join(os.path.basename(shared.opts.diffusers_dir), model['path']), local=True) or sd_models.get_closest_checkpoint_match(model['path']) # listed under the diffusers folder name; the bare repo id is found only by the hub search, which auto-download off skips
             if checkpoint is None:
                 log.error(f'Text2Video: failed to find model={model["path"]}')
                 return None
