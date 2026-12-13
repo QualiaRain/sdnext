@@ -204,6 +204,7 @@ def save_files(js_data, files, html_info, index):
             files = []
     filenames = []
     fullfns = []
+    zip_entries = [] # (file, name in zip): filenames also holds the .txt names, which fullfns leaves out
     for image_index, filedata in enumerate(files, start_index):
         is_grid = image_index < p.index_of_first_image # pylint: disable=no-member
         i = 0 if is_grid else (image_index - p.index_of_first_image) # pylint: disable=no-member
@@ -225,6 +226,7 @@ def save_files(js_data, files, html_info, index):
             tgt_filename = os.path.join(destination, os.path.basename(fullfn))
             relfn = os.path.relpath(tgt_filename, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))
             filenames.append(relfn)
+            zip_entries.append((fullfn, relfn))
             if not os.path.exists(tgt_filename):
                 try:
                     shutil.copy(fullfn, destination)
@@ -265,18 +267,20 @@ def save_files(js_data, files, html_info, index):
             filename = os.path.relpath(fullfn, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))
             filenames.append(filename)
             fullfns.append(fullfn)
+            zip_entries.append((fullfn, filename))
             if txt_fullfn:
                 filenames.append(os.path.basename(txt_fullfn))
+                zip_entries.append((txt_fullfn, os.path.relpath(txt_fullfn, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))))
                 # fullfns.append(txt_fullfn)
             script_callbacks.image_save_btn_callback(filename)
     if shared.opts.samples_save_zip and len(fullfns) > 1:
         zip_filepath = os.path.join(paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save), "images.zip")
         from zipfile import ZipFile
         with ZipFile(zip_filepath, "w") as zip_file:
-            for i in range(len(fullfns)):
-                if os.path.isfile(fullfns[i]):
-                    with open(fullfns[i], mode="rb") as f:
-                        zip_file.writestr(filenames[i], f.read())
+            for zip_fullfn, zip_name in zip_entries:
+                if os.path.isfile(zip_fullfn):
+                    with open(zip_fullfn, mode="rb") as f:
+                        zip_file.writestr(zip_name, f.read())
         fullfns.insert(0, zip_filepath)
     return gr.File.update(value=fullfns, visible=True), plaintext_to_html(f"Saved: {filenames[0] if len(filenames) > 0 else 'none'}", ['performance'])
 
