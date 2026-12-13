@@ -166,7 +166,7 @@ def init_api():
         return JSONResponse(obj)
 
     shared.api.add_api_route("/sdapi/v1/network", get_network, methods=["GET"])
-    shared.api.add_api_route("/sdapi/v1/network/thumb", get_thumb, methods=["GET"], auth=False)
+    shared.api.add_api_route("/sdapi/v1/network/thumb", get_thumb, methods=["GET"]) # serves any image below the allowed folders, saved outputs included: card images send the login cookie
     shared.api.add_api_route("/sdapi/v1/network/preview", get_preview, methods=["GET"], auth=False)
     shared.api.add_api_route("/sdapi/v1/network/metadata", get_metadata, methods=["GET"])
     shared.api.add_api_route("/sdapi/v1/network/info", get_info, methods=["GET"])
