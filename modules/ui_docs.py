@@ -1,4 +1,5 @@
 import os
+import errno
 import time
 import gradio as gr
 from installer import install
@@ -178,7 +179,10 @@ def search_docs(search_term):
 
 def get_github_page(page):
     try:
-        with open(os.path.join('wiki', f'{page}.md'), encoding='utf-8') as f:
+        fn = os.path.join('wiki', f'{page}.md')
+        if any(c in f'{page}' for c in '/\\\x00') or os.path.dirname(os.path.abspath(fn)) != os.path.abspath('wiki'): # a plain page name only: no path that leaves the wiki folder
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), fn)
+        with open(fn, encoding='utf-8') as f:
             content = f.read()
             log.debug(f'Search wiki: page="{page}" size={len(content)}')
     except Exception as e:
