@@ -157,7 +157,7 @@ class History:
             for older in self.latents:
                 if older is not item:
                     older.images = None
-        if self.count >= shared.opts.latent_history:
+        while self.count > max(shared.opts.latent_history, 0): # also trims to a lowered size
             self.latents.pop()
         log.debug(f'History: len={self.count} add={item}')
 
