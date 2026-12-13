@@ -8,7 +8,7 @@ import time
 import json
 import collections
 from PIL import Image
-from modules import shared, paths, modelloader, hashes
+from modules import shared, paths, modelloader, hashes, files_cache
 from modules.logger import log
 from modules.json_helpers import writefile
 
@@ -149,7 +149,8 @@ def list_models(initial: bool = False):
     new_list: dict[str, CheckpointInfo] = {} # built aside and swapped in at the end: a request that reads the lists during a refresh sees the previous content
     new_aliases: dict[str, CheckpointInfo] = {}
     ext_filter = [".safetensors"]
-    model_list = list(modelloader.load_models(model_path=model_path, model_url=None, command_path=shared.opts.ckpt_dir, ext_filter=ext_filter, download_name=None, ext_blacklist=[".vae.ckpt", ".vae.safetensors"]))
+    model_list = list(modelloader.load_models(model_path=model_path, model_url=None, command_path=shared.opts.ckpt_dir, ext_filter=ext_filter, download_name=None, ext_blacklist=[".vae.ckpt", ".vae.safetensors"], recursive=files_cache.not_hidden))
+    model_list = [fn for fn in model_list if files_cache.not_hidden(fn)] # hidden files (macOS ._name copies) and hidden folders (.Trash, .cache) are no models
     safetensors_list = []
     for filename in sorted(model_list, key=str.lower):
         checkpoint_info = CheckpointInfo(filename)

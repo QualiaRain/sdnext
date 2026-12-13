@@ -409,7 +409,7 @@ def load_file_from_url(url: str, *, model_dir: str, progress: bool = True, file_
         return None
 
 
-def load_models(model_path: str, model_url: str | None = None, command_path: str | None = None, ext_filter=None, download_name=None, ext_blacklist=None) -> list:
+def load_models(model_path: str, model_url: str | None = None, command_path: str | None = None, ext_filter=None, download_name=None, ext_blacklist=None, recursive: files_cache.RecursiveType = True) -> list:
     """
     A one-and done loader to try finding the desired models in specified directories.
     @param download_name: Specify to download from model_url immediately.
@@ -422,7 +422,7 @@ def load_models(model_path: str, model_url: str | None = None, command_path: str
     places = [x for x in list(set([model_path, command_path])) if x is not None] # noqa:C405
     output = []
     try:
-        output:list = [*files_cache.list_files(*places, ext_filter=ext_filter, ext_blacklist=ext_blacklist)]
+        output:list = [*files_cache.list_files(*places, ext_filter=ext_filter, ext_blacklist=ext_blacklist, recursive=recursive)]
         if model_url is not None and len(output) == 0:
             if download_name is not None:
                 dl = load_file_from_url(model_url, model_dir=places[0], progress=True, file_name=download_name)
