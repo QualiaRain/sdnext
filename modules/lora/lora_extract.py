@@ -211,6 +211,7 @@ def make_lora(fn, maxrank, auto_rank, rank_ratio, modules, overwrite):
         else:
             msg = f'LoRA extract: fn="{fn}" file exists'
             log.warning(msg)
+            shared.state.end(jobid)
             yield msg
             return
 
@@ -258,7 +259,7 @@ def create_ui():
 
         auto_rank.change(fn=lambda x: gr_show(x), inputs=[auto_rank], outputs=[rank_ratio])
         extract.click(
-            fn=wrap_gradio_gpu_call(make_lora, extra_outputs=[], name='LoRA'),
+            fn=wrap_gradio_gpu_call(lambda *args: list(make_lora(*args)), extra_outputs=[], name='LoRA'), # list: the generator runs while the click holds the queue, not after the wrapper released it
             inputs=[filename, rank, auto_rank, rank_ratio, modules, overwrite],
             outputs=[status]
         )
