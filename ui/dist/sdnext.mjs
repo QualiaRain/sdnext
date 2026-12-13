@@ -12656,7 +12656,8 @@ async function onAfterUiUpdateCallback() {
     settingSearchValue = value;
     getSettingsTabs().forEach((section) => {
       section.querySelectorAll(".dirtyable").forEach((setting) => {
-        const visible = setting.innerText.toLowerCase().includes(value) || setting.id.toLowerCase().includes(value);
+        const key = (setting.querySelector('[id^="setting_"]')?.id || "").toLowerCase().replace(/^setting_/, "");
+        const visible = setting.innerText.toLowerCase().includes(value) || key.includes(value.replace(/^setting_/, ""));
         const parent2 = setting.closest(".settings_section");
         if (!visible) parent2.style.display = "none";
         else parent2.style.removeProperty("display");

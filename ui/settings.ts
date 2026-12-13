@@ -229,7 +229,8 @@ async function onAfterUiUpdateCallback() {
     settingSearchValue = value;
     getSettingsTabs().forEach((section) => {
       section.querySelectorAll('.dirtyable').forEach((setting) => {
-        const visible = setting.innerText.toLowerCase().includes(value) || setting.id.toLowerCase().includes(value);
+        const key = (setting.querySelector('[id^="setting_"]')?.id || '').toLowerCase().replace(/^setting_/, ''); // the group itself has only an automatic gradio id
+        const visible = setting.innerText.toLowerCase().includes(value) || key.includes(value.replace(/^setting_/, ''));
         const parent = setting.closest('.settings_section');
         if (!visible) parent.style.display = 'none';
         else parent.style.removeProperty('display');
