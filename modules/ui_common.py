@@ -241,6 +241,7 @@ def save_files(js_data, files, html_info, index):
                     filename_txt = f"{os.path.splitext(tgt_filename)[0]}.txt"
                     with open(filename_txt, "w", encoding="utf8") as file:
                         file.write(f"{info}\n")
+                    zip_entries.append((filename_txt, os.path.relpath(filename_txt, base)))
                     log.debug(f'Save: text="{filename_txt}"')
                 except Exception as e:
                     log.warning(f'Image description save failed: {filename_txt} {e}')
