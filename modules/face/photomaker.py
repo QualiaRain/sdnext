@@ -53,6 +53,9 @@ def photo_maker(p: processing.StableDiffusionProcessing, app, model: str, input_
     original_pipeline = shared.sd_model # backup current pipeline definition
     # orig_pipeline = shared.sd_model # backup current pipeline definition
     shared.sd_model = sd_models.switch_pipe(PhotoMakerStableDiffusionXLPipeline, shared.sd_model)
+    import copy
+    shared.sd_model.tokenizer = copy.deepcopy(shared.sd_model.tokenizer) # the adapter adds the trigger word to the tokenizers: keep it off the ones the original pipeline shares, where its new id is past the text encoder's embeddings
+    shared.sd_model.tokenizer_2 = copy.deepcopy(shared.sd_model.tokenizer_2)
     shared.sd_model.restore_pipeline = restore_pipeline
     # sd_models.copy_diffuser_options(shared.sd_model, orig_pipeline) # copy options from original pipeline
     sd_models.set_diffuser_options(shared.sd_model) # set all model options such as fp16, offload, etc.
