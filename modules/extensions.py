@@ -195,7 +195,8 @@ class Extension:
         except Exception:
             self.can_update = False
             return
-        for fetch in repo.remote().fetch(dry_run=True):
+        dry_run = os.path.exists(os.path.join(repo.git_dir, 'FETCH_HEAD')) # gitpython reads FETCH_HEAD after the fetch: a dry run does not write it and a plain clone has none, so fetch for real once
+        for fetch in repo.remote().fetch(dry_run=dry_run):
             if fetch.flags != fetch.HEAD_UPTODATE:
                 self.can_update = True
                 self.status = "new commits"
