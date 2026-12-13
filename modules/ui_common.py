@@ -114,6 +114,7 @@ def infotext_to_html(text):
 
 def delete_files(js_data, files, all_files, index):
     from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
+    from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the names come from the client
     try:
         data = json.loads(js_data)
     except Exception:
@@ -134,7 +135,7 @@ def delete_files(js_data, files, all_files, index):
     for _image_index, filedata in enumerate(files, start_index):
         try:
             fn = os.path.normpath(filedata['name'])
-            if reference_dir in fn or is_credentials_file(fn):
+            if reference_dir in fn or is_credentials_file(fn) or not check_tmp_file(shared.demo, fn):
                 log.warning(f'Delete: file="{fn}" not allowed')
                 continue
             if os.path.exists(fn) and os.path.isfile(fn):
