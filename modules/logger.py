@@ -183,6 +183,7 @@ def setup_logging(debug=None, trace=None, filename=None):
             except Exception:
                 pass
             record.msg = msg
+            record.args = () # msg is already formatted: format() would apply the % arguments a second time
             try:
                 formatted = self.format(record)
                 self.buffer.append(formatted)
