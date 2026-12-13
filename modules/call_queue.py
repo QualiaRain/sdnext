@@ -4,6 +4,7 @@ import html
 import threading
 import time
 from contextlib import contextmanager
+from queue import SimpleQueue
 from modules import shared, progress, errors, timer
 from modules.logger import log
 
@@ -114,6 +115,33 @@ def wrap_queued_call(func):
             res = func(*args, **kwargs)
         return res
     f.queued = True # an option onchange wrapped this way waits for the generation queue: the options api runs such a change in the pool of queued requests
+    return f
+
+
+def wrap_queued_generator(func):
+    """Queue a generator handler, such as a click that shows its status as it goes: the generator runs to its end in one thread that holds the queue, and its items are passed on as they come.
+    A queue held across its steps would not do: Gradio runs each step in a pool thread that serves other calls in between, so the holder would be the wrong thread."""
+    def f(*args, **kwargs):
+        if holds_queue() or getattr(_reentry, 'held', False): # called by the request that holds the queue: waiting for it would wait for itself
+            yield from func(*args, **kwargs)
+            return
+        items = SimpleQueue()
+        def run():
+            try:
+                with Queue():
+                    for item in func(*args, **kwargs):
+                        items.put((True, item))
+                items.put((False, None))
+            except BaseException as e: # raised by the handler below, as the generator itself would
+                items.put((False, e))
+        threading.Thread(target=run, name=f'queued-{func.__name__}', daemon=True).start()
+        while True:
+            more, item = items.get()
+            if not more:
+                if item is not None:
+                    raise item
+                return
+            yield item
     return f
 
 

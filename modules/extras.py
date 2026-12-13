@@ -9,6 +9,7 @@ import gradio as gr
 import safetensors.torch
 from modules.merging import merge, merge_utils, modules_sdxl
 from modules import shared, images, sd_models, sd_vae, sd_samplers, devices
+from modules.call_queue import wrap_queued_generator
 from modules.logger import log
 
 
@@ -193,6 +194,7 @@ def run_modelmerger(id_task, **kwargs):  # pylint: disable=unused-argument
     return [*[gr.Dropdown.update(choices=sd_models.checkpoint_titles()) for _ in range(4)], f"Model saved to {output_modelname}"]
 
 
+@wrap_queued_generator # waits for a running generation: the merge unloads and replaces the model and begins its own job
 def run_model_modules(model_type:str, model_name:str, custom_name:str,
                       comp_unet:str, comp_vae:str, comp_te1:str, comp_te2:str,
                       precision:str, comp_scheduler:str, comp_prediction:str,
