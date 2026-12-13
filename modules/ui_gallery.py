@@ -18,6 +18,21 @@ def media_allowed(fn):
     return any(folder in resolved.parents for folder in helpers.allowed_folders(tuple(shared.demo.allowed_paths)))
 
 
+def in_gallery_folders(fn):
+    """The file is below a folder the gallery tab lists (the folders of /sdapi/v1/browser/folders), by absolute or resolved path"""
+    from modules.paths import resolve_output_path
+    base_samples, base_grids = shared.opts.outdir_samples, shared.opts.outdir_grids
+    folders = [base_samples, base_grids, os.path.join('models', 'Reference'), *shared.opts.browser_folders.split(',')]
+    folders += [resolve_output_path(base_samples, getattr(shared.opts, key)) for key in ('outdir_txt2img_samples', 'outdir_img2img_samples', 'outdir_control_samples', 'outdir_extras_samples', 'outdir_save', 'outdir_video', 'outdir_init_images')]
+    folders += [resolve_output_path(base_grids, getattr(shared.opts, key)) for key in ('outdir_txt2img_grids', 'outdir_img2img_grids', 'outdir_control_grids')]
+    absolute, resolved = Path(os.path.abspath(fn)), Path(fn).resolve()
+    for folder in folders:
+        folder = folder.strip()
+        if folder and (Path(os.path.abspath(folder)) in absolute.parents or Path(folder).resolve() in resolved.parents):
+            return True
+    return False
+
+
 def read_media(fn):
     fn = unquote(fn).replace('%3A', ':')
     if not os.path.isfile(fn) or not media_allowed(fn): # the same answer for a file outside the allowed folders as for a missing one
@@ -51,7 +66,8 @@ def read_media(fn):
         ]
     else:  # image
         image = Image.open(fn)
-        image.already_saved_as = fn
+        if in_gallery_folders(fn): # shown and registered as the file itself, which the gallery delete then accepts; any other allowed file is shown through a temp copy, the name comes from the client
+            image.already_saved_as = fn
         geninfo, _items = images.read_info_from_image(image)
         info_html = f'''
             <p>Image <b>{image.width} x {image.height}</b>
