@@ -329,6 +329,8 @@ def process_hires(p: processing.StableDiffusionProcessing, output):
     if p.enable_hr:
         jobid = shared.state.begin('Hires')
         p.is_hr_pass = True
+        if isinstance(p.hr_upscaler, str) and p.hr_upscaler.lower() == 'none':
+            p.hr_upscaler = 'None' # the upscaler lookup matches names in any case: so does the test for no upscaler
         if hasattr(p, 'init_hr'):
             p.init_hr(p.hr_scale, p.hr_upscaler, force=p.hr_force)
         else:
