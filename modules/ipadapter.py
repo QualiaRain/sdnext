@@ -170,10 +170,18 @@ def unapply(pipe, unload: bool = False): # pylint: disable=arguments-differ
             module = pipe.transformer
         else:
             module = None
+        saved = getattr(module, 'ip_adapter_saved_processors', None) if module is not None else None
+        if saved is not None:
+            module.ip_adapter_saved_processors = None
+            if set(saved) != set(module.attn_processors):
+                saved = None
         if module is not None and getattr(getattr(module, 'config', None), 'encoder_hid_dim_type', None) == 'ip_image_proj':
             module.encoder_hid_proj = None
             module.config.encoder_hid_dim_type = None # the forward demands image_embeds while this is set
-            module.set_default_attn_processor()
+            if saved is None:
+                module.set_default_attn_processor()
+        if saved is not None: # the processors apply() kept: set_default_attn_processor would install the legacy AttnProcessor on every layer
+            module.set_attn_processor(dict(saved))
     except Exception as e:
         log.error(f'IP adapter unapply: {e}')
     if stripped:
@@ -406,6 +414,9 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         if shared.opts.offline_mode:
             kwargs["local_files_only"] = True
         stripped = group_offload_strip(pipe)
+        unet = getattr(pipe, 'unet', None)
+        if unet is not None and hasattr(unet, 'attn_processors') and not any(type(proc).__name__.startswith('IPAdapter') for proc in unet.attn_processors.values()):
+            unet.ip_adapter_saved_processors = unet.attn_processors # restored by unapply
         pipe.load_ip_adapter(repos, **kwargs)
         adapters_loaded = names
         if hasattr(p, 'ip_adapter_layers'):
