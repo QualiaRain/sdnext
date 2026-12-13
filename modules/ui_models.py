@@ -1,4 +1,5 @@
 import os
+import json
 import inspect
 from datetime import datetime
 from html import escape
@@ -100,7 +101,7 @@ def create_models_table(rows: list | None = None):
                     <td data-sort-value="{size}">{size:.3f} GB</td>
                     <td data-sort-value="{mtime_sort}">{mtime}</td>
                     <td data-sort-value="{hash_name.lower()}">{hash_name}</td>
-                    <td style="cursor:pointer;" onclick="deleteFile('{escape(str(row.path))}')">\uf530</td>
+                    <td style="cursor:pointer;" onclick="deleteFile({escape(json.dumps(str(row.path)))})">\uf530</td>
                 </tr>
             """
         except Exception as e:
