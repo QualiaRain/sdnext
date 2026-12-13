@@ -1,6 +1,7 @@
 import threading
 from fastapi.exceptions import HTTPException
 from fastapi.responses import Response
+from fastapi import Query
 from modules import shared
 from modules.logger import log
 from modules.api import models, helpers
@@ -178,7 +179,7 @@ def get_extra_network_detail(page: str, name: str):
             }
     return {}
 
-def get_extra_network_details(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None, offset: int = 0, limit: int = 50): # pylint: disable=redefined-builtin
+def get_extra_network_details(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None, offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=0)): # pylint: disable=redefined-builtin
     """Batch-fetch full detail for extra network items with optional filtering and pagination."""
     from datetime import datetime
     matched = []
