@@ -209,12 +209,15 @@ class APIGenerate:
             for key, value in getattr(img2imgreq, "extra", {}).items():
                 setattr(p, key, value)
             jobid = shared.state.begin('API-IMG', api=True)
+            no_init_image = False
             try:
                 script_args = script.init_script_args(p, img2imgreq, self.default_script_arg_img2img, selectable_scripts, selectable_script_idx, script_runner)
                 p.script_args = tuple(script_args) # Need to pass args as tuple here
                 if selectable_scripts is not None:
+                    had_init_image = len(getattr(p, 'init_images', None) or []) > 0 # read before run: FreeScale and PixelSmith move the image into task_args and clear p.init_images
                     processed = scripts_manager.scripts_img2img.run(p, *script_args) # Need to pass args as list here
-                    if processed is None: # a script that returns None leaves the generation to the main pass, as the ui runs it
+                    no_init_image = processed is None and not had_init_image and len(getattr(p, 'init_images', None) or []) == 0 # the main pass would run txt2img: the request had no image and the script brought none
+                    if processed is None and not no_init_image: # a script that returns None leaves the generation to the main pass, as the ui runs it
                         processed = process_images(p)
                 else:
                     processed = process_images(p)
@@ -226,6 +229,8 @@ class APIGenerate:
         if processed is None or processed.images is None or len(processed.images) == 0:
             if error:
                 raise HTTPException(status_code=500, detail=error)
+            if no_init_image: # answered after the script's after(), which restores what its run() changed on the model
+                return JSONResponse(status_code=400, content={"error": "Init image is none"})
             b64images = []
         else:
             b64images = list(map(helpers.encode_pil_to_base64, processed.images)) if send_images else []
