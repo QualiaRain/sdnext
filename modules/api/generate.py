@@ -73,6 +73,8 @@ class APIGenerate:
             request.script_args = [
                 request.face.mode,
                 request.face.source_images,
+                'ReSwapper 256 0.2', # reswapper_model and reswapper_original: not in the request, ui defaults keep the args in the order of the face script run()
+                False,
                 request.face.ip_model,
                 request.face.ip_override_sampler,
                 request.face.ip_cache_model,
@@ -81,6 +83,7 @@ class APIGenerate:
                 request.face.id_strength,
                 request.face.id_conditioning,
                 request.face.id_cache,
+                'PhotoMaker v2', # pm_model: not in the request, ui default
                 request.face.pm_trigger,
                 request.face.pm_strength,
                 request.face.pm_start,

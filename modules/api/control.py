@@ -142,6 +142,8 @@ class APIControl:
             req.script_args = [
                 req.face.mode,
                 req.face.source_images,
+                'ReSwapper 256 0.2', # reswapper_model and reswapper_original: not in the request, ui defaults keep the args in the order of the face script run()
+                False,
                 req.face.ip_model,
                 req.face.ip_override_sampler,
                 req.face.ip_cache_model,
@@ -150,6 +152,7 @@ class APIControl:
                 req.face.id_strength,
                 req.face.id_conditioning,
                 req.face.id_cache,
+                'PhotoMaker v2', # pm_model: not in the request, ui default
                 req.face.pm_trigger,
                 req.face.pm_strength,
                 req.face.pm_start,
