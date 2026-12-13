@@ -42,7 +42,9 @@ class WeightClass:
         self.re_basin = kwargs.get("re_basin", False)
         self.ratioDict = {}
         for key, value in kwargs.items():
-            if isinstance(value, list) or (key.lower() not in ["alpha", "beta"]):
+            if key.lower() in ["alpha", "beta"] and isinstance(value, list) and len(value) > 1 and all(isinstance(v, (int, float)) for v in value):
+                self.ratioDict[key.lower()] = [value]  # one block weight vector from the manual block fields
+            elif isinstance(value, list) or (key.lower() not in ["alpha", "beta"]):
                 self.ratioDict[key.lower()] = value
             else:
                 self.ratioDict[key.lower()] = [value]
@@ -60,6 +62,9 @@ class WeightClass:
                     self.ratioDict[key] = interpolate(value, self.ratioDict.get(key + "_lambda", 0))
                 else:
                     self.ratioDict[key] = self.ratioDict[key][0]
+        for key in ["alpha", "beta"]:
+            if isinstance(self.ratioDict.get(key, None), list) and len(self.ratioDict[key]) != self.NUM_TOTAL_BLOCKS + 1:
+                raise ValueError(f"Merge {key} block weights have {len(self.ratioDict[key])} values but the model needs {self.NUM_TOTAL_BLOCKS + 1}: 26 for SD 1.5, 20 for SDXL")
 
     def __call__(self, key, it=0):
         current_bases = {}
@@ -72,24 +77,24 @@ class WeightClass:
         if "model" in key:
 
             if "model.diffusion_model." in key:
-                weight_index = -1
+                weight_index = 0  # index 0 is the base value; other unet keys such as sdxl label_emb use it, as in sd-meh
 
                 re_inp = re.compile(r"\.input_blocks\.(\d+)\.")  # 12
                 re_mid = re.compile(r"\.middle_block\.(\d+)\.")  # 1
                 re_out = re.compile(r"\.output_blocks\.(\d+)\.")  # 12
 
                 if "time_embed" in key:
-                    weight_index = 0  # before input blocks
+                    weight_index = 1  # before input blocks, with the first input block
                 elif ".out." in key:
-                    weight_index = self.NUM_TOTAL_BLOCKS - 1  # after output blocks
+                    weight_index = self.NUM_TOTAL_BLOCKS  # after output blocks, with the last output block
                 elif m := re_inp.search(key):
-                    weight_index = int(m.groups()[0])
+                    weight_index = 1 + int(m.groups()[0])
                 elif re_mid.search(key):
-                    weight_index = self.NUM_INPUT_BLOCKS
+                    weight_index = 1 + self.NUM_INPUT_BLOCKS
                 elif m := re_out.search(key):
-                    weight_index = self.NUM_INPUT_BLOCKS + self.NUM_MID_BLOCK + int(m.groups()[0])
+                    weight_index = 1 + self.NUM_INPUT_BLOCKS + self.NUM_MID_BLOCK + int(m.groups()[0])
 
-                if weight_index >= self.NUM_TOTAL_BLOCKS:
+                if weight_index > self.NUM_TOTAL_BLOCKS:
                     raise ValueError(f"illegal block index {key}")
 
         current_bases = {k: w[weight_index] for k, w in current_bases.items()}
