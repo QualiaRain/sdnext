@@ -5,6 +5,7 @@ options discovery, metadata scanning, and user data (bookmarks/bans/history).
 """
 
 import os
+from pydantic import BaseModel
 from starlette.responses import JSONResponse
 from modules.logger import log
 
@@ -330,12 +331,20 @@ def get_settings():
     }
 
 
-def post_settings(request: dict):
+class SettingsRequest(BaseModel): # typed body: a value of the wrong type answers 422 and nothing is stored
+    token: str | None = None
+    save_subfolder_enabled: bool | None = None
+    save_subfolder: str | None = None
+    discard_hash_mismatch: bool | None = None
+    save_precision: bool | None = None
+
+
+def post_settings(request: SettingsRequest):
     """Update CivitAI-related settings and persist to config."""
     from modules import shared
-    token = request.get('token')
-    save_subfolder = request.get('save_subfolder')
-    discard_hash_mismatch = request.get('discard_hash_mismatch')
+    token = request.token
+    save_subfolder = request.save_subfolder
+    discard_hash_mismatch = request.discard_hash_mismatch
     if token is not None:
         if token.strip():
             from modules.civitai.client_civitai import client
@@ -344,14 +353,14 @@ def post_settings(request: dict):
                 return JSONResponse(content={"error": "Invalid API token"}, status_code=400)
             log.info(f'CivitAI token validated: user={user.get("username", "?")}')
         shared.opts.civitai_token = token.strip()
-    save_subfolder_enabled = request.get('save_subfolder_enabled')
+    save_subfolder_enabled = request.save_subfolder_enabled
     if save_subfolder_enabled is not None:
         shared.opts.civitai_save_subfolder_enabled = bool(save_subfolder_enabled)
     if save_subfolder is not None:
         shared.opts.civitai_save_subfolder = save_subfolder
     if discard_hash_mismatch is not None:
         shared.opts.civitai_discard_hash_mismatch = discard_hash_mismatch
-    save_precision = request.get('save_precision')
+    save_precision = request.save_precision
     if save_precision is not None:
         shared.opts.civitai_save_precision = bool(save_precision)
     shared.opts.save()
