@@ -178,6 +178,43 @@ def is_credentials_file(file: str) -> bool: # the secrets file holds the tokens 
     return False
 
 
+def is_protected_folder(fn: str) -> bool: # folders the app itself uses, which a folder delete must never remove: the install, data and models folders with their direct children, the allowed roots, and every folder an option names, with their parents
+    from modules import paths
+
+    def identities(folders): # device and inode, so any spelling of a folder matches: case on case-insensitive disks, bind mounts
+        found = set()
+        for folder in folders:
+            try:
+                st = os.stat(folder)
+                if st.st_ino: # some network disks report no inode
+                    found.add((st.st_dev, st.st_ino))
+            except (OSError, ValueError):
+                pass
+        return found
+
+    resolved = Path(fn).resolve()
+    roots = {Path(folder).resolve() for folder in (paths.script_path, paths.data_path, paths.models_path)}
+    holders = {Path(folder).resolve() for folder in (shared.opts.ckpt_dir, shared.opts.diffusers_dir, shared.opts.hfcache_dir) if folder} # the models list deletes the folders in these, also when one of them is the models folder itself
+    parent = identities([resolved.parent])
+    if (parent & (identities(roots) - identities(holders))) if parent else (resolved.parent in roots - holders): # app top-level folders such as modules, extensions-builtin, outputs or models/Reference
+        return True
+    folders = [*roots, *(shared.demo.allowed_paths if shared.demo is not None else [])]
+    for key, info in shared.opts.data_labels.items():
+        value = getattr(shared.opts, key, None) if getattr(info, 'folder', False) else None
+        if not isinstance(value, str) or not value.strip():
+            continue
+        if key.startswith('outdir_') and key not in ('outdir_samples', 'outdir_grids'): # relative output folders are below their base folder
+            value = paths.resolve_output_path(shared.opts.outdir_grids if '_grids' in key else shared.opts.outdir_samples, value)
+        folders.append(value)
+    protected = {Path(f).resolve() for f in folders}
+    if any(resolved == folder or resolved in folder.parents for folder in protected):
+        return True
+    ancestors = set()
+    for folder in protected:
+        ancestors.update((folder, *folder.parents))
+    return bool(identities([resolved]) & identities(ancestors))
+
+
 def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder: bool = False, allowed_file: bool = False):
     if shared.demo is None:
         raise HTTPException(status_code=503, detail="server not ready")

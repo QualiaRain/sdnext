@@ -358,6 +358,9 @@ def get_file(file: str):
 def get_deletefile(file: str):
     import os
     fn = helpers.validate_path(file, allowed_folder=True)
+    if os.path.isdir(fn) and helpers.is_protected_folder(fn):
+        log.warning(f'Delete: folder="{fn}" not allowed')
+        raise HTTPException(status_code=403, detail=f"folder not allowed: {fn}")
     try:
         if os.path.isdir(fn):
             import shutil
