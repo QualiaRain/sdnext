@@ -15,7 +15,7 @@ from modules.logger import log
 from modules import timer, paths, shared, modelloader, devices, script_callbacks, sd_vae, sd_unet, errors, sd_models_compile, sd_detect, model_quant, sd_hijack_te, sd_hijack_vae, sd_hijack_accelerate, sd_hijack_safetensors, sd_hijack_transformers, sd_hijack_hfhub, attention
 from modules.memstats import memory_stats, gpu_stats
 from modules.shared_helpers import walk_files
-from modules.modeldata import model_data
+from modules.modeldata import model_data, get_model_type, get_model_type_name
 from modules.sd_checkpoint import CheckpointInfo, select_checkpoint, list_models, checkpoint_titles, get_closest_checkpoint_match, update_model_hashes, write_metadata, checkpoints_list # pylint: disable=unused-import
 from modules.sd_offload import get_module_names, disable_offload, set_diffuser_offload, apply_balanced_offload, set_accelerate, offload_ondemand, reapply_offload # pylint: disable=unused-import
 from modules.sd_models_utils import NoWatermark, get_signature, get_call, path_to_repo, apply_function_to_model, read_state_dict, get_state_dict_from_checkpoint # pylint: disable=unused-import
@@ -996,6 +996,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
     handled = False
     unet_scope = sd_unet.load_op.set(op) # a refiner load does not take the unet overrides
     vae_file_main = sd_vae.loaded_vae_file # names the vae of the main model, which a refiner load leaves as it is
+    quant_type = model_quant.load_type
     try:
         # initial load only
         if sd_model is None:
@@ -1016,6 +1017,9 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
         # detect pipeline
         pipeline, model_type = sd_detect.detect_pipeline(checkpoint_info, op)
         set_huggingface_options()
+        if model_type is not None: # 'model types not to quantize' applies to the model that loads: by its pipeline class, or by the detected type for families that load through their own loader
+            cls_name = getattr(pipeline, '__name__', 'DiffusionPipeline')
+            model_quant.load_type = get_model_type_name(model_type.removesuffix(' SDNQ').replace(' ', '') if cls_name == 'DiffusionPipeline' else cls_name)
 
         # preload vae so it can be used as param
         vae = None
@@ -1113,6 +1117,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
 
         set_diffuser_options(sd_model, vae, op, offload=False)
         attention.set_attention_dispatcher(sd_model)
+        model_quant.load_type = get_model_type(sd_model) if op == 'refiner' else None # loaded: its class names the family, and the main model is shared.sd_model by now
         sd_model = model_quant.do_post_load_quant(sd_model, allow=allow_post_quant) # run this before move model so it can be compressed in CPU
         timer.load.record("options")
 
@@ -1129,6 +1134,7 @@ def load_diffuser(checkpoint_info: CheckpointInfo | None = None, op='model', rev
         errors.display(e, "Model")
     finally:
         sd_unet.load_op.reset(unet_scope)
+        model_quant.load_type = quant_type
         if op == 'refiner':
             sd_vae.loaded_vae_file = vae_file_main
 

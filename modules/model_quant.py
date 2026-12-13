@@ -36,12 +36,16 @@ def get_quant(name):
     return 'none'
 
 
+load_type = None # family code of the model that is loading, set by load_diffuser: the skip list applies to it, not to the loaded model (none while a load runs, or the main model for a refiner)
+
+
 def dont_quant():
     from modules import shared
     models_list = re.split(r'[ ,]+', shared.opts.models_not_to_quant)
     models_list = [m.lower().strip() for m in models_list]
-    if shared.sd_model_type.lower() in models_list:
-        log.debug(f'Quantization: model={shared.sd_model_type} skip')
+    model_type = load_type if load_type is not None else shared.sd_model_type
+    if model_type.lower() in models_list:
+        log.debug(f'Quantization: model={model_type} skip')
         return True
     return False
 

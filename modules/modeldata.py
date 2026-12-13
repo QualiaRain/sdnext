@@ -14,7 +14,10 @@ if TYPE_CHECKING:
 
 
 def get_model_type(pipe):
-    name = pipe.__class__.__name__
+    return get_model_type_name(pipe.__class__.__name__)
+
+
+def get_model_type_name(name: str):
     if not shared.native:
         model_type = 'ldm'
     elif "StableDiffusion3" in name:
