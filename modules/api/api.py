@@ -50,7 +50,7 @@ class Api:
 
     def register(self):
         # fetch js/css/html
-        self.add_api_route("/js", server.get_js, methods=["GET"], auth=False, tags=["Base"])
+        self.add_api_route("/js", server.get_js, methods=["GET"], tags=["Base"]) # serves any allowed file, secrets.json and config.json included: same credentials as the rest of the api
         self.add_api_route("/html", server.get_html_manifest, methods=["GET"], auth=False, tags=["Base"])
         self.add_api_route("/html/{path:path}", server.get_html, methods=["GET"], auth=False, tags=["Base"])
         self.add_api_route("/manifest", server.get_manifest, methods=["GET"], auth=False, tags=["Base"])
