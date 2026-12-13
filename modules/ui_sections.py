@@ -571,6 +571,8 @@ def create_hires_inputs(tab):
         if resize_tab != tab:
             for component in [hr_resize_mode, hr_upscaler, hr_resize_context, hr_resize_x, hr_resize_y, hr_scale]:
                 component.ui_config_label = f'Refine {component.label}' # own ui-config keys, so the img2img resize values are not applied to them
+        elif tab == 'control':
+            hr_resize_context.ui_config_label = f'Refine {hr_resize_context.label}' # the control Before resize context is also labelled 'Context': its saved value is not applied to this one
         with gr.Row(elem_id=f"{tab}_hires_fix_row2"):
             hr_force = gr.Checkbox(label='Force HiRes', value=False, elem_id=f"{tab}_hr_force")
         with gr.Row(elem_id=f"{tab}_hires_fix_row2"):
