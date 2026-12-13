@@ -162,6 +162,23 @@ def fetch_directory(directory_path: str) -> Directory | None:
     return None
 
 
+def _real_parents(top: str) -> list[str]:
+    """Real paths of top and of each folder above it, as walked: a folder symlink that leads to one of them or to a folder above one of them repeats the walk forever."""
+    parents = []
+    path = top
+    while True:
+        parents.append(os.path.join(os.path.realpath(path), ''))
+        parent = os.path.dirname(path)
+        if parent == path:
+            return parents
+        path = parent
+
+
+def _is_loop(link_path: str, real_parents: list[str]) -> bool:
+    target = os.path.join(os.path.realpath(link_path), '')
+    return any(parent.startswith(target) for parent in real_parents)
+
+
 def _walk(top: str, recurse: RecursiveType = True) -> Iterator[Directory]:
     nondirs = []
     walk_dirs = []
@@ -173,13 +190,21 @@ def _walk(top: str, recurse: RecursiveType = True) -> Iterator[Directory]:
     except OSError:
         return
 
+    top_parents = None
     with scandir_it:
         for entry in scandir_it:
-            if not entry.is_dir(follow_symlinks=True):
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError as e: # a link that resolves to itself raises instead of answering false
+                log.error(f'Files unreadable entry: {entry.path} {e}')
+                continue
+            if not is_dir:
                 nondirs.append(entry.path)
             else:
                 if entry.is_symlink() and not os.path.exists(entry.path):
                     log.error(f'Files broken symlink: {entry.path}')
+                elif (entry.is_symlink() or getattr(entry, 'is_junction', lambda: False)()) and _is_loop(entry.path, top_parents := top_parents or _real_parents(top)):
+                    log.warning(f'Files symlink loop: {entry.path} target="{os.path.realpath(entry.path)}"')
                 else:
                     walk_dirs.append(entry.path)
 
