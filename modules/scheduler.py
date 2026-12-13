@@ -363,10 +363,9 @@ def _temporary_model_options(parameters):
 
 def _run_task(task, lock):
     from modules import call_queue
-    with _temporary_model_options(task['parameters']):
-        ctx = call_queue.get_lock() if lock else nullcontext()
-        with ctx:
-            _execute_task(task)
+    ctx = call_queue.held_queue() if lock else nullcontext()
+    with ctx, _temporary_model_options(task['parameters']): # the task's model is selected and restored while the task holds the queue: a request that waits for it runs on the model the user selected
+        _execute_task(task)
 
 
 def _execute_task(task):

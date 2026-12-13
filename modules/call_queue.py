@@ -3,6 +3,7 @@ import sys
 import html
 import threading
 import time
+from contextlib import contextmanager
 from modules import shared, progress, errors, timer
 from modules.logger import log
 
@@ -87,8 +88,25 @@ class SideJob:
             shared.state.end(self.id, api=api)
 
 
+_reentry = threading.local() # held: this thread holds the queue through held_queue()
+
+
+@contextmanager
+def held_queue():
+    """Hold the queue for a call that runs to its end in this thread, such as a scheduler task: a function wrapped by wrap_queued_call that it calls, such as the onchange of a model option it sets, runs without waiting for the queue it holds.
+    Not for generator handlers: Gradio runs their steps in pool threads that serve other calls in between."""
+    with Queue():
+        _reentry.held = True
+        try:
+            yield
+        finally:
+            _reentry.held = False
+
+
 def wrap_queued_call(func):
     def f(*args, **kwargs):
+        if getattr(_reentry, 'held', False): # called inside held_queue(): waiting for the queue would wait for itself
+            return func(*args, **kwargs)
         with Queue():
             res = func(*args, **kwargs)
         return res
