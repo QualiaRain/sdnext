@@ -1,7 +1,7 @@
 import os
 import time
 import diffusers
-from modules import shared, shared_items, errors, model_tools
+from modules import shared, shared_items, errors, model_tools, paths
 from modules.logger import log
 
 
@@ -44,8 +44,28 @@ def guess_by_size(fn, current_guess):
     return new_guess or current_guess
 
 
+def match_name(fn: str) -> str:
+    """The part of a model path that the name rules read: the path below the models folder that holds the model, so that folders above it (a user name, the install folder) take no part."""
+    if not isinstance(fn, str) or not (os.path.isabs(fn) or os.path.exists(fn)): # a hub repo id is matched as it is
+        return fn
+    path = os.path.abspath(fn)
+    holder = None
+    for folder in (shared.opts.ckpt_dir, shared.opts.diffusers_dir, shared.opts.hfcache_dir, paths.models_path):
+        if not folder:
+            continue
+        folder = os.path.abspath(folder)
+        try:
+            inside = os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
+        except ValueError: # another drive
+            inside = False
+        if inside and path != folder and (holder is None or len(folder) > len(holder)):
+            holder = folder
+    return os.path.relpath(path, holder) if holder is not None else fn
+
+
 def guess_by_name(fn, current_guess):
     new_guess = None
+    path, fn = fn, match_name(fn)
     if 'instaflow' in fn.lower():
         new_guess = 'InstaFlow'
     elif 'segmoe' in fn.lower():
@@ -107,9 +127,9 @@ def guess_by_name(fn, current_guess):
     elif 'ultraflux' in fn.lower():
         new_guess = 'UltraFlux'
     elif 'flux' in fn.lower() or 'flex.1' in fn.lower():
-        size = round(os.path.getsize(fn) / 1024 / 1024) if os.path.isfile(fn) else 0
+        size = round(os.path.getsize(path) / 1024 / 1024) if os.path.isfile(path) else 0
         if size > 11000 and size < 16000:
-            log.warning(f'Model detected as FLUX UNET model, but attempting to load a base model: file="{fn}" size={size} MB')
+            log.warning(f'Model detected as FLUX UNET model, but attempting to load a base model: file="{path}" size={size} MB')
         new_guess = 'FLUX'
     elif 'flex.2' in fn.lower():
         new_guess = 'FLEX'
@@ -200,7 +220,7 @@ def guess_by_name(fn, current_guess):
     elif 'objectclear' in fn.lower():
         new_guess = 'Stable Diffusion XL'
     if debug_load:
-        log.trace(f'Autodetect: method=name file="{fn}" previous="{current_guess}" current="{new_guess}"')
+        log.trace(f'Autodetect: method=name file="{path}" previous="{current_guess}" current="{new_guess}"')
     return new_guess or current_guess
 
 
@@ -224,7 +244,7 @@ def guess_by_model_index(fn: str, name: str, current_guess: str):
         if name is not None and name.startswith('Diffusers/'):
             index = get_model_index(name)
 
-    is_quant = 'sdnq' in fn.lower()
+    is_quant = 'sdnq' in match_name(fn).lower()
     if is_quant and ('sdnq' not in current_guess):
         current_guess = f'{current_guess} SDNQ'
 
@@ -282,6 +302,7 @@ def guess_by_model_index(fn: str, name: str, current_guess: str):
 
 def guess_variant(fn, current_guess):
     new_guess = None
+    path, fn = fn, match_name(fn)
     if 'inpaint' in fn.lower():
         if current_guess == 'Stable Diffusion':
             new_guess = 'Stable Diffusion Inpaint'
@@ -293,7 +314,7 @@ def guess_variant(fn, current_guess):
         elif current_guess == 'Stable Diffusion XL':
             new_guess = 'Stable Diffusion XL Instruct'
     if debug_load:
-        log.trace(f'Autodetect: method=variant file="{fn}" previous="{current_guess}" current="{new_guess}"')
+        log.trace(f'Autodetect: method=variant file="{path}" previous="{current_guess}" current="{new_guess}"')
     return new_guess or current_guess
 
 
