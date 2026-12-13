@@ -225,7 +225,8 @@ def batch(
         image_extensions = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif'}
         folder_path = Path(batch_str.strip())
         for ext in image_extensions:
-            image_files.extend(str(p) for p in (folder_path.rglob(f'*{ext}') if recursive else folder_path.glob(f'*{ext}')))
+            pattern = '*' + ''.join(f'[{c.lower()}{c.upper()}]' if c.isalpha() else c for c in ext) # any letter case: glob is case-sensitive on Linux and macOS
+            image_files.extend(str(p) for p in (folder_path.rglob(pattern) if recursive else folder_path.glob(pattern)))
 
     if not image_files:
         log.warning('DeepBooru batch: no images found')
