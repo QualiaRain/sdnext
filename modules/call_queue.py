@@ -115,8 +115,7 @@ def wrap_gradio_gpu_call(func, extra_outputs=None, name=None):
                 log.error(f"Exception: {e}")
                 log.error(f"Arguments: args={str(args)[:10240]} kwargs={str(kwargs)[:10240]}")
                 errors.display(e, 'gradio call')
-                res = extra_outputs or []
-                res.append(f"<div class='error'>{html.escape(str(e))}</div>")
+                res = error_outputs(extra_outputs, str(e))
             finally:
                 progress.finish_task(id_task)
                 shared.state.end(jobid) # before the queue is released: the next request's job has not begun
@@ -144,8 +143,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
             if res is None:
                 msg = "No result returned from function"
                 log.warning(msg)
-                res = extra_outputs_array or []
-                res.append(f"<div class='error'>{html.escape(msg)}</div>")
+                res = error_outputs(extra_outputs_array, msg)
             else:
                 res = list(res)
             if shared.cmd_opts.profile:
@@ -154,8 +152,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
                 errors.profile_start()
         except Exception as e:
             errors.display(e, 'gradio call')
-            res = extra_outputs_array or []
-            res.append(f"<div class='error'>{html.escape(type(e).__name__+': '+str(e))}</div>")
+            res = error_outputs(extra_outputs_array, type(e).__name__+': '+str(e))
         if track_state:
             job.end()
         if not add_stats:
@@ -170,3 +167,11 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
             res[-1] += f"<div class='performance'><p>Time: {elapsed_text} | {summary} {memory}</p></div>"
         return tuple(res)
     return f
+
+
+def error_outputs(extra_outputs, message):
+    """Outputs of a failed call: a fresh copy of the placeholder outputs the event was wired with, or of what a callable returns, plus the error div."""
+    res = extra_outputs() if callable(extra_outputs) else extra_outputs
+    res = list(res or [])
+    res.append(f"<div class='error'>{html.escape(message)}</div>")
+    return res
