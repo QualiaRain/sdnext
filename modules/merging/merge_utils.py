@@ -59,7 +59,7 @@ class WeightClass:
                         if not isinstance(value[i], list):
                             value[i] = [value[i]] * (self.NUM_TOTAL_BLOCKS + 1)
                 if len(value) > 1 and isinstance(value[0], list):
-                    self.ratioDict[key] = interpolate(value, self.ratioDict.get(key + "_lambda", 0))
+                    self.ratioDict[key] = interpolate(value, self.ratioDict.get(key + "_preset_lambda", 0))
                 else:
                     self.ratioDict[key] = self.ratioDict[key][0]
         for key in ["alpha", "beta"]:
