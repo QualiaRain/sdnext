@@ -50,7 +50,10 @@ def image_from_url_text(filedata):
         filename = filedata["name"]
         is_in_right_dir = gr_tempdir.check_tmp_file(shared.demo, filename)
         if is_in_right_dir:
+            from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
             filename = filename.rsplit('?', 1)[0]
+            is_in_right_dir = gr_tempdir.check_tmp_file(shared.demo, filename) and not is_credentials_file(filename) # the name opened, not the name checked above: '..' after the '?' made that one resolve into an output folder
+        if is_in_right_dir:
             if not os.path.exists(filename):
                 log.error(f'Image file not found: {filename}')
                 image = Image.new('RGB', (512, 512))
