@@ -158,6 +158,8 @@ def delete_files(js_data, files, all_files, index):
 
 
 def save_files(js_data, files, html_info, index):
+    from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
+    from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the names come from the client
     os.makedirs(paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save), exist_ok=True)
 
     class PObject: # pylint: disable=too-few-public-methods
@@ -217,7 +219,10 @@ def save_files(js_data, files, html_info, index):
         while len(p.infotexts) <= i:
             p.infotexts.append(p.infotext)
         if 'name' in filedata and (paths.temp_dir not in filedata['name']) and os.path.isfile(filedata['name']):
-            fullfn = filedata['name']
+            fullfn = os.path.normpath(filedata['name'])
+            if is_credentials_file(fullfn) or not check_tmp_file(shared.demo, fullfn):
+                log.warning(f'Save: file="{fullfn}" not allowed')
+                continue
             fullfns.append(fullfn)
             base = paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save)
             namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
