@@ -1,3 +1,4 @@
+import os
 import time
 from PIL import Image
 from modules import shared
@@ -13,7 +14,14 @@ def caption(image):
     if isinstance(image, list):
         image = image[0] if len(image) > 0 else None
     if isinstance(image, dict) and 'name' in image:
-        image = Image.open(image['name'])
+        from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
+        from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the name comes from the client
+        fn = os.path.normpath(image['name'])
+        if is_credentials_file(fn) or not check_tmp_file(shared.demo, fn):
+            log.warning(f'Caption: file="{fn}" not allowed')
+            image = None
+        else:
+            image = Image.open(fn)
     if image is None:
         log.error('Caption: no image provided')
         return ''

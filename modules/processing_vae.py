@@ -401,6 +401,8 @@ def reprocess(gallery):
     import gradio as gr
     from PIL import Image
     from modules import images, call_queue, infotext
+    from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
+    from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the names come from the client
     latent, index = shared.history.selected
     if latent is None or gallery is None:
         log.warning(f'Reprocessing: nothing to decode: latent={None if latent is None else list(latent.shape)} gallery={None if gallery is None else len(gallery)}') # the last run left no latent, or there is no image to pair it with
@@ -412,6 +414,10 @@ def reprocess(gallery):
             for item in gallery:
                 fn = item['name']
                 try:
+                    fn = os.path.normpath(fn)
+                    if is_credentials_file(fn) or not check_tmp_file(shared.demo, fn):
+                        log.warning(f'Reprocessing: image="{fn}" not allowed')
+                        continue
                     i0 = Image.open(fn)
                     i0.load() # wait for info to be populated
                 except Exception as e:
