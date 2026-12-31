@@ -334,6 +334,15 @@ class TestSchedulerDatabase(unittest.TestCase):
                     stored = stored[key]
                 self.assertEqual(stored[field], lut)
 
+    def test_command_line_tool_sets_the_scheduler_state(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        config = pathlib.Path(self.temp_dir) / 'config.json'
+        environment = {**os.environ, 'SD_CONFIG': os.fspath(config), 'SD_SECRETS': os.path.join(self.temp_dir, 'secrets.json')}
+        command = [sys.executable, os.fspath(root / 'cli' / 'scheduler.py'), '--db', os.fspath(self.db_path), 'resume-all']
+        result = subprocess.run(command, capture_output=True, text=True, cwd=root, env=environment, timeout=300, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-400:])
+        self.assertEqual(json.loads(config.read_text(encoding='utf8'))['scheduler_state'], 'Active') # paused is the default, which the file leaves out
+
     def test_retry_limit(self):
         task_id = scheduler_db.create_task({'prompt': 'retry'}, max_attempts=1, db_path=self.db_path)
 

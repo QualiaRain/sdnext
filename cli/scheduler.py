@@ -74,6 +74,8 @@ def create_parser():
 def main(argv=None):
     parser = create_parser()
     args = parser.parse_args(argv)
+    if argv is None:
+        sys.argv = sys.argv[:1] # pause-all and resume-all load the app, which takes the arguments of the tool for its own
     if args.db:
         os.environ['SD_SCHEDULER_DB'] = args.db
 
