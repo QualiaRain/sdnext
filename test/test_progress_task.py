@@ -1,10 +1,14 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from PIL import Image
 import torch
 
 from modules import progress, scheduler, sd_offload, sd_offload_aux, sd_offload_group
+from modules.caption import openclip
 
 
 class TestProgressTask(unittest.TestCase):
@@ -100,6 +104,24 @@ class TestProgressTask(unittest.TestCase):
         execute.assert_called_once_with(task)
         start.assert_called_once_with('task(scheduler-43)', job_name='Scheduled Video')
         finish.assert_called_once_with('task(scheduler-43)')
+
+    def test_clip_batch_ends_its_job_when_the_unload_fails(self):
+        with TemporaryDirectory() as folder:
+            file = Path(folder) / 'image.png'
+            Image.new('RGB', (8, 8)).save(file)
+            for failing in ('load_captioner', 'unload_clip_model'):
+                with (
+                    self.subTest(failing=failing),
+                    patch.object(openclip, 'ci', SimpleNamespace(config=SimpleNamespace(quiet=True))),
+                    patch.object(openclip, 'load_captioner'),
+                    patch.object(openclip, 'unload_clip_model'),
+                    patch.object(openclip, 'caption', return_value='a square'),
+                    patch.object(openclip, failing, side_effect=RuntimeError('no memory')),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, 'no memory'):
+                        openclip.caption_batch([SimpleNamespace(name=str(file))], None, '', 'clip', 'blip', 'fast', False, False, False)
+                    self.assertTrue(progress.shared.state.ended)
+                    self.assertEqual(progress.shared.state.job_count, 0)
 
     def test_idle_offload_runs_after_timeout(self):
         model = object()

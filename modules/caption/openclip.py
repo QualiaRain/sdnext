@@ -292,35 +292,33 @@ def caption_batch(batch_files, batch_folder, batch_str, clip_model, blip_model, 
 
     try:
         load_captioner(clip_model, blip_model)
-    except Exception:
+        if write:
+            file_mode = 'w' if not append else 'a'
+            writer = BatchWriter(os.path.dirname(files[0]), mode=file_mode)
+            debug_log(f'CLIP batch: writing to "{os.path.dirname(files[0])}" mode="{file_mode}"')
+        import rich.progress as rp
+        pbar = rp.Progress(rp.TextColumn('[cyan]Caption:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=console)
+        with pbar:
+            task = pbar.add_task(total=len(files), description='starting...')
+            for file in files:
+                pbar.update(task, advance=1, description=file)
+                try:
+                    if shared.state.interrupted:
+                        log.info('CLIP batch: interrupted')
+                        break
+                    image = Image.open(file).convert('RGB')
+                    prompt = caption(image, mode)
+                    prompts.append(prompt)
+                    if write:
+                        writer.add(file, prompt)
+                except Exception as e: # a file that fails is skipped, as in the VLM and tagger batches
+                    log.error(f'CLIP batch: file="{file}" error={e}')
+        if write:
+            writer.close()
+        ci.config.quiet = False
+        unload_clip_model()
+    finally: # also when the model fails to load or unload: an open job reads as running until the next one begins
         job.end()
-        raise
-    if write:
-        file_mode = 'w' if not append else 'a'
-        writer = BatchWriter(os.path.dirname(files[0]), mode=file_mode)
-        debug_log(f'CLIP batch: writing to "{os.path.dirname(files[0])}" mode="{file_mode}"')
-    import rich.progress as rp
-    pbar = rp.Progress(rp.TextColumn('[cyan]Caption:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=console)
-    with pbar:
-        task = pbar.add_task(total=len(files), description='starting...')
-        for file in files:
-            pbar.update(task, advance=1, description=file)
-            try:
-                if shared.state.interrupted:
-                    log.info('CLIP batch: interrupted')
-                    break
-                image = Image.open(file).convert('RGB')
-                prompt = caption(image, mode)
-                prompts.append(prompt)
-                if write:
-                    writer.add(file, prompt)
-            except Exception as e: # a file that fails is skipped, as in the VLM and tagger batches
-                log.error(f'CLIP batch: file="{file}" error={e}')
-    if write:
-        writer.close()
-    ci.config.quiet = False
-    unload_clip_model()
-    job.end()
     log.info(f'CLIP batch: complete images={len(prompts)} time={time.time()-t0:.2f}')
     return '\n\n'.join(prompts)
 
