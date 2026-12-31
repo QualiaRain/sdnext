@@ -393,8 +393,6 @@ def parse_command(text: str) -> ParsedCommand:
             values = shlex.split(raw_arguments)
         except ValueError as exc:
             raise CommandError(f'Invalid model value: {exc}') from exc
-        if len(values) > 2:
-            raise CommandError('Use: model <model> [unet]')
         return ParsedCommand(command, {'values': values})
     if command == 'opts':
         arguments = raw_arguments.strip()
@@ -1967,13 +1965,13 @@ def _execute_command(session_id: str, text: str, image: str | list[str] | None =
                 return _command_result(
                     f'engine={video_draft.get("engine", "None")}\nmodel={video_draft.get("model", "None")}',
                 )
-            if len(values) != 1:
-                raise CommandError('Use: model <video model>')
-            engine, model = _set_video_model(session_id, values[0])
+            engine, model = _set_video_model(session_id, ' '.join(values)) # a video model has no unet: all words are its name
             return _command_result(f'engine set to {engine}\nmodel set to {model}')
         if not values:
             return _command_result(
                 f'model={shared.opts.get("sd_model_checkpoint")}\nunet={shared.opts.get("sd_unet")}')
+        if len(values) > 2:
+            raise CommandError('Use: model <model> [unet]')
         updates = []
         for name, raw_value in zip(('model', 'unet'), values):
             canonical, value = _validate_setting(name, raw_value)

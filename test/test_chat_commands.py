@@ -837,6 +837,19 @@ class TestChatCommands(unittest.TestCase):
         self.assertEqual(generation['data']['endpoints'][0]['arguments']['engine'], 'WAN Video')
         self.assertEqual(generation['data']['endpoints'][0]['arguments']['model'], 'WAN 2.2 5B T2V')
 
+    def test_video_model_command_takes_a_name_with_spaces(self):
+        session = self._create_session()
+        with patch('modules.video_models.models_def.engines', return_value=['WAN Video']), \
+                patch('modules.video_models.models_def.model_names', return_value=['WAN 2.2 5B T2V', 'WAN 2.2 5B I2V']), \
+                patch.object(db, '_db_path', return_value=self.db_path):
+            too_many = commands.execute_command(session['id'], 'model one two three')
+            commands.execute_command(session['id'], 'context video')
+            for text, model in (('model WAN 2.2 5B T2V', 'WAN 2.2 5B T2V'), ('model 5B I2V', 'WAN 2.2 5B I2V')):
+                with self.subTest(text=text):
+                    self.assertIn(f'model set to {model}', commands.execute_command(session['id'], text)['text'])
+                    self.assertEqual(db.get_session(session['id'])['drafts']['video']['model'], model)
+        self.assertEqual((too_many['kind'], too_many['text']), ('error', 'Use: model <model> [unet]')) # an image session names a model and a unet
+
     def test_set_styles_resolves_unique_fragment_case_insensitively(self):
         session = self._create_session()
         available = [{'name': 'Cycle Style'}, {'name': 'Vintage Film'}]
