@@ -1632,7 +1632,16 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(sd_samplers.samplers[enqueue.call_args.kwargs['sampler_index']].name, 'Euler a')
         self.assertNotIn('sampler_name', enqueue.call_args.kwargs)
 
+    def select_video_model(self, session_id):
+        from modules.video_models import models_def
+        engine = models_def.engines()[0]
+        model = models_def.model_names(engine)[0]
+        with db.edit_session_drafts(session_id) as drafts:
+            drafts['video'] = {'engine': engine, 'model': model}
+        return engine, model
+
     def test_schedule_never_reads_the_file_an_image_names(self):
+        sd_samplers.list_samplers()
         for context in ('image', 'video'):
             with self.subTest(context=context), tempfile.TemporaryDirectory() as temp_dir:
                 private = os.path.join(temp_dir, 'private.txt')
@@ -1641,12 +1650,15 @@ class TestChatApiRegistration(unittest.TestCase):
                         patch('modules.scheduler.scheduler_stopped', return_value=False), \
                         patch('modules.scheduler_db.create_task', return_value=1) as create_task:
                     session = chat_api.create_session(chat_api.ReqSessionCreate(context=context))
+                    if context == 'video':
+                        self.select_video_model(session['id'])
                     chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
                     submission = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='schedule', image=private))
                 self.assertEqual(submission.result.kind, 'error')
                 create_task.assert_not_called()
 
     def test_schedule_dispatches_video_request_to_scheduler(self):
+        sd_samplers.list_samplers()
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = os.path.join(temp_dir, 'chat.db')
             with patch.object(db, '_db_path', return_value=db_path), \
@@ -1654,7 +1666,9 @@ class TestChatApiRegistration(unittest.TestCase):
                         None, None, None, None, 'Queued scheduler task task-2',
                     ]) as enqueue:
                 session = chat_api.create_session(chat_api.ReqSessionCreate(context='video'))
-                chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a test clip'))
+                engine, model = self.select_video_model(session['id'])
+                for content in ('prompt a test clip', 'negative blurry', 'set steps 8', 'set sampler_name Euler a'):
+                    chat_api.post_message(session['id'], chat_api.ReqChatMessage(content=content))
                 submission = chat_api.post_message(
                     session['id'],
                     chat_api.ReqChatMessage(content='schedule', image=self.encoded_image()),
@@ -1663,8 +1677,29 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(submission.result.kind, 'schedule')
         self.assertEqual(submission.assistant_message.content, 'Queued scheduler task task-2')
         self.assertEqual(enqueue.call_args.args[0], 'video')
-        self.assertEqual(enqueue.call_args.kwargs['prompt'], 'a test clip')
-        self.assertEqual(enqueue.call_args.kwargs['init_image'].size, (4, 3))
+        arguments = enqueue.call_args.kwargs
+        self.assertEqual((arguments['engine'], arguments['model'], arguments['prompt'], arguments['negative'], arguments['steps']), (engine, model, 'a test clip', 'blurry', 8))
+        self.assertEqual(arguments['init_image'].size, (4, 3))
+        self.assertEqual(sd_samplers.samplers[arguments['sampler_index']].name, 'Euler a')
+        self.assertEqual((arguments['width'], arguments['mp4_codec']), (832, 'libx264')) # the task has no defaults of its own: those of the endpoint
+        import inspect
+        from modules.video_models.video_run import generate
+        inspect.signature(generate).bind(**arguments) # every field the handler needs
+        self.assertLessEqual(set(arguments), set(inspect.signature(generate).parameters)) # and none it ignores
+
+    def test_schedule_video_reports_what_a_task_cannot_do(self):
+        for draft, message in (({'engine': None, 'model': None}, 'Select a video model'), ({'audio_shift': 3.0}, 'Not supported for a scheduled video: audio_shift'), ({'override_settings': {'sd_model_checkpoint': 'other'}}, 'Not supported for a scheduled video: sd_model_checkpoint override')):
+            with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temp_dir, \
+                    patch.object(db, '_db_path', return_value=os.path.join(temp_dir, 'chat.db')), \
+                    patch('modules.scheduler.enqueue_video_request') as enqueue:
+                session = chat_api.create_session(chat_api.ReqSessionCreate(context='video'))
+                self.select_video_model(session['id'])
+                with db.edit_session_drafts(session['id']) as drafts:
+                    drafts['video'] = {**drafts['video'], **draft}
+                submission = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='schedule'))
+                self.assertEqual(submission.result.kind, 'error')
+                self.assertIn(message, submission.assistant_message.content)
+                enqueue.assert_not_called()
 
     def test_version_two_database_migrates_operation_contexts(self):
         with tempfile.TemporaryDirectory() as temp_dir:

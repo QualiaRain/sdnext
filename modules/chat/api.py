@@ -667,6 +667,25 @@ def _decode_images(arguments: dict[str, Any]) -> dict[str, Any]:
     return decoded
 
 
+def _video_schedule_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The arguments of the video handler a scheduled task runs, which has other names than the video endpoint and no defaults"""
+    from modules.api.video import ReqVideo
+    values = dict(ReqVideo.model_validate(arguments))
+    if values['engine'] in (None, '', 'None') or values['model'] in (None, '', 'None'):
+        raise ValueError('Select a video model first: a scheduled video cannot use the loaded model')
+    unsupported = [name for name in ('audio_shift', 'references', 'script_args', 'alwayson_scripts', 'extra') if values.pop(name) != ReqVideo.model_fields[name].default]
+    if unsupported:
+        raise ValueError(f'Not supported for a scheduled video: {", ".join(unsupported)}')
+    for name in ('sd_model_checkpoint', 'sd_model_refiner'):
+        if name in values['override_settings']: # the video endpoint refuses these as well: the other model would replace the video model
+            raise ValueError(f'Not supported for a scheduled video: {name} override')
+    for name in ('send_video', 'send_frames', 'send_thumbnail'):
+        values.pop(name)
+    values['negative'] = values.pop('negative_prompt')
+    values['sampler_index'] = processing_helpers.get_sampler_index(helpers.validate_sampler_name(values.pop('sampler_name')))
+    return {'task_id': None, 'ui_state': None, 'mp4_scale': 1.0, 'mp4_upscaler': '', **values}
+
+
 def _schedule_chat_operation(result: dict[str, Any]):
     from modules import scheduler
     descriptors = (result.get('data') or {}).get('endpoints')
@@ -686,7 +705,7 @@ def _schedule_chat_operation(result: dict[str, Any]):
         response = next(scheduler.enqueue_control_request(**scheduler_arguments))
         text = response[2]
     elif descriptor.get('path') == '/sdapi/v1/video':
-        response = scheduler.enqueue_video_request('video', **_decode_images(arguments))
+        response = scheduler.enqueue_video_request('video', **_decode_images(_video_schedule_arguments(arguments)))
         text = response[4]
     else:
         raise ValueError('Scheduling is not available for this chat context')
