@@ -129,3 +129,14 @@ test('the last poll of a finished task keeps the performance summary', () => {
   monitor.reply('second', false, { completed: true, job: 'Starting', textinfo: 'Starting' }); // a run in another tab brings no summary
   assert.equal(monitor.elements['control-performance'].innerHTML, '<p>⏱ State Completed');
 });
+
+test('a task beside the current one does not hide its progress', () => {
+  const monitor = setup();
+  monitor.start('caption');
+  monitor.reply('caption', false, { active: true, job: 'Caption', steps: null, progress: null });
+  assert.match(monitor.button.innerText, /Caption/);
+  monitor.start('running');
+  monitor.reply('running', false, { active: true, job: 'Text', steps: 20, progress: 0.5, eta: 10 });
+  monitor.reply('caption', false, { active: true, job: 'Caption', steps: null, progress: null });
+  assert.match(monitor.button.innerText, /Text 50%/);
+});

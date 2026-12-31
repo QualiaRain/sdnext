@@ -24,7 +24,7 @@ recorded_results_limit = 2
 _active_chat_operations = 0
 _chat_operations_lock = Lock()
 _task_state_lock = Lock()
-_tracked_tasks = [] # tasks that run_tracked_task runs now, the ones beside a request that keeps task_id included
+_tracked_tasks = [] # id and job name of the tasks that run_tracked_task runs now, the ones beside a request that keeps task_id included
 _active_progress_task: ContextVar[str | None] = ContextVar('active_progress_task', default=None)
 debug = os.environ.get('SD_STATE_DEBUG', None) is not None
 debug_log = log.trace if debug else lambda *args, **kwargs: None
@@ -92,7 +92,7 @@ def run_tracked_task(id_task: str, job_name: str, func: Callable[..., Any], *arg
     from modules import call_queue
     beside = call_queue.beside_request() # the current task is that request's: its progress poll and the idle check follow task_id
     token = _active_progress_task.set(id_task)
-    _tracked_tasks.append(id_task)
+    _tracked_tasks.append((id_task, job_name))
     try:
         if not beside:
             start_task(id_task, job_name=job_name)
@@ -104,7 +104,7 @@ def run_tracked_task(id_task: str, job_name: str, func: Callable[..., Any], *arg
         finish_task(id_task)
         return result
     finally:
-        _tracked_tasks.remove(id_task)
+        _tracked_tasks.remove((id_task, job_name))
         _active_progress_task.reset(token)
 
 
@@ -196,6 +196,9 @@ class InternalProgressResponse(BaseModel):
 
 
 def api_progress(req: ProgressRequest):
+    beside = dict(_tracked_tasks).get(req.id_task) if req.id_task != task_id else None
+    if beside is not None: # a caption begun beside a request, or one that a request has overtaken: it runs, but the job state is that request's
+        return InternalProgressResponse(job=beside, active=True)
     active = (req.id_task == task_id) or (req.id_task == 'undefined' and is_chat_operation_active())
     queued = req.id_task in pending_tasks
     completed = req.id_task in finished_tasks

@@ -108,7 +108,7 @@ export function setProgress(res?: any) {
 
 function renderTaskProgress() {
   const states = Array.from(progressTasks.values()).filter(Boolean);
-  const active = states.find((state) => state.active);
+  const active = states.find((state) => state.active && state.steps) || states.find((state) => state.active); // a task that runs beside the current one, such as a caption, reports no steps
   const queued = states.find((state) => state.queued);
   setProgress(active || queued || states.at(-1));
 }

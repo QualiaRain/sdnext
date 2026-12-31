@@ -60,6 +60,17 @@ class TestProgressTask(unittest.TestCase):
             state.end(outer)
             progress.finish_task('task(test-job)')
 
+    def test_progress_of_a_task_beside_a_request_is_active(self):
+        from modules import call_queue
+        request = progress.ProgressRequest(id_task='task(test-beside)')
+        with patch.object(progress, 'finished_tasks', []), patch.object(progress, 'task_id', 'task(test-request)'), patch.object(call_queue, 'beside_request', return_value=True):
+            res = progress.run_tracked_task('task(test-beside)', 'Caption', progress.api_progress, request)
+            self.assertEqual((res.active, res.completed, res.job, res.steps), (True, False, 'Caption', None)) # active, without the steps of the request
+            res = progress.api_progress(request)
+            self.assertEqual((res.active, res.completed), (False, True))
+            self.assertEqual(progress.task_id, 'task(test-request)')
+        self.assertEqual(progress._tracked_tasks, []) # pylint: disable=protected-access
+
     def test_control_click_closed_before_its_task_starts_is_not_queued(self):
         from modules import ui_control
         click = ui_control.generate_click_generator('task(test-close)', '', '', '')
