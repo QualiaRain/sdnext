@@ -72,7 +72,7 @@ def check_file(filename, path, overwrite):
         raise HTTPException(status_code=400, detail="Uploads to executable folders are not allowed")
     from modules.api import helpers
     too_long = len(os.path.abspath(fn)) > 256 # the path check cuts a path only above this length
-    fn = helpers.validate_path(fn, allowed_file=True)
+    fn = helpers.validate_path(fn, allowed_file=True, allowed_link=False) # a link inside an allowed folder is for reading: a file is stored only where the link leads if that is allowed too
     if Path(fn).parent != target.parent or os.path.basename(fn) == os.path.splitext(os.path.basename(name))[1]: # the path check changed the folder, or its length limit cut into the folder or left only the extension
         raise HTTPException(status_code=400, detail="Path too long" if too_long else "Invalid path" if os.path.basename(fn) == os.path.basename(name) else "Invalid filename") # a short path that loses its name has a name the path check strips, such as CON
     if path and not os.path.isdir(target.parent):

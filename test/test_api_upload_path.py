@@ -39,9 +39,9 @@ class TestAPIUploadPath(unittest.IsolatedAsyncioTestCase):
         upload.register_api(app)
         self.transport = httpx.ASGITransport(app=app)
 
-    async def put_file(self, path):
+    async def put_file(self, path, **headers):
         async with httpx.AsyncClient(transport=self.transport, base_url='http://test') as client:
-            return await client.put('/sdapi/v1/upload', headers={'filename': self.filename, 'path': str(path)}, content=self.payload)
+            return await client.put('/sdapi/v1/upload', headers={'filename': self.filename, 'path': str(path), **headers}, content=self.payload)
 
     async def test_upload_to_data_only_directory(self):
         folder = self.data_dir / 'uploads'
@@ -75,6 +75,27 @@ class TestAPIUploadPath(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertEqual(response.json()['detail'], 'Invalid path')
         self.assertFalse((self.data_dir / 'my data' / 'uploads' / self.filename).exists())
+
+    async def test_upload_through_a_link_only_to_an_allowed_folder(self):
+        outside, inside, registered = self.data_dir.parent / 'outside', self.data_dir / 'inside', self.data_dir.parent / 'registered'
+        for name, folder in (('to-outside', outside), ('to-inside', inside), ('to-registered', registered)):
+            folder.mkdir()
+            (self.data_dir / name).symlink_to(folder, target_is_directory=True)
+        shared.demo.allowed_paths.append(str(self.data_dir / 'to-registered')) # a link that is an allowed folder itself, such as a linked models folder
+        for path, folder, code in (('to-outside', outside, 403), ('to-inside', inside, 200), ('to-registered', registered, 200)):
+            with self.subTest(path=path):
+                response = await self.put_file(path)
+                self.assertEqual(response.status_code, code, response.text)
+                self.assertEqual((folder / self.filename).exists(), code == 200)
+
+    async def test_rejects_overwriting_a_linked_file_outside(self):
+        outside = self.data_dir.parent / 'outside.bin'
+        outside.write_bytes(b'original')
+        (self.data_dir / 'uploads').mkdir()
+        (self.data_dir / 'uploads' / self.filename).symlink_to(outside)
+        response = await self.put_file('uploads', overwrite='true')
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(outside.read_bytes(), b'original')
 
     async def test_rejects_absolute_path(self):
         folder = self.data_dir / 'uploads'

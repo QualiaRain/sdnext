@@ -255,7 +255,7 @@ def is_protected_folder(fn: str) -> bool: # folders the app itself uses, which a
     return bool(identities([resolved]) & identities(ancestors))
 
 
-def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder: bool = False, allowed_file: bool = False):
+def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder: bool = False, allowed_file: bool = False, allowed_link: bool = True):
     if shared.demo is None:
         raise HTTPException(status_code=503, detail="server not ready")
     if not fn.strip():
@@ -279,7 +279,7 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
     resolved = Path(sanitized).resolve()
     logical = Path(os.path.abspath(sanitized)) # lexically normalized form that preserves symlinks
     # a path may reach an allowed folder through a symlink, or be the allowed folder itself; accept either form
-    if not is_allowed_name(sanitized): # checked again: the sanitizer can cut a long path so that it ends in '..' after a symlink
+    if not is_allowed_name(sanitized) or not (allowed_link or is_allowed(resolved)): # checked again: the sanitizer can cut a long path so that it ends in '..' after a symlink
         if debug:
             log.error(f'API validate allowed: fn="{fn}" sanitized="{sanitized}" logical="{logical}" resolved="{resolved}" allowed={allowed}')
         raise HTTPException(status_code=403, detail=f"file not allowed: {resolved}")
