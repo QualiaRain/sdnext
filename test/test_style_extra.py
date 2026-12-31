@@ -1,6 +1,7 @@
 """Offline tests for applying style extra parameters to a processing request and server options."""
 
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -53,10 +54,30 @@ class TestStyleExtra(unittest.TestCase):
         self.assertIs(p.samples_save, False)
 
     def test_boolean_spelling_in_string_option(self):
-        with patch.dict(shared.opts.data, samples_filename_pattern='[seq]'):
+        with patch.dict(shared.opts.data, grid_background='#000000'):
             p = StableDiffusionProcessingTxt2Img(prompt='x')
-            styles.apply_styles_to_extra(p, styles.Style('test', extra='samples_filename_pattern: True'))
-            self.assertEqual(shared.opts.data['samples_filename_pattern'], 'true')
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='grid_background: True'))
+            self.assertEqual(shared.opts.data['grid_background'], 'true')
+
+    def test_output_folder_stays_inside_the_allowed_folders(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(shared, 'demo', None):
+            root = root.replace('\\', '/')
+            with patch.dict(shared.opts.data, outdir_samples='', outdir_txt2img_samples=f'{root}/images'):
+                for key in ('outpath_samples', 'Outpath grids'):
+                    attribute = key.lower().replace(' ', '_')
+                    for folder, expected in ((f'{root}/images/cats', f'{root}/images/cats'), (f'{root}/other', 'before'), (f'{root}/images/../other', 'before')):
+                        with self.subTest(key=key, folder=folder):
+                            p = StableDiffusionProcessingTxt2Img(prompt='x')
+                            setattr(p, attribute, 'before')
+                            styles.apply_styles_to_extra(p, styles.Style('test', extra=f'{key}: "{folder}", Steps: 30'))
+                            self.assertEqual((getattr(p, attribute), p.steps), (expected, 30))
+
+    def test_restricted_options_are_left_out(self):
+        values = {'outdir_init_images': 'before', 'samples_filename_pattern': '[seq]', 'allowed_paths': '', 'browser_folders': '', 'save_init_img': False}
+        with patch.dict(shared.opts.data, values):
+            p = StableDiffusionProcessingTxt2Img(prompt='x')
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='outdir_init_images: other, samples_filename_pattern: [seed], allowed_paths: /, browser_folders: /, save_init_img: True'))
+            self.assertEqual({k: shared.opts.data[k] for k in values}, {**values, 'save_init_img': True})
 
     def test_recovered_scheduler_and_repeated_steps(self):
         p = StableDiffusionProcessingTxt2Img(prompt='x')

@@ -283,6 +283,8 @@ def get_reference_style():
 
 
 def apply_styles_to_extra(p, style: Style):
+    from fastapi.exceptions import HTTPException
+    from modules.api.helpers import validate_extra
     if style is None:
         return
     name_map = {
@@ -359,10 +361,19 @@ def apply_styles_to_extra(p, style: Style):
             elif (type(orig) != type(v)) and (orig is not None):
                 if not (type(orig) == int and type(v) == float): # dont convert float to int
                     v = type(orig)(v)
+            try:
+                validate_extra({k: v}) # a style can come from a downloaded file and a request can name any style
+            except HTTPException as e:
+                log.warning(f'Apply style: name="{style.name}" {e.detail}')
+                skipped.append(f'{k}={v}')
+                continue
             setattr(p, k, v)
             if debug_enabled:
                 log.trace(f'Apply style param: {k}={v}')
             params.append(f'{k}={v}')
+        elif k in shared.restricted_opts or k == 'browser_folders' or getattr(shared.opts.data_labels.get(k, None), 'folder', False): # they name the folders the app reads and writes, the gallery ones become allowed folders, and the value would stay set
+            log.warning(f'Apply style: name="{style.name}" option={k} is restricted')
+            skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
             if is_bool_text and isinstance(shared.opts.get_default(k), bool):
                 v = v.lower() == 'true'
