@@ -133,4 +133,5 @@ class APIDLSS:
 def register_api(api):
     instance = APIDLSS(api.queue_lock)
     api.add_api_route("/sdapi/v1/dlss", instance.get_dlss_info, methods=["GET"], response_model=dict, tags=["Processing"])
-    api.add_api_route("/sdapi/v1/dlss", instance.post_dlss, methods=["POST"], response_model=ResDLSS, tags=["Processing"])
+    run_queued = getattr(api, 'run_queued', lambda fn: fn) # post_dlss waits for the generation queue, so it runs in the pool of queued requests as the other routes that wait do
+    api.add_api_route("/sdapi/v1/dlss", run_queued(instance.post_dlss), methods=["POST"], response_model=ResDLSS, tags=["Processing"])
