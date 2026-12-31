@@ -334,6 +334,21 @@ class TestSchedulerSerialization(unittest.TestCase):
             self.assertFalse(scheduler.update_task_parameters(12, {'sd_model_checkpoint': 42}))
             self.assertFalse(scheduler.update_task_parameters(12, {'unknown': 'value'}))
 
+    def test_update_video_accepts_a_whole_number_for_a_float(self):
+        def update(field, value):
+            arguments = {'seed': 1234.0, 'steps': 20, 'audio': True}
+            task = {'mode': 'video', 'parameters': {'video': {'surface': 'ltx', 'arguments': arguments}, 'model': 'm'}, 'image_blobs': []}
+            with patch.object(scheduler.scheduler_db, 'get_task', return_value=task), \
+                    patch.object(scheduler.scheduler_db, 'update_parameters', return_value=True):
+                return scheduler.update_task_parameters(7, {field: value}), arguments[field]
+
+        updated, seed = update('seed', 5678) # the page sends 5678.0 as 5678
+        self.assertTrue(updated)
+        self.assertEqual((type(seed), seed), (float, 5678.0))
+        for field, value in (('seed', True), ('seed', '5678'), ('seed', 10**400), ('steps', 20.5), ('audio', 1)):
+            with self.subTest(refused=field, value=type(value)):
+                self.assertFalse(update(field, value)[0])
+
     def test_update_video_parameters_and_media_atomically(self):
         media = {'__sd_scheduler_type__': 'file', 'id': 0, 'filename': 'condition.mp4', 'media_type': 'video/mp4'}
         task = {

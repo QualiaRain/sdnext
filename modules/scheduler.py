@@ -759,6 +759,9 @@ def update_task_parameters_with_media(task_id, parameters, media_replacements=No
             return False
         if any(_contains_marker(value, ('unit',)) for value in updates.values()): # a video task has no units, and one made by the client could name any file as an upload does
             return False
+        for key, value in updates.items():
+            if type(scoped[key]) is float and type(value) is int and abs(value) <= 2**53: # a browser writes 1234.0 as 1234; a larger number would lose digits
+                updates[key] = float(value)
         if any(type(value) is not type(scoped[key]) for key, value in updates.items() if scoped[key] is not None):
             return False
         if any(not isinstance(value, str) for value in model_updates.values()):
