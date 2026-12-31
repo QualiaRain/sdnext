@@ -9,6 +9,7 @@ Covers:
 
 - an encode that raises: the caller gets the exception, the "TE Encode" job is ended
 - an encode that succeeds: the caller gets its embeddings, the job is ended
+- the sequence length: a short one is raised, one passed with the index of a text encoder stays as the pipeline set it
 - ``pad_to_same_length`` on a pipeline with the SD 1.5 ``encode_prompt`` signature: its ``TypeError`` probe reaches it and
   the positional retry pads the shorter embedding
 - the prompt cache: a size argument beside the prompt is part of the key, images under any argument name leave the call
@@ -167,6 +168,24 @@ def test_encode_success_returns_embeddings():
     outcome, job_before, job_after = run_hijacked(pipe, lambda: pipe.encode_prompt(prompt=['a cat']))
     assert outcome is pipe.embeds, f'caller got {outcome!r}'
     assert job_after == job_before, f'TE Encode job left open: job={job_after!r}, before {job_before!r}'
+    return True
+
+
+class LengthPipe:
+    """HunyuanDiT's signature: one encoder per call, each with the fixed length its transformer takes from it."""
+
+    def encode_prompt(self, prompt, max_sequence_length=None, text_encoder_index=0):  # pylint: disable=unused-argument
+        return (torch.zeros(1, max_sequence_length, 4),)
+
+
+def test_sequence_length_of_one_encoder_is_kept():
+    pipe = LengthPipe()
+    outcome, _before, _after = run_hijacked(pipe, lambda: [
+        pipe.encode_prompt(prompt=['a cat'], max_sequence_length=77)[0].shape[1],
+        pipe.encode_prompt(prompt=['a cat'], max_sequence_length=77, text_encoder_index=0)[0].shape[1],
+        pipe.encode_prompt(prompt=['a cat'], max_sequence_length=256, text_encoder_index=1)[0].shape[1],
+    ])
+    assert outcome == [256, 77, 256], outcome
     return True
 
 
@@ -486,6 +505,7 @@ def run_all():
     for fn in [
         test_encode_failure_reaches_caller,
         test_encode_success_returns_embeddings,
+        test_sequence_length_of_one_encoder_is_kept,
         test_pad_signature_probe_reaches_caller,
         test_second_pipeline_encodes_with_its_own_encoders,
         test_second_pipeline_of_another_family,

@@ -126,7 +126,7 @@ def hijack_encode_prompt(pipe, *args, **kwargs):
     # pipe is the pipeline whose encode_prompt was called: a refiner encodes with its own text encoders, not with those of the loaded model
     jobid = shared.state.begin('TE Encode')
     t0 = time.time()
-    if 'max_sequence_length' in kwargs and kwargs['max_sequence_length'] is not None:
+    if 'max_sequence_length' in kwargs and kwargs['max_sequence_length'] is not None and 'text_encoder_index' not in kwargs: # a call that names one encoder passes the fixed length the transformer takes from it
         kwargs['max_sequence_length'] = max(kwargs['max_sequence_length'], int(os.environ.get('MAX_SEQUENCE_LENGTH', 256)))
     res = None
     try:
