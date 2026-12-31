@@ -82,13 +82,13 @@ def _encode_value(value, image_blobs, field=None):
     if isinstance(value, os.PathLike):
         return os.fspath(value)
     if isinstance(value, dict):
-        return {str(key): _encode_value(item, image_blobs, field=str(key)) for key, item in value.items()}
+        return {str(key): _encode_value(item, image_blobs, field=str(key) if field is None else '') for key, item in value.items()} # only the arguments of the request name a file: a dict inside one comes from the client, a slider or checkbox passes on whatever was sent
     if isinstance(value, (list, tuple)):
         return [_encode_value(item, image_blobs, field=field) for item in value]
     if value.__class__.__module__ == 'modules.control.unit' and value.__class__.__name__ == 'Unit':
         names = ('index', 'enabled', 'strength', 'type', 'start', 'end', 'mode', 'model_name', 'process_name', 'factor', 'guess', 'attention', 'fidelity', 'query_weight', 'adain_weight', 'process_params', 'tile')
-        fields = {name: _encode_value(getattr(value, name, None), image_blobs) for name in names}
-        fields['override'] = _encode_value(getattr(value, 'override', None), image_blobs)
+        fields = {name: _encode_value(getattr(value, name, None), image_blobs, field=name) for name in names}
+        fields['override'] = _encode_value(getattr(value, 'override', None), image_blobs, field='override')
         return {'__sd_scheduler_type__': 'unit', 'fields': fields}
     raise TypeError(f'Unsupported scheduler parameter type: {type(value).__name__}')
 

@@ -43,6 +43,21 @@ class TestSchedulerSerialization(unittest.TestCase):
                 self.assertEqual(restored_file.read(), b'video-bytes')
             self.assertEqual(encoded['condition_video']['media_type'], 'video/mp4')
 
+    def test_only_the_arguments_of_a_request_name_a_file(self):
+        with patch.object(sys, 'argv', [sys.argv[0]]):
+            from modules.control.unit import Unit
+
+        with tempfile.TemporaryDirectory() as source_dir:
+            source_path = os.path.join(source_dir, 'private.txt')
+            with open(source_path, 'wb') as source:
+                source.write(b'private')
+            unit = Unit(index=1, enabled=True, strength={'inputs': source_path}, unit_type='reference', start=0, end=1)
+            sent = {'inputs': source_path, 'inits': [source_path], 'nested': {'condition_video': {'path': source_path}}}
+            blobs = []
+            encoded = _encode_value({'width': sent, 'units': [unit], 'args': [sent]}, blobs)
+        self.assertEqual(blobs, [])
+        self.assertEqual(encoded['width'], sent)
+
     def test_enqueue_video_request_captures_handler_arguments_and_media(self):
         from modules import scheduler_db
 
