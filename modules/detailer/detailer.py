@@ -577,10 +577,12 @@ class Detailer():
                 if mode == 'edit':
                     pipe.no_task_switch = True # the crop is the condition image, the mask applies on paste
                 shared.history.nested = True # the crop's latent and result are not the run's own
+                last_processed = processing.processed
                 try:
                     pp = processing.process_images_inner(pc)
                 finally:
                     shared.history.nested = False
+                    processing.processed = last_processed # nor the last result of the app, which reuse seed and the process tab read
                     if (mode == 'edit') and hasattr(pipe, 'no_task_switch'): # one-shot flag, a leftover would skip the next task switch
                         del pipe.no_task_switch
                 shared.sd_model.fail_on_switch_error = False

@@ -58,5 +58,35 @@ class TestDetailerRaw(unittest.TestCase):
         np.testing.assert_allclose(result, expected, atol=1e-7)
 
 
+class TestDetailerLastResult(unittest.TestCase):
+    def test_crop_pass_keeps_the_last_result(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from modules import processing, shared
+        from modules.detailer import detailer, DetailerResult
+        from modules.modeldata import model_data
+
+        class Pipe: # the detailer puts back the class of the loaded pipeline
+            sd_checkpoint_info = None
+
+        def crop_pass(pc): # as process_images_inner does, with the crop's own result
+            return processing.get_processed(pc, images_list=[Image.new('RGB', (64, 64), 'red')], seed=2)
+
+        last = SimpleNamespace(images=[Image.new('RGB', (64, 64))], all_seeds=[1])
+        with (
+            patch.object(model_data, 'sd_model', Pipe()), patch.object(model_data, 'locked', False),
+            patch.object(processing, 'processed', last), patch.object(processing, 'process_images_inner', crop_pass),
+            patch.object(detailer, 'get_mode', lambda _model: 'edit'), patch.dict(shared.opts.data, detailer_args='', detailer_models=['stub']),
+        ):
+            instance = detailer.Detailer()
+            instance.load = lambda name: (name, object())
+            instance.predict = lambda *_args, **_kwargs: [DetailerResult(0, 'face', 0.9, [16, 16, 48, 48], Image.new('L', (64, 64), 255))]
+            instance.filter = lambda items, *_args, **_kwargs: items
+            p = instance.make_processing(last.images[0], prompt='face', seed=2)
+            result, _raw = instance.restore(np.array(last.images[0]), p)
+            self.assertEqual(result[0][0, 0].tolist(), [255, 0, 0])
+            self.assertIs(processing.processed, last)
+
+
 if __name__ == '__main__':
     unittest.main()
