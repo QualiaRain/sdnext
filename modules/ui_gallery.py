@@ -10,12 +10,15 @@ from modules.video_models.video_codecs import is_video_file
 
 
 def media_allowed(fn):
-    """The file is below an allowed folder, the check of the gallery thumbnail route, by resolved path and without its name rewriting"""
+    """The file is below an allowed folder, the check of the gallery thumbnail route, by resolved path or by its own path through a link and without its name rewriting"""
     from modules.api import helpers
     if shared.demo is None:
         return False
-    resolved = Path(fn).resolve()
-    return any(folder in resolved.parents for folder in helpers.allowed_folders(tuple(shared.demo.allowed_paths)))
+    folders = helpers.allowed_folders(tuple(shared.demo.allowed_paths))
+    resolved, logical = Path(fn).resolve(), Path(os.path.abspath(fn))
+    if any(folder in resolved.parents for folder in folders):
+        return True
+    return logical.resolve() == resolved and any(folder in logical.parents for folder in folders) # the file's own path counts only when it leads to the same place: '..' after a link does not
 
 
 def in_gallery_folders(fn):

@@ -10,6 +10,7 @@ Covers:
 - the thumb route, called as the server registers it, on one clip per container, plus an image and an uppercase extension
 - ``ui_gallery.read_media`` taking the video branch for every container (only ts reached the image branch before)
 - ``ui_gallery.read_media`` refusing a file outside the allowed folders
+- ``ui_gallery.read_media`` opening a file through a link inside an allowed folder, but not with '..' after the link
 - the frontend's extension list in ``ui/gallery.ts`` naming every container
 - ``gr_tempdir.cleanup_tmpdr`` removing preview copies of every container and nothing else
 - ``video_codecs.is_video_file`` on extensions, cases and paths
@@ -295,6 +296,26 @@ def test_read_media_outside_allowed_folders():
     assert updates[:4] == [[], None, '', ''] and updates[4] == f'Media not found: {image}', f'image outside the allowed folders opened: {updates}'
 
 
+def test_read_media_through_link():
+    """An image a link inside an allowed folder leads to has a thumbnail, so it has a preview too; '..' after a link leads elsewhere than the name says."""
+    from modules import ui_gallery
+    allowed, deep = os.path.join(work_dir, 'allowed'), os.path.join(work_dir, 'outside', 'deep')
+    os.makedirs(allowed)
+    os.makedirs(deep)
+    shutil.copyfile(make_image(), os.path.join(deep, 'image.png'))
+    shutil.copyfile(make_image(), os.path.join(work_dir, 'outside', 'image.png'))
+    try:
+        os.symlink(deep, os.path.join(allowed, 'link'), target_is_directory=True)
+    except OSError as e:
+        return f'links not available: {e}'
+    with demo([allowed]):
+        linked = ui_gallery.read_media(os.path.join(allowed, 'link', 'image.png'))
+        above = [ui_gallery.read_media(os.path.join(allowed, 'link', *parts, 'image.png')) for parts in (('..',), ('..', '..', 'outside'), ('..', 'deep'))]
+    assert linked[2] == 'gallery media probe', f'linked image not opened: {linked}'
+    assert all(updates[:4] == [[], None, '', ''] for updates in above), f"image reached with '..' after the link opened: {above}"
+    return None
+
+
 # ============================================================
 # frontend list
 # ============================================================
@@ -381,6 +402,7 @@ def run_all():
     cat = category('preview')
     run_test(cat, test_read_media_every_container)
     run_test(cat, test_read_media_outside_allowed_folders)
+    run_test(cat, test_read_media_through_link)
     cat = category('frontend')
     run_test(cat, test_frontend_lists_every_container)
     cat = category('cleanup')
