@@ -308,6 +308,13 @@ def option_value(name: str, value):
     return value if default is None else shared.opts.cast_value(name, value)
 
 
+def is_image_format(name: str) -> bool:
+    """whether images can be saved in the format: any other name becomes the ending of a jpg, and one named html is opened as a page"""
+    from PIL import Image
+    ext = f'.{str(name).lower().strip(" .")}'
+    return ext == '.exr' or ext in Image.registered_extensions()
+
+
 def is_listed_detailer(names: str | list) -> bool:
     """whether each name is a detailer model the app lists: any other can name a repository, and the loaders of some models run the code it holds"""
     names = names if isinstance(names, list) else re.split(r'[\n,;]+', str(names))
@@ -401,6 +408,8 @@ def apply_styles_to_extra(p, style: Style):
                     v = type(orig)(v)
                 if k == 'detailer_models' and not is_listed_detailer(v):
                     raise ValueError(f'model not found: {v}')
+                if k in ('samples_format', 'grid_format') and not is_image_format(v):
+                    raise ValueError(f'unknown image format: {v}')
                 validate_extra({k: v}) # a style can come from a downloaded file and a request can name any style
                 setattr(p, k, v)
             except (HTTPException, AttributeError, TypeError, ValueError) as e: # the rest of the style is still applied

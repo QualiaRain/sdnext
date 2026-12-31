@@ -135,6 +135,14 @@ class TestStyleExtra(unittest.TestCase):
             styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: many, CFG scale: 5.5, Sd model: x, detailer_conf: high, n_rows: few, upscaler_tile_overlap: 16'))
             self.assertEqual((p.steps, p.cfg_scale, p.detailer_conf, shared.opts.data['n_rows'], shared.opts.data['upscaler_tile_overlap']), (20, 5.5, None, -1, 16))
 
+    def test_image_format_is_one_that_can_be_saved(self):
+        for field in ('samples_format', 'grid_format'):
+            for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('png/../../a.html', None)):
+                with self.subTest(field=field, text=text):
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {field}: {text}'))
+                    self.assertEqual((getattr(p, field), p.steps), (value, 30))
+
     def test_values_take_the_type_of_the_option(self):
         options = {'sdp_options': (['Math'], '"Flash, Memory"', ['Flash', 'Memory']), 'schedulers_shift': (None, '2.5', 2.5), 'image_quality': (None, '80', 80), 'font_color': ('#FFFFFF', '123456', '123456'), 'mask_apply_overlay': (None, 'no', False),
                    'save_to_dirs': (True, 'off', False), 'image_advanced': (False, 'yes', True)}
