@@ -1,5 +1,7 @@
 """Tests for prompt boundaries in saved generation metadata."""
 
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -128,6 +130,17 @@ class TestInfotext(unittest.TestCase):
     def test_prompt_and_template_parameter_precedence(self):
         parsed = infotext.parse('"a poster"\nNegative prompt: blurry\nSteps: 20, Prompt: 640x480, Template: "draft, revision two"')
         self.assertEqual(parsed, {'Prompt': '"a poster"', 'Negative prompt': 'blurry', 'Steps': 20, 'Template': 'draft, revision two'})
+
+    def test_video_params_keep_the_style_names(self):
+        from modules.video_models import video_save  # pylint: disable=import-outside-toplevel
+        for styles in (['One'], ['One', 'Two'], ['Warm, soft'], ['Warm, soft', 'Two']):
+            with self.subTest(styles=styles), tempfile.TemporaryDirectory() as folder:
+                p = SimpleNamespace(prompt='a cat', negative_prompt='', steps=5, sampler_name='Euler', seed=7, video_engine='Engine', video_model='Model', frames=17, width=64, height=32, styles=styles)
+                filename = os.path.join(folder, 'clip.txt')
+                video_save.save_params(p, filename)
+                with open(filename, encoding='utf8') as file:
+                    params = infotext.parse(file.read())
+                self.assertEqual((params['Styles'], params['Frames']), ('; '.join(styles), 17))
 
     def test_pasted_styles_give_the_same_prompt(self):
         from modules import extra_networks, styles  # pylint: disable=import-outside-toplevel

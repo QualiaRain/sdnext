@@ -5,7 +5,7 @@ import numpy as np
 import torch
 import einops
 from PIL import Image
-from modules import shared, errors ,timer, rife, processing
+from modules import shared, errors ,timer, rife, processing, infotext
 from modules.logger import log
 from modules.video_models.video_utils import check_av
 from modules.video_models.video_upscale import upscale_video
@@ -57,7 +57,7 @@ def save_params(p, filename: str | None = None):
             "Model": p.video_model,
             "Frames": p.frames,
             "Size": f"{p.width}x{p.height}",
-            "Styles": ','.join(p.styles) if isinstance(p.styles, list) else p.styles,
+            "Styles": infotext.quote('; '.join(p.styles)) if isinstance(p.styles, list) else p.styles, # as in the generation text, so both read back the same
         }
     params = ', '.join([f'{k}: {v}' for k, v in dct.items() if v is not None and v != ''])
     fn = filename if filename is not None else params_path
