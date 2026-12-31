@@ -246,8 +246,9 @@ def api_progress(req: ProgressRequest):
             completed=completed,
         )
     else:
+        job = task_name if shared.state.ended and task_id is not None else None # a job keeps its name after it ended: name the task until its next job begins, such as during the denoise of a pipeline that encoded the prompt itself
         res = InternalProgressResponse(
-            job=shared.state.job,
+            job=job or shared.state.job,
             textinfo=textinfo,
             active=active,
             queued=queued,

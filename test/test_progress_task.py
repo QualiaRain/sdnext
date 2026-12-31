@@ -46,6 +46,20 @@ class TestProgressTask(unittest.TestCase):
         start.assert_called_once_with('task(outer)', job_name='Outer')
         finish.assert_called_once_with('task(outer)')
 
+    def test_progress_names_the_task_after_a_nested_job_ended(self):
+        state = progress.shared.state
+        request = progress.ProgressRequest(id_task='task(test-job)')
+        with patch.object(progress, 'task_id', None), patch.object(progress, 'task_name', None), patch.object(progress, 'finished_tasks', []):
+            progress.start_task('task(test-job)', job_name='Text')
+            outer = state.begin('Inference')
+            self.assertEqual(progress.api_progress(request).job, 'Inference')
+            nested = state.begin('TE Encode')
+            self.assertEqual(progress.api_progress(request).job, 'TE Encode')
+            state.end(nested)
+            self.assertEqual(progress.api_progress(request).job, 'Text')
+            state.end(outer)
+            progress.finish_task('task(test-job)')
+
     def test_scheduled_control_starts_tracking_when_worker_executes(self):
         task = {'id': 42, 'mode': 'control'}
         with patch.object(scheduler, '_execute_control_task') as execute, \
