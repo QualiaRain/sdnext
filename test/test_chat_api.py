@@ -1491,7 +1491,7 @@ class TestChatApiRegistration(unittest.TestCase):
                 db.set_selected_images(session['id'], [image['id']])
                 response = SimpleNamespace(
                     video='video-base64', video_path=None, thumbnail='thumbnail-base64',
-                    frames=[], frames_count=8, info='video info', params={'prompt': 'a test clip'},
+                    frames=[], frames_count=8, info='a clip <lora:one:1>\nSteps: 8', params={'prompt': 'a test clip'},
                 )
                 video_api = Mock(post_video=Mock(return_value=response))
                 submission = chat_api.post_message(
@@ -1506,7 +1506,7 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(request.init_image, base64.b64encode(b'selected chat image').decode('ascii'))
         self.assertEqual(submission.result.data['video'], 'video-base64')
         self.assertEqual(submission.result.data['thumbnail'], 'thumbnail-base64')
-        self.assertEqual(submission.assistant_message.content, 'Generated video\nvideo info')
+        self.assertEqual(submission.assistant_message.content, 'Generated video\na clip &lt;lora:one:1&gt;\nSteps: 8') # shown as html
         self.assertEqual(operation['context'], 'video')
         self.assertNotIn('init_image', operation['snapshot'])
         self.assertNotIn('init_image', submission.session.last_generation_snapshot)

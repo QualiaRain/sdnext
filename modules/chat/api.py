@@ -576,7 +576,7 @@ def _execute_chat_operation(session_id: str, user_message: dict[str, Any], resul
             info = response.info or ''
             completion_text = 'Generated video'
             if info:
-                completion_text += f'\n{info}'
+                completion_text += f'\n{escape(info)}' # plain text, unlike the one of an image: a network in the prompt would be taken for a tag
             output_data = {
                 'video': response.video,
                 'video_path': response.video_path,
