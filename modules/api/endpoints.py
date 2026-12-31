@@ -107,6 +107,7 @@ def build_extra_network_items(pg):
     """build the items of an extra networks page that were never built or were invalidated by a refresh: only the networks ui and refresh-loras build them; a built page returns at once"""
     with extra_network_build_lock:
         pg.create_items('txt2img')
+    return [item for item in pg.items if not item.get('action')] # without the action cards of the networks ui
 
 
 def invalidate_extra_network_page(name: str):
@@ -122,8 +123,7 @@ def get_extra_networks(page: str | None = None, name: str | None = None, filenam
     for pg in shared.extra_networks:
         if page is not None and pg.name != page.lower():
             continue
-        build_extra_network_items(pg)
-        for item in pg.items:
+        for item in build_extra_network_items(pg):
             if name is not None and item.get('name', '') != name:
                 continue
             if title is not None and item.get('title', '') != title:
@@ -158,8 +158,7 @@ def get_extra_network_detail(page: str, name: str):
     for pg in shared.extra_networks:
         if pg.name.lower() != page.lower():
             continue
-        build_extra_network_items(pg)
-        for item in pg.items:
+        for item in build_extra_network_items(pg):
             if item.get('name', '').lower() != name.lower():
                 continue
             mtime = item.get('mtime', None)
@@ -192,8 +191,7 @@ def get_extra_network_details(page: str | None = None, name: str | None = None, 
     for pg in shared.extra_networks:
         if page is not None and pg.name != page.lower():
             continue
-        build_extra_network_items(pg)
-        for item in pg.items:
+        for item in build_extra_network_items(pg):
             if name is not None and item.get('name', '') != name:
                 continue
             if title is not None and item.get('title', '') != title:

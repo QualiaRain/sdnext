@@ -517,6 +517,7 @@ class ExtraNetworksPage:
             "filename": "",
             "preview": self.link_preview('ui/assets/clear.png'),
             "pinned": True,
+            "action": True, # a button of the networks ui, not a network: the api leaves it out
             "onclick": '"' + html.escape(action) + '"',
         }
 

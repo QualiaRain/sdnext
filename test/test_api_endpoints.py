@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import TypeAdapter, ValidationError
 
 from modules import shared
@@ -79,6 +79,21 @@ class TestAPIEnumerators(unittest.TestCase):
             TypeAdapter(list[models.ItemScheduler]).validate_python(schedulers)
         except ValidationError as error:
             self.fail(f'Invalid scheduler response: {error}')
+
+
+class TestAPIExtraNetworkActions(unittest.TestCase):
+    def test_action_cards_are_not_listed(self):
+        from modules.ui_extra_networks import ExtraNetworksPage
+        page = ExtraNetworksPage('Lora')
+        network = {'name': 'one', 'filename': '/models/lora/one.safetensors'}
+        page.list_items = lambda: [page.create_action_item('Clear all', 'return clearAll()'), network]
+        with patch.object(shared, 'extra_networks', [page]):
+            self.assertEqual([item['name'] for item in endpoints.get_extra_networks()], ['one'])
+            details = endpoints.get_extra_network_details()
+            self.assertEqual(([item['name'] for item in details['items']], details['total']), (['one'], 1))
+            with self.assertRaises(HTTPException):
+                endpoints.get_extra_network_detail('lora', 'Clear all')
+        self.assertEqual([item['name'] for item in page.items], ['Clear all', 'one']) # the networks ui still shows the card
 
 
 class TestAPIExtraNetworkDetail(unittest.IsolatedAsyncioTestCase):
