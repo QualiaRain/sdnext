@@ -634,7 +634,7 @@ def get_platform():
             'release': f'"{release}"',
             'locale': locale.getlocale(),
             'docker': os.environ.get('SD_DOCKER', None) is not None,
-            'wsl': os.environ.get('WSL_DISTRO_NAME', False),
+            'wsl': os.environ.get('WSL_DISTRO_NAME') or False,
             # 'host': platform.node(),
             # 'version': platform.version(),
         }
