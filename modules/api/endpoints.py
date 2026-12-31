@@ -1,6 +1,7 @@
 import os
 import threading
 from typing import Annotated
+from urllib.parse import unquote
 from fastapi.exceptions import HTTPException
 from fastapi.responses import Response
 from fastapi import Query
@@ -394,8 +395,15 @@ def get_file(file: str):
     return FileResponse(fn, media_type='application/octet-stream', filename=fn)
 
 
+def validate_delete_path(file: str, allowed_folder: bool = False):
+    fn = helpers.validate_path(file, allowed_folder=allowed_folder)
+    if not any(os.path.realpath(name) == fn for name in (file, unquote(file).replace('%3A', ':'))): # the path check looks up a name that does not exist without the characters its sanitizer strips, which can be another file: never delete that one
+        raise HTTPException(status_code=404, detail=f"file not found: {file}")
+    return fn
+
+
 def delete_file(file: str):
-    fn = helpers.validate_path(file, allowed_folder=True)
+    fn = validate_delete_path(file, allowed_folder=True)
     if os.path.isdir(fn) and helpers.is_protected_folder(fn):
         log.warning(f'Delete: folder="{fn}" not allowed')
         raise HTTPException(status_code=403, detail=f"folder not allowed: {fn}")
@@ -415,7 +423,7 @@ def delete_file(file: str):
         raise HTTPException(status_code=500, detail=f"error deleting file {fn}: {str(e)}") from e
 
 def delete_image(file: str):
-    fn = helpers.validate_path(file)
+    fn = validate_delete_path(file)
     if os.path.splitext(fn)[1].lower() not in IMAGE_EXTENSIONS:
         raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     try:

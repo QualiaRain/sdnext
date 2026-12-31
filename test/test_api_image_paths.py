@@ -77,6 +77,16 @@ class TestAPIImagePaths(unittest.IsolatedAsyncioTestCase):
             path = self._save_image(output.parent, 'jxl')
             await self._assert_refused(client, path, f'file not allowed: {path}')
 
+    async def test_delete_of_a_missing_image_keeps_the_one_with_a_similar_name(self):
+        async with _image_routes() as (client, output):
+            image, similar, encoded = output / 'sample_.png', output / 'sample.png', output / 'a b.png'
+            for path in (image, similar, encoded):
+                path.write_bytes(b'x')
+            for name, code in ((image, 200), (image, 404), (str(encoded).replace(' ', '%20'), 200)):
+                response = await client.delete(DELETE_IMAGE_PATH, params={'file': str(name)})
+                self.assertEqual(response.status_code, code, response.text)
+            self.assertEqual([path.name for path in output.iterdir()], ['sample.png'])
+
 
 if __name__ == '__main__':
     unittest.main()
