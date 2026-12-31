@@ -55,6 +55,16 @@ class TestAPIWatermark(unittest.TestCase):
                     self.assertEqual(pp.image.getpixel((3, 3)), background)
                     self.assertEqual(pp.image.getpixel((4, 4)), (255, 0, 0))
 
+    def test_script_marks_a_video_without_an_image(self):
+        from modules import scripts_manager
+        from scripts import watermark as watermark_script
+
+        pp = scripts_manager.PostprocessImageArgs(image=None, video="clip.mp4")
+        with patch.object(watermark_script, "set_video_watermark", return_value="marked.mp4") as apply_video:
+            watermark_script.ScriptWatermark().postprocess_image(None, pp, "center", SimpleNamespace(name="mark.png"), False, 1.0, 1.0, 0, "")
+        self.assertEqual(apply_video.call_args.kwargs["wm_image"], "mark.png")
+        self.assertEqual(pp.video, "marked.mp4")
+
     def test_watermark_decode_preserves_source_alpha_mode(self):
         image = Image.new("RGB", (2, 2), "white")
         encoded = watermark.encode_pil_to_base64(image, ext="PNG").decode("ascii")

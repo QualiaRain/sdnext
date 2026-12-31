@@ -57,8 +57,8 @@ class ScriptWatermark(scripts_manager.Script):
     def postprocess_image(self, p: processing.StableDiffusionProcessing, pp: scripts_manager.PostprocessImageArgs, position, wm_image, auto_mask, scale, opacity, padding, wm_text): # pylint: disable=arguments-differ,unused-argument
         if pp is None:
             return
+        wm_path = get_watermark_path(wm_image)
         if pp.image is not None:
-            wm_path = get_watermark_path(wm_image)
             if wm_path:
                 wm = set_image_watermark(pp.image, wm_path, position, mask=auto_mask, scale=scale, opacity=opacity, pad=padding)
                 if wm:
