@@ -128,6 +128,7 @@ def check_idle():
     from modules import call_queue
     if call_queue.is_locked() or len(_tracked_tasks) > 0: # busy without a current task: a request that starts none, such as a model load, or a caption begun beside a request that has ended. What it uses is not idle before it ends
         task_end = time.time()
+        task_idle_offload = task_idle_unload = False # as at the end of a task: a model loaded after an idle unload is offloaded and unloaded again
         return
     idle = time.time() - task_end
     if not task_idle_offload and idle > shared.opts.offload_timeout > 0:

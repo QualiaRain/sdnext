@@ -138,6 +138,29 @@ class TestProgressTask(unittest.TestCase):
             self.assertFalse(progress.task_idle_offload)
             error.assert_called_once_with('Idle: offload failed: move failed')
 
+    def test_idle_offload_runs_again_after_work_without_a_task(self):
+        from modules import call_queue
+        shared = SimpleNamespace(opts=progress.shared.opts, sd_model=None, sd_loaded=True)
+        with (
+            patch.object(progress, 'task_id', None),
+            patch.object(progress, 'task_end', 1.0),
+            patch.object(progress, 'task_idle_offload', True),
+            patch.object(progress, 'task_idle_unload', True),
+            patch.object(progress, 'shared', shared),
+            patch.object(progress.time, 'time', return_value=3.0) as now,
+            patch.dict(shared.opts.data, {'offload_timeout': 1, 'unload_timeout': -1}),
+            patch.object(sd_offload, 'offload_all') as offload,
+            patch.object(sd_offload_aux, 'offload_aux_all'),
+        ):
+            with patch.object(call_queue, 'is_locked', return_value=True): # a model load that starts no task
+                progress.check_idle()
+            now.return_value = 3.5
+            progress.check_idle()
+            offload.assert_not_called()
+            now.return_value = 5.0
+            progress.check_idle()
+            offload.assert_called_once_with(None, reason='idle')
+
     def test_idle_balanced_offload_forces_all_modules(self):
         model = SimpleNamespace()
         with (
