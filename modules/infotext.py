@@ -91,7 +91,9 @@ def parse(infotext):
         quoted = unquote(val)
         val = quoted if quoted is not val else quoted.strip(" ,\n").replace('\\\n', '') # a quoted value is exactly what quote() wrote
         size = re_size.match(val)
-        if val.replace('.', '', 1).isdecimal() and ('.' in val or (len(val) <= 20 and int(val) < 2**64)): # isdigit also accepts superscripts that int() rejects; a longer number stays text, json answers cannot carry it
+        if key == 'Styles':
+            params[key] = val # names, also those that look like a number, a size or True
+        elif val.replace('.', '', 1).isdecimal() and ('.' in val or (len(val) <= 20 and int(val) < 2**64)): # isdigit also accepts superscripts that int() rejects; a longer number stays text, json answers cannot carry it
             params[key] = float(val) if '.' in val else int(val)
         elif val == "True":
             params[key] = True

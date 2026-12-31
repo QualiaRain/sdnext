@@ -22,6 +22,14 @@ class TestInfotextParams(unittest.TestCase):
         self.assertEqual((params['Sampler'], params['Image CFG scale'], params['Comment']), ('euler-a', 4.5, 'sd-next-v2, other-key: 5'))
         self.assertEqual(params.get('other-key'), 'x-y: z')
 
+    def test_style_names_stay_text(self):
+        for name in ('123', '007', '2.10', '64x64', 'True', 'portrait', '1; 2'):
+            with self.subTest(name=name):
+                params = infotext.parse(f'a cat\nSteps: 24, Styles: {name}, Seed: 5')
+                self.assertEqual(params['Styles'], name)
+                self.assertNotIn('Styles-1', params)
+                self.assertEqual((params['Steps'], params['Seed']), (24, 5))
+
     def test_long_key_runs_stay_linear(self):
         for separator in (' ', '-'):
             with self.subTest(separator=separator):
