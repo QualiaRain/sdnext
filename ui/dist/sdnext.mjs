@@ -9803,6 +9803,12 @@ var logBuffer = (ts, type, msg) => {
   if (window.logRingBuffer.length > maxLogLength) window.logRingBuffer.shift();
   window.logBufferDirty = true;
 };
+var escapeMarkup = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+var printable = (arg) => {
+  if (typeof arg === "string") return escapeMarkup(arg);
+  if (typeof arg !== "object" || arg === null) return arg;
+  return { toString: () => String(arg), toJSON: () => JSON.parse(escapeMarkup(JSON.stringify(arg) ?? "null")) };
+};
 var scrollPending = false;
 var scrollBottom = (el2) => {
   if (scrollPending) return;
@@ -9817,7 +9823,7 @@ var log = async (...msg) => {
   const dt = /* @__PURE__ */ new Date();
   const ts = `${dt.getHours().toString().padStart(2, "0")}:${dt.getMinutes().toString().padStart(2, "0")}:${dt.getSeconds().toString().padStart(2, "0")}.${dt.getMilliseconds().toString().padStart(3, "0")}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.log(ts, ...msg);
@@ -9827,7 +9833,7 @@ var debug = async (...msg) => {
   const dt = /* @__PURE__ */ new Date();
   const ts = `${dt.getHours().toString().padStart(2, "0")}:${dt.getMinutes().toString().padStart(2, "0")}:${dt.getSeconds().toString().padStart(2, "0")}.${dt.getMilliseconds().toString().padStart(3, "0")}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.debug(ts, ...msg);
@@ -9837,7 +9843,7 @@ var error = async (...msg) => {
   const dt = /* @__PURE__ */ new Date();
   const ts = `${dt.getHours().toString().padStart(2, "0")}:${dt.getMinutes().toString().padStart(2, "0")}:${dt.getSeconds().toString().padStart(2, "0")}.${dt.getMilliseconds().toString().padStart(3, "0")}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML("beforeend", window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.error(ts, ...msg);
@@ -11213,8 +11219,8 @@ function setProgress(res) {
   } else {
     document.title = "SD.Next";
   }
-  if (elPerf && res) {
-    const jobTxt = res.job && res.job !== "" ? ` | Job ${res.job}${res.textinfo ? `: ${res.textinfo}` : ""}` : "";
+  if (elPerf && res && !(res.completed && !elPerf.dataset.progress)) {
+    const jobTxt = !res.completed && res.job && res.job !== "" ? ` | Job ${res.job}${res.textinfo ? `: ${res.textinfo}` : ""}` : "";
     const batchTxt = res.batch > 0 ? ` | Batch ${res.batch}/${res.batches}` : "";
     const stepsTxt = res.step > 0 ? ` | Step ${res.step}/${res.steps}` : "";
     const progressTxt = res.progress > 0 ? ` | Progress ${Math.round(100 * res.progress)}%` : "";
@@ -11223,7 +11229,8 @@ function setProgress(res) {
     const elapsedTxt = res.job_time > 0 ? ` | Elapsed ${formatTime(Date.now() / 1e3 - res.job_time)}` : "";
     const startedTxt = res.job_time > 0 ? ` | Started ${new Date(res.job_time * 1e3).toLocaleTimeString()}` : "";
     hint = `\u23F1 State ${stateTxt} ${jobTxt} ${startedTxt} ${elapsedTxt} ${batchTxt} ${progressTxt} ${stepsTxt} ${etaTxt} ${previewTxt}`.replaceAll("  ", " ").trim();
-    elPerf.innerHTML = `<p>${hint}`;
+    elPerf.innerHTML = `<p>${escapeMarkup(hint)}`;
+    elPerf.dataset.progress = "true";
   }
   for (const elId of elements) {
     const el2 = document.getElementById(elId);
@@ -11244,7 +11251,7 @@ function setProgress(res) {
 }
 function renderTaskProgress() {
   const states = Array.from(progressTasks.values()).filter(Boolean);
-  const active2 = states.find((state) => state.active);
+  const active2 = states.find((state) => state.active && state.steps) || states.find((state) => state.active);
   const queued = states.find((state) => state.queued);
   setProgress(active2 || queued || states.at(-1));
 }
@@ -11341,9 +11348,10 @@ function requestProgress(id_task = "undefined", progressEl = null, galleryEl = n
     progressTasks.set(progressKey, res);
     renderTaskProgress();
     if (res.interrupted && res.active) {
-      debug("progress", { end: res, reason: "interrupted" });
+      debug("progress", { res, reason: "interrupted" });
       progressTasks.delete(progressKey);
       renderTaskProgress();
+      setTimeout(() => caller(id_task, -1), Math.max(window.opts.live_preview_refresh_period || 500, 500));
       return;
     }
     if (res.completed || !res.active && (hasStarted || once)) {
@@ -11490,14 +11498,13 @@ function selected_gallery_files(tabname) {
   let allImages = [];
   let allThumbnails;
   if (tabname && tabname !== "gallery") allThumbnails = gradioApp().querySelectorAll("div[id$=_gallery].gradio-gallery .thumbnail-item.thumbnail-small");
-  else allThumbnails = gradioApp().querySelectorAll(".gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small");
+  else allThumbnails = gradioApp().querySelectorAll(`${tabname ? "#gallery_gallery" : ".gradio-gallery"} .thumbnails > .thumbnail-item.thumbnail-small`);
   try {
     allImages = Array.from(allThumbnails).map((v) => v.querySelector("img"));
     if (tabname && tabname !== "gallery") allImages = allImages.filter((img) => isVisible(img));
     allImages = allImages.map((img) => {
-      let fn = img.src;
-      if (fn.includes("file=")) fn = fn.split("file=")[1];
-      return decodeURI(fn);
+      const fn = img.getAttribute("src") || "";
+      return fn.includes("file=") ? fn.split("file=")[1] : fn;
     });
   } catch (err) {
     error(`selected_gallery_files: ${err}`);
@@ -11775,8 +11782,9 @@ function submit_video_wrapper(...args) {
   if (btn) btn.click();
 }
 function submit_video_schedule_wrapper(...args) {
+  const modernEl = gradioApp().querySelector(".video_output.fade-in");
   const currentTabElement = gradioApp().getElementById("video_current_tab")?.querySelector("input, textarea");
-  const currentTab = currentTabElement?.value || "video";
+  const currentTab = modernEl ? modernEl.id.replace("video-selector-", "") : currentTabElement?.value || "video";
   const btn = gradioApp().getElementById(`${currentTab}_schedule_btn`);
   log("submitVideoSchedule", { type: currentTab, found: !!btn });
   if (btn) btn.click();
@@ -13813,10 +13821,10 @@ var GalleryFolder = class _GalleryFolder extends HTMLElement {
   constructor(folder) {
     super();
     if (typeof folder === "object" && folder !== null) {
-      this.name = decodeURI(folder.path || "");
-      this.label = decodeURI(folder.label || folder.path || "");
+      this.name = folder.path || "";
+      this.label = folder.label || folder.path || "";
     } else {
-      this.name = decodeURI(folder);
+      this.name = folder;
       this.label = this.name;
     }
     this.style.overflowX = "hidden";
@@ -13827,7 +13835,8 @@ var GalleryFolder = class _GalleryFolder extends HTMLElement {
   connectedCallback() {
     if (_GalleryFolder.folders.has(this)) return;
     this.div.className = "gallery-folder";
-    this.div.innerHTML = `<span class="gallery-folder-icon">\uF03E</span> ${this.label}`;
+    this.div.innerHTML = '<span class="gallery-folder-icon">\uF03E</span> ';
+    this.div.append(this.label);
     this.div.title = this.name;
     this.addEventListener("click", this.updateSelected);
     this.addEventListener("click", fetchFilesWS);
@@ -14119,6 +14128,7 @@ async function addSeparators() {
 }
 var gallerySendImage = (_images) => [currentImage];
 window.gallerySendImage = gallerySendImage;
+window.galleryRefresh = () => GalleryFolder.getActive()?.click();
 function updateStatusLine(...messages) {
   if (!el.status) return;
   messages.unshift(["Sort", sortMode.name]);
@@ -14343,8 +14353,8 @@ function showCleaningMsg(count, all = false) {
 var maintenanceQueue = new SimpleFunctionQueue("Gallery Maintenance");
 async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
   if (!opts.browser_cache && !force) return;
-  if (!folder || !imgCount) return;
-  if (Date.now() - cleanupTimers[folder] < minCleanupTime) return;
+  if (!folder || !imgCount && !force) return;
+  if (!force && Date.now() - cleanupTimers[folder] < minCleanupTime) return;
   cleanupTimers[folder] = Date.now();
   try {
     if (typeof folder !== "string" || typeof imgCount !== "number") {
@@ -14359,13 +14369,13 @@ async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
   maintenanceQueue.enqueue({
     signal: controller.signal,
     callback: async () => {
-      if (Date.now() - maintenanceTimers[folder] < minCleanupTime) return;
+      if (!force && Date.now() - maintenanceTimers[folder] < minCleanupTime) return;
       maintenanceTimers[folder] = Date.now();
       const t0 = performance.now();
       const keptGalleryHashes = force ? /* @__PURE__ */ new Set() : new Set(galleryHashes.values());
       const folderNormalized = folder.replace(/\/+/g, "/").replace(/\/$/, "");
-      const recursiveFolder = IDBKeyRange.bound(folderNormalized, `${folderNormalized}\uFFFF`, false, true);
-      const cachedHashesCount = await idbCount(recursiveFolder).catch((e) => {
+      const folderRanges = [IDBKeyRange.only(folderNormalized), IDBKeyRange.bound(`${folderNormalized}/`, `${folderNormalized}/\uFFFF`, false, true)];
+      const cachedHashesCount = await Promise.all(folderRanges.map((range) => idbCount(range))).then((counts) => counts.reduce((sum, count) => sum + count, 0)).catch((e) => {
         error("maintenanceQueue", { folder, error: e });
         return Infinity;
       });
@@ -14377,9 +14387,9 @@ async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
         return;
       }
       const cb_clearMsg = showCleaningMsg(cleanupCount);
-      await idbFolderCleanup(keptGalleryHashes, recursiveFolder, controller.signal).then((delcount) => {
+      await Promise.all(folderRanges.map((range) => idbFolderCleanup(keptGalleryHashes, range, controller.signal))).then((delcounts) => {
         const t1 = performance.now();
-        log("galleryMaintenance", { folder, kept: keptGalleryHashes.size, deleted: delcount, time: Math.round(t1 - t0) });
+        log("galleryMaintenance", { folder, kept: keptGalleryHashes.size, deleted: delcounts.reduce((sum, count) => sum + count, 0), time: Math.round(t1 - t0) });
         timer(`thumbnailDBCleanup:${folder}`, t1 - t0);
         currentGalleryFolder = null;
         updateStatusLine("Thumbnail cache cleared");
@@ -14501,7 +14511,7 @@ async function fetchFilesWS(evt) {
   ws.onerror = (event2) => {
     log("gallery ws error", event2);
   };
-  ws.send(encodeURI(evt.target.name));
+  ws.send(evt.target.name);
 }
 async function updateFolders() {
   const res = await authFetch2(`${window.api}/browser/folders`);
@@ -16603,7 +16613,7 @@ function monitorLog() {
       let color = "white";
       if (logEntry.type === "error") color = "palevioletred";
       else if (logEntry.type === "debug") color = "gray";
-      const html = `<div class="splash-log-row" style="color: ${color}">${logEntry.ts} &nbsp; ${joinArgs(logEntry.msg)}</div>`;
+      const html = `<div class="splash-log-row" style="color: ${color}">${logEntry.ts} &nbsp; ${escapeMarkup(joinArgs(logEntry.msg))}</div>`;
       lines.push(html);
     }
     const splashLogEl = document.getElementById("splashLog");
