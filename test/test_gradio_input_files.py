@@ -89,6 +89,22 @@ class TestGradioInputFiles(unittest.TestCase):
         self.assertEqual(shown, [str(saved[2])])
         self.assertTrue(saved[2].exists())
 
+    def test_delete_keeps_the_files_of_the_other_galleries(self):
+        # the page of the gallery tab also names the images of the other galleries: shown from their files, the next delete there removed them all
+        opened, other = self.outside / 'opened.png', self.outside / 'other.png'
+        for path in (opened, other):
+            Image.new('RGB', (8, 8)).save(path)
+        gallery = gr.Gallery(render=False)
+        shared.demo.temp_file_sets = [{str(opened), str(other)}, gallery.temp_files] # as after a generation, and the copies of the gallery
+        files, html = ui_common.delete_files('', [{'name': str(opened)}], [str(other), str(opened)], -1)
+        self.assertIn(str(opened), html)
+        shown = [item['name'] for item in gallery.postprocess(files)]
+        self.assertEqual(len(shown), 1)
+        self.assertIn(self.uploads, Path(shown[0]).parents)
+        ui_common.delete_files('', [{'name': name} for name in shown], shown, -1)
+        self.assertFalse(opened.exists())
+        self.assertTrue(other.exists())
+
     def test_watermark_named_in_a_request(self):
         for path in (self.allowed / 'mark.png', self.outside / 'mark.png', self.secrets):
             path.write_bytes(b'image')

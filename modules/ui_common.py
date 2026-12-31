@@ -119,12 +119,13 @@ def delete_files(js_data, files, all_files, index):
     from modules.gr_tempdir import check_tmp_file, check_input_file # a file this server put in a gallery, or one in the output folders: the names come from the client
 
     def shown_image(fn): # the gallery shows an image with the name of its file from that file: a plain name is copied to the temp folder, and the next delete would remove the copy only
-        if not os.path.isfile(fn) or not check_tmp_file(shared.demo, fn):
+        if fn not in shown or not os.path.isfile(fn) or not check_tmp_file(shared.demo, fn):
             return fn
         image = Image.new('L', (1, 1))
         image.already_saved_as = fn
         return image
 
+    shown = {os.path.normpath(filedata['name']) for filedata in files if isinstance(filedata, dict) and isinstance(filedata.get('name'), str)} # the images of this gallery: the page of the gallery tab also names those of the other galleries, which stay copies
     try:
         data = json.loads(js_data)
     except Exception:
