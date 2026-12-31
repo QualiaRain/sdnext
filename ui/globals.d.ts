@@ -155,6 +155,7 @@ declare global {
     getGallerySelectedUrl?: () => string | null; // ui/gallery.ts
     getGallerySelection?: () => { index: number; files: { name?: string; title?: string; src?: string }[] }; // ui/gallery.ts
     gallerySendImage?: (images: unknown) => (string | null)[]; // ui/gallery.ts
+    galleryRefresh?: () => void; // ui/gallery.ts
     setGallerySelection?: (index: number, options?: { send?: boolean }) => void; // ui/gallery.ts
     gallerySort?: (key: string) => void; // ui/gallery.ts
     clearCache?: () => void; // ui/gallery.ts

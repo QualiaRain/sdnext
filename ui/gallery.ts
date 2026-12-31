@@ -858,6 +858,7 @@ async function addSeparators() {
 
 const gallerySendImage = (_images) => [currentImage]; // invoked by gradio button
 window.gallerySendImage = gallerySendImage;
+window.galleryRefresh = () => GalleryFolder.getActive()?.click(); // invoked after the gradio delete button, as after the overlay delete
 
 /**
  * Helper function to update status with sort mode

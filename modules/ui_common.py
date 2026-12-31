@@ -393,11 +393,13 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                     inputs=[generation_info, result_gallery, html_info, html_info],
                     outputs=[download_files, html_log],
                 )
-                delete.click(fn=call_queue.wrap_gradio_call(delete_files), show_progress='hidden',
+                delete_click = delete.click(fn=call_queue.wrap_gradio_call(delete_files), show_progress='hidden',
                     _js=f'(x, y, i, j) => [x, y, ...selected_gallery_files("{tabname}")]',
                     inputs=[generation_info, result_gallery, html_info, html_info],
                     outputs=[result_gallery, html_log],
                 )
+                if tabname == 'gallery':
+                    delete_click.then(fn=None, _js='galleryRefresh') # the thumbnails of the open folder are listed by the page: without it the deleted file stays there
 
             if tabname == "txt2img":
                 paste_field_names = scripts_manager.scripts_txt2img.paste_field_names
