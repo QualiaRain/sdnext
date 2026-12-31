@@ -65,7 +65,7 @@ def wrap_gradio_gpu_call(func, extra_outputs=None, name=None):
                 log.error(f"Exception: {e}")
                 log.error(f"Arguments: args={str(args)[:10240]} kwargs={str(kwargs)[:10240]}")
                 errors.display(e, 'gradio call')
-                res = extra_outputs or []
+                res = list(extra_outputs or []) # copy: appending to the shared list would keep this error in every later response
                 res.append(f"<div class='error'>{html.escape(str(e))}</div>")
             finally:
                 progress.finish_task(id_task)
@@ -93,7 +93,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
             if res is None:
                 msg = "No result returned from function"
                 log.warning(msg)
-                res = extra_outputs_array or []
+                res = list(extra_outputs_array or [])
                 res.append(f"<div class='error'>{html.escape(msg)}</div>")
             else:
                 res = list(res)
@@ -103,7 +103,7 @@ def wrap_gradio_call(func, extra_outputs=None, add_stats=False, name=None, track
                 errors.profile_start()
         except Exception as e:
             errors.display(e, 'gradio call')
-            res = extra_outputs_array or []
+            res = list(extra_outputs_array or [])
             res.append(f"<div class='error'>{html.escape(type(e).__name__+': '+str(e))}</div>")
         if track_state:
             shared.state.end(jobid)

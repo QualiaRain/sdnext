@@ -145,6 +145,8 @@ def select_input(input_mode, init_type, input_video, input_batch, input_folder, 
         selected_input = input_folder
     elif input_mode == 'Kanvas':
         pass # temp assignment only until we process kanvas inputs
+    elif input_mode == 'Image':
+        pass # kanvas disabled or unavailable: the image tab is a plain gr.Image and args[0] already holds its value
     else:
         log.error(f'Input: type={input_mode} unrecognized')
         selected_input = None
