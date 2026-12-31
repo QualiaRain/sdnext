@@ -97,6 +97,23 @@ class TestAPIImg2ImgAlpha(unittest.TestCase):
                 self.assertEqual(decoded.getpixel((0, 0)), (0, 255, 0))
                 self.assertEqual(init.getpixel((0, 0)), (0, 255, 0))
 
+    def test_txt2img_takes_null_for_the_extra_attributes(self):
+        api = generate.APIGenerate(Lock())
+        api.default_script_arg_txt2img = [0]
+        runner = Mock(scripts=[Mock()], selectable_scripts=[])
+        runner.after.return_value = None
+        with (
+            patch.object(scripts_manager, 'scripts_txt2img', runner),
+            patch.object(model_data, 'get_sd_model', return_value=None),
+            patch.dict(sd_samplers.all_samplers_map, {'Default': object()}),
+            patch.object(shared, 'state', Mock(error=None)),
+            patch.object(progress, 'start_task'),
+            patch.object(progress, 'finish_task'),
+            patch.object(generate, 'process_images') as process,
+        ):
+            api.post_text2img(models.ReqTxt2Img(width=8, height=8, send_images=False, extra=None))
+        process.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()
