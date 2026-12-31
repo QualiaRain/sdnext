@@ -118,6 +118,51 @@ class TestAPIValidatePath(unittest.TestCase):
                 helpers.validate_path('outside/secret.txt', allowed_file=True)
         self.assertEqual(ctx.exception.status_code, 403)
 
+    def test_extra_attributes_write_only_below_the_output_and_allowed_folders(self):
+        configured = self.root / 'configured'
+        self.enterContext(patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])))
+        self.enterContext(patch.dict(shared.opts.data, {'outdir_samples': str(configured), 'outdir_txt2img_samples': 'text', 'outdir_grids': '', 'outdir_txt2img_grids': str(self.root / 'grids')}))
+        for folder in (str(configured / 'text' / 'cats'), str(self.root / 'grids'), 'grids/new', 'outputs/dogs', 'outputs/save/new', 'outputs/new/../dogs', '', None):
+            for key in ('outpath_samples', 'outpath_grids'):
+                with self.subTest(key=key, folder=folder):
+                    self.assertEqual(helpers.validate_extra({key: folder}), {key: folder})
+        for folder in (str(self.outside), 'outside/new', 'outputs/../outside', 'outputs/save/../new', 'outputs-other', str(self.root), 'outputs/a\0b', 1, ['outputs']):
+            for key in ('outpath_samples', 'outpath_grids'):
+                with self.subTest(key=key, folder=folder), self.assertRaises(HTTPException) as ctx:
+                    helpers.validate_extra({key: folder})
+                self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_extra_attributes_keep_the_limits_of_the_request_fields(self):
+        self.assertEqual(helpers.validate_extra(None), {})
+        self.assertEqual(helpers.validate_extra({'cfg_scale': 2, 'override_settings': None}), {'cfg_scale': 2, 'override_settings': {}})
+        given = {'override_settings': {'outdir_init_images': str(self.outside), 'save_init_img': True}}
+        self.assertEqual(helpers.validate_extra(given), {'override_settings': {'save_init_img': True}})
+        self.assertIn('outdir_init_images', given['override_settings']) # the request itself is not changed
+        for extra in ({'__dict__': {'outpath_samples': str(self.outside)}}, {'override_settings': 'outdir_init_images'}):
+            with self.subTest(extra=extra), self.assertRaises(HTTPException) as ctx:
+                helpers.validate_extra(extra)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_generation_endpoints_check_the_extra_attributes(self):
+        from modules.api import generate, models, video
+        api = generate.APIGenerate(threading.Lock())
+        requests = (
+            lambda extra: api.post_text2img(models.ReqTxt2Img(extra=extra)),
+            lambda extra: api.post_img2img(models.ReqImg2Img(init_images=['x'], extra=extra)),
+            lambda extra: video.APIVideo(threading.Lock()).post_video(video.ReqVideo(extra=extra)),
+        )
+        with (
+            patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])),
+            patch.object(helpers, 'validate_sampler_name'),
+            patch.object(video.video_run, 'resolve_model', return_value=(None, False)),
+            patch.object(video.APIVideo, 'prepare_scripts', return_value=(None, [])),
+        ):
+            for index, request in enumerate(requests):
+                with self.subTest(index=index), self.assertRaises(HTTPException) as ctx:
+                    request({'outpath_samples': str(self.outside)})
+                self.assertEqual(ctx.exception.status_code, 400)
+                self.assertIn('output folder not allowed', ctx.exception.detail)
+
     def test_option_adds_to_the_allowed_folders(self):
         source = Path(helpers.__file__).parents[2] / 'webui.py' # importing it starts the app
         function = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body if isinstance(node, ast.FunctionDef) and node.name == 'get_paths')

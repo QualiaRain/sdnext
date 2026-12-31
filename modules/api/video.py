@@ -170,7 +170,7 @@ class APIVideo:
                 raise HTTPException(status_code=400, detail=f"{key} override is not supported here: switch models via POST /sdapi/v1/checkpoint before generating")
         p_stub = SimpleNamespace(per_script_args={})
         script_runner, script_args = self.prepare_scripts(p_stub, req)
-        extra = getattr(req, 'extra', {}) or {}
+        extra = helpers.validate_extra(getattr(req, 'extra', None))
 
         with self.queue_lock:
             jobid = shared.state.begin('API-Video', api=True)

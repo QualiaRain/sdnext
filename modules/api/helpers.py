@@ -255,6 +255,42 @@ def is_protected_folder(fn: str) -> bool: # folders the app itself uses, which a
     return bool(identities([resolved]) & identities(ancestors))
 
 
+def validate_output_folder(folder: str):
+    """Images of a request go below the configured output folders or another allowed folder; the folder does not have to exist."""
+    from modules.paths import resolve_output_path
+    roots = list(shared.demo.allowed_paths) if shared.demo is not None else []
+    for key in shared.opts.data_labels:
+        value = getattr(shared.opts, key, None) if key.startswith('outdir_') else None
+        if isinstance(value, str) and value.strip():
+            roots.append(resolve_output_path(shared.opts.outdir_grids if '_grids' in key else shared.opts.outdir_samples, value)) # relative output folders are below their base folder
+    allowed = allowed_folders(tuple(roots))
+    try:
+        path = Path(folder).resolve()
+        logical = Path(os.path.abspath(folder))
+        forms = [path, logical] if logical.resolve() == path else [path] # as in validate_path: a link inside an allowed folder counts, '..' after a link does not
+    except (OSError, RuntimeError, TypeError, ValueError) as e: # not a text, a null byte, a loop of links
+        raise HTTPException(status_code=400, detail="invalid output folder") from e
+    if not any(root == form or root in form.parents for form in forms for root in allowed):
+        raise HTTPException(status_code=400, detail=f"output folder not allowed: {folder}: use a folder below the configured output folders or add it to the allowed folders")
+
+
+def validate_extra(extra: dict | None) -> dict:
+    """Extra attributes a client sets on the processing object, refused or filtered where they would reach files that its own fields do not reach."""
+    extra = dict(extra or {})
+    for key in extra:
+        if key.startswith('_'): # such as __dict__, which replaces every attribute at once
+            raise HTTPException(status_code=400, detail=f"extra attribute not allowed: {key}")
+    for key in ('outpath_samples', 'outpath_grids'):
+        if extra.get(key) not in (None, ''): # none saves nothing, empty saves to the folder of manually saved images
+            validate_output_folder(extra[key])
+    if 'override_settings' in extra: # set after the init of the processing object, which leaves out the restricted options
+        overrides = extra['override_settings'] or {}
+        if not isinstance(overrides, dict):
+            raise HTTPException(status_code=400, detail="override_settings must be an object")
+        extra['override_settings'] = {k: v for k, v in overrides.items() if k not in shared.restricted_opts}
+    return extra
+
+
 def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder: bool = False, allowed_file: bool = False, allowed_link: bool = True):
     if shared.demo is None:
         raise HTTPException(status_code=503, detail="server not ready")

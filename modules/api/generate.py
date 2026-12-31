@@ -98,6 +98,7 @@ class APIGenerate:
     def post_text2img(self, txt2imgreq: models.ReqTxt2Img):
         """Generate images from a text prompt. Supports IP-Adapter, FaceID, and script overrides."""
         self.prepare_face_module(txt2imgreq)
+        extra = helpers.validate_extra(getattr(txt2imgreq, 'extra', None))
         script_runner = scripts_manager.scripts_txt2img
         if not script_runner.scripts:
             script_runner.initialize_scripts(False)
@@ -123,7 +124,7 @@ class APIGenerate:
             p.scripts = script_runner
             p.outpath_grids = resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_txt2img_grids)
             p.outpath_samples = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_txt2img_samples)
-            for key, value in (getattr(txt2imgreq, "extra", None) or {}).items():
+            for key, value in extra.items():
                 setattr(p, key, value)
             jobid = shared.state.begin('API-Txt2Img', api=True)
             try:
@@ -155,7 +156,7 @@ class APIGenerate:
     def post_img2img(self, img2imgreq: models.ReqImg2Img):
         """Generate images from input images with optional inpainting mask. Supports IP-Adapter, FaceID, and script overrides."""
         self.prepare_face_module(img2imgreq)
-        extra = dict(getattr(img2imgreq, 'extra', None) or {})
+        extra = helpers.validate_extra(getattr(img2imgreq, 'extra', None))
         init_images = extra.pop('init_images', img2imgreq.init_images) # an extra attribute replaces the request's own: these are encoded images too
         if init_images is None:
             return JSONResponse(status_code=400, content={"error": "Init image is none"})
