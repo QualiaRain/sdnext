@@ -111,6 +111,20 @@ class TestImageSave(unittest.TestCase):
                     with Image.open(path) as image:
                         self.assertEqual((image.format, image.size), (fmt, (16, 16)))
 
+    def test_the_log_names_the_save_that_wrote_the_file(self):
+        Image.init()
+        for extension, method in (('png', 'imagecodecs'), ('bmp', 'pil')):
+            with self.subTest(format=extension), tempfile.TemporaryDirectory() as temp_dir, patch.dict(save.shared.opts.data, image_advanced=True), \
+                    patch.object(save_max, 'check_imagecodecs_capabilities', lambda: ('test', {'PNG': True})), \
+                    patch.object(save_max, 'save_image_max', lambda image, fn, *args, **kwargs: image.save(fn)), \
+                    patch.object(save.log, 'info') as info:
+                path = Path(temp_dir) / 'image'
+                params = SimpleNamespace(image=Image.new('RGB', (16, 16), 'red'), pnginfo=None, raw=None)
+                save.save_queue.put((params, str(path), f'.{extension}', '', None, False)) # the save thread writes it
+                save.save_queue.join()
+                self.assertTrue(path.with_suffix(f'.{extension}').is_file())
+                self.assertIn(f'method={method} ', ' '.join(str(call.args[0]) for call in info.call_args_list))
+
 
 if __name__ == '__main__':
     unittest.main()

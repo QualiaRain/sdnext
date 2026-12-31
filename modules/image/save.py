@@ -70,6 +70,14 @@ def append_save_log(filename: str, exifinfo: str):
     log.info(f'Save: json="{fn}" records={idx + 1}')
 
 
+def advanced_codec(fmt: str) -> bool:
+    """The advanced save is on and the installed imagecodecs has an encoder for the format; any other format, such as heif, takes the standard save"""
+    if not shared.opts.image_advanced:
+        return False
+    from modules.image.save_max import check_imagecodecs_capabilities
+    return check_imagecodecs_capabilities()[1].get('JP2' if fmt == 'JPEG2000' else fmt, False)
+
+
 def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metadata=True, raw=None, lossless:bool|None=None):
     fmt = (image_format or 'PNG').upper()
     if fmt == 'JPG':
@@ -78,15 +86,12 @@ def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metad
         fmt = 'JP2'
     lossless = shared.opts.image_lossless if lossless is None else lossless
 
-    advanced = shared.opts.image_advanced
-    if advanced:
-        from modules.image.save_max import save_image_max, check_imagecodecs_capabilities
-        advanced = check_imagecodecs_capabilities()[1].get(fmt, False)
-        if not advanced: # a format imagecodecs does not write, or its installed build has no encoder for, such as heif
-            log.warning(f'Save: format={fmt} advanced codec not available, using standard save')
-    if advanced:
+    if advanced_codec(fmt):
+        from modules.image.save_max import save_image_max
         save_image_max(image, fn, fmt, exifinfo=exifinfo, pnginfo=pnginfo, metadata=metadata, raw=raw, lossless=lossless)
     else:
+        if shared.opts.image_advanced:
+            log.warning(f'Save: format={fmt} advanced codec not available, using standard save')
         from modules.image.save_std import save_image_std
         save_image_std(image, fn, fmt, exifinfo=exifinfo, pnginfo=pnginfo, metadata=metadata, raw=raw, lossless=lossless)
 
@@ -138,7 +143,7 @@ def atomically_save_image():
                 t = time.time() - t
                 size = os.path.getsize(fn) if os.path.exists(fn) else 0
                 what = 'grid' if is_grid else 'image'
-                method = 'imagecodecs' if shared.opts.image_advanced else 'pil'
+                method = 'imagecodecs' if advanced_codec(image_format) else 'pil'
                 log.info(f'Save: {what}="{fn}" type={image_format} width={image.width} height={image.height} size={size} depth={shared.opts.image_max_depth} hdr={shared.opts.image_max_hdr} lossless={shared.opts.image_lossless} quality={shared.opts.image_quality} compression={shared.opts.image_compression} method={method} time={t:.3f}')
                 savejob.outputs.append(fn)
 
