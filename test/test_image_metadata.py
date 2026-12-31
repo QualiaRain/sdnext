@@ -218,26 +218,23 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
             ('JXL', 'jxl', 'JPEGXL', 'jpegxl_decode'),
             ('AVIF', 'avif', 'AVIF', 'avif_decode'),
         )
-        expected_pixels = {
-            'JPEG': scale_uint(image_to_float(source), 12, drop_alpha=True),
-            'WEBP': scale_uint(image_to_float(source), 8),
-            'JP2': scale_uint(image_to_float(source), 16),
-            'HEIF': scale_uint(image_to_float(source), 12),
-            'JXL': scale_uint(image_to_float(source), 16),
-            'AVIF': scale_uint(image_to_float(source), 12),
+        expected_bits = {
+            False: {'JPEG': 8, 'WEBP': 8, 'JP2': 8, 'HEIF': 12, 'JXL': 8, 'AVIF': 8},
+            True: {'JPEG': 8, 'WEBP': 8, 'JP2': 16, 'HEIF': 16, 'JXL': 16, 'AVIF': 12},
         }
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with patch('modules.image.save_max.opts', SimpleNamespace(image_quality=85, image_lossless=True)):
-                for fmt, extension, codec_name, decoder_name in formats:
-                    with self.subTest(format=fmt):
-                        codec = getattr(imagecodecs, codec_name, None)
-                        if not getattr(codec, 'available', False):
-                            continue
-                        path = Path(temp_dir) / f'lossless.{extension}'
-                        save_image_max(source, str(path), fmt, metadata=False)
-                        decoded = getattr(imagecodecs, decoder_name)(path.read_bytes())
-                        np.testing.assert_array_equal(decoded, expected_pixels[fmt])
+            for depth, bits in expected_bits.items():
+                with patch('modules.image.save_max.opts', SimpleNamespace(image_quality=85, image_optimize=False, image_compression=5, image_max_depth=depth, image_max_hdr=False)):
+                    for fmt, extension, codec_name, decoder_name in formats:
+                        with self.subTest(format=fmt, depth=depth):
+                            codec = getattr(imagecodecs, codec_name, None)
+                            if not getattr(codec, 'available', False):
+                                continue
+                            path = Path(temp_dir) / f'lossless.{extension}'
+                            save_image_max(source, str(path), fmt, metadata=False, lossless=True)
+                            decoded = getattr(imagecodecs, decoder_name)(path.read_bytes())
+                            np.testing.assert_array_equal(decoded, scale_uint(image_to_float(source), bits[fmt]))
 
     def test_imagecodecs_lossy_webp_uses_image_quality(self):
         import imagecodecs
@@ -287,7 +284,7 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
         from modules.image.save_helpers import linear_srgb_to_bt2020_pq, sdr_to_hdr_linear
 
         source = np.array([[[-1.0, -0.5, 0.0, -0.25], [2.0, 1.5, 3.0, 2.0]]], dtype=np.float32)
-        linear = sdr_to_hdr_linear(None, raw=source)
+        linear = sdr_to_hdr_linear(None, raw=source, headroom=3.9)
         np.testing.assert_allclose(linear[0, 0], [0.0, 0.0, 0.0, 0.0])
         np.testing.assert_allclose(linear[0, 1], [4.9, 4.9, 4.9, 1.0], rtol=1e-5)
         pq = linear_srgb_to_bt2020_pq(linear)
@@ -315,6 +312,8 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
         except ImportError:
             self.skipTest('imagecodecs is not installed')
         import piexif.helper
+        from types import SimpleNamespace
+        from unittest.mock import patch
         from modules.image.save_max import save_image_max
 
         if not imagecodecs.AVIF.available:
@@ -322,7 +321,8 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / 'hdr.avif'
-            save_image_max(Image.new('RGB', (32, 32), 'white'), str(path), 'AVIF', exifinfo='HDR test', hdr=True)
+            with patch('modules.image.save_max.opts', SimpleNamespace(image_quality=85, image_optimize=False, image_compression=5, image_max_depth=False, image_max_hdr=True)):
+                save_image_max(Image.new('RGB', (32, 32), 'white'), str(path), 'AVIF', exifinfo='HDR test')
             data = path.read_bytes()
             info = imagecodecs.avif_info(data)
             decoded = imagecodecs.avif_decode(data)
