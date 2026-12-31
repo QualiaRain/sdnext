@@ -22,7 +22,7 @@ cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
 import gradio as gr  # pylint: disable=wrong-import-position
 import torch  # pylint: disable=wrong-import-position
-from PIL import Image  # pylint: disable=wrong-import-position
+from PIL import Image, UnidentifiedImageError  # pylint: disable=wrong-import-position
 from safetensors.torch import save_file  # pylint: disable=wrong-import-position
 from modules import processing  # imports processing_info when it is complete itself  # pylint: disable=wrong-import-position,unused-import
 from modules import paths, processing_info, shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
@@ -486,6 +486,31 @@ class TestDetailsPanel(unittest.TestCase):
         self.assertEqual(os.listdir(folder), ['art-styles.json'])
         self.assertEqual(shared.prompt_styles.styles['Fox'].prompt, 'a fox')
         self.assertNotEqual(shared.prompt_styles.styles['Fox'].preview, data[0]['preview'])
+
+    def test_only_an_invalid_picture_is_removed(self):
+        page = ExtraNetworksPageLora()
+        names = ('large.png', 'locked.png', 'decoder.heic', 'broken.png', 'good.png')
+        for name in names:
+            Image.new('RGB', (1200, 1200)).save(os.path.join(self.folder, name), 'PNG')
+        with open(os.path.join(self.folder, 'broken.png'), 'wb') as f:
+            f.write(b'no picture')
+        load = Image.open
+
+        def open_image(fn):
+            if fn.endswith('large.png'):
+                raise Image.DecompressionBombError('too large')
+            if fn.endswith('locked.png'):
+                raise PermissionError(13, 'in use')
+            if fn.endswith('decoder.heic'):
+                raise UnidentifiedImageError('cannot identify image file')
+            return load(fn)
+
+        for name in names:
+            page._queue_missing_thumb(os.path.join(self.folder, name)) # pylint: disable=protected-access
+        known = {ext: name for ext, name in Image.registered_extensions().items() if ext != '.heic'}
+        with patch.object(Image, 'open', open_image), patch.object(Image, 'registered_extensions', lambda: known):
+            page.create_thumb()
+        self.assertEqual(sorted(os.listdir(self.folder)), ['decoder.heic', 'good.png', 'good.thumb.jpg', 'large.png', 'locked.png', 'styles'])
 
     def test_nothing_is_open_for_a_card_that_is_no_network(self):
         self.lora('one')
