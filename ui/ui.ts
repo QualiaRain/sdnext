@@ -92,9 +92,8 @@ function selected_gallery_files(tabname) {
     allImages = Array.from<any>(allThumbnails).map((v) => v.querySelector('img'));
     if (tabname && tabname !== 'gallery') allImages = allImages.filter((img) => isVisible(img));
     allImages = allImages.map((img) => {
-      let fn = img.src;
-      if (fn.includes('file=')) fn = fn.split('file=')[1];
-      return decodeURI(fn);
+      const fn = img.getAttribute('src') || ''; // the link as the server wrote it, with the plain name: img.src encodes a part of it
+      return fn.includes('file=') ? fn.split('file=')[1] : fn;
     });
   } catch (err) {
     error(`selected_gallery_files: ${err}`);
