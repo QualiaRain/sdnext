@@ -19,6 +19,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from modules import paths, shared, devices, files_cache, errors, infotext, ui_symbols, ui_components, modelstats
 from modules.logger import log
 from modules.json_helpers import writefile
+from modules.styles import reference_styles
 from modules.image import IMAGE_EXTENSIONS
 
 
@@ -777,12 +778,16 @@ def get_pages(title: str | None = None):
     return pages
 
 
-def embedded_preview_image(preview: str | None):
+def has_embedded_preview(item: SimpleNamespace) -> bool:
+    return (item.preview or '').startswith('data:')
+
+
+def embedded_preview_image(item: SimpleNamespace):
     """image from the data uri of a style, None when there is none or it cannot be read"""
-    if preview is None or not preview.startswith('data:'):
+    if not has_embedded_preview(item):
         return None
     try:
-        image = Image.open(io.BytesIO(base64.b64decode(preview.split(',', 1)[1])))
+        image = Image.open(io.BytesIO(base64.b64decode(item.preview.split(',', 1)[1])))
         image.load() # reads the pixels, a cut off image fails here and not when it is shown
         return image
     except Exception as e:
@@ -842,7 +847,7 @@ def details_html(title: str, item: SimpleNamespace, info: dict, meta: dict, size
         rows += [
             row('Name', item.name),
             row('Description', item.description),
-            row('Preview Embedded', (item.preview or '').startswith('data:')),
+            row('Preview Embedded', has_embedded_preview(item)),
         ]
     note = f'<br>Target filename: {html.escape(item.filename)}' if not os.path.exists(item.filename) else ''
     return f'''
@@ -925,8 +930,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 img = gr.Image(value=None, show_label=False, interactive=False, container=False, show_download_button=False, elem_id=f"{tabname}_extra_details_img", elem_classes=['extra-details-img'])
                 ui.details_components.append(img)
                 with gr.Row():
-                    btn_save_img = gr.Button('Replace', elem_classes=['small-button'])
-                    btn_delete_img = gr.Button('Delete', elem_classes=['small-button'])
+                    btn_save_img = gr.Button('Replace', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_save_img')
+                    btn_delete_img = gr.Button('Delete', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_delete_img')
         with gr.Group(elem_id=f"{tabname}_extra_details_tabs", visible=False) as ui.details_tabs:
             with gr.Tabs():
                 with gr.Tab('Description', elem_classes=['extra-details-tabs']):
@@ -1031,23 +1036,38 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             return 'ui/assets/missing.png'
         try:
             images.sort(key=lambda f: os.path.getmtime(f), reverse=True)
-            image = Image.open(images[0])
+            image = Image.open(images[0]).convert('RGB')
+            image.thumbnail((512, 512), Image.Resampling.HAMMING)
         except Exception as e:
             log.error(f'Network error opening image: item="{item.name}" {e}')
             return 'ui/assets/missing.png'
-        fn_delete_img(item)
-        if image.width > 512 or image.height > 512:
-            image = image.convert('RGB')
-            image.thumbnail((512, 512), Image.Resampling.HAMMING)
         try:
-            image.save(item.local_preview, quality=50)
-            log.debug(f'Networks save image: item="{item.name}" filename="{item.local_preview}"')
+            data = io.BytesIO() # the old picture is removed only when the new one can be written
+            if is_type(item, 'Style') and (has_embedded_preview(item) or isinstance(shared.prompt_styles.read_style(item.name, item.filename)[0], list)): # a picture next to a file with many styles would be the one of each
+                image.save(data, 'JPEG', quality=50)
+                fn = shared.prompt_styles.save_style(item.name, item.filename, { 'preview': f'data:image/jpeg;base64,{base64.b64encode(data.getvalue()).decode()}' })
+                clear_extra_network_caches()
+            else:
+                fn = item.local_preview
+                image.save(data, Image.registered_extensions()[os.path.splitext(fn)[1].lower()], quality=50)
+                fn_delete_img(item)
+                with open(fn, 'wb') as f:
+                    f.write(data.getvalue())
+            log.debug(f'Networks save image: item="{item.name}" filename="{fn}"')
         except Exception as e:
-            log.error(f'Network save image: item="{item.name}" filename="{item.local_preview}" {e}')
+            log.error(f'Network save image: item="{item.name}" filename="{item.filename}" {e}')
         return image
 
     def fn_delete_img(item):
         if item is None:
+            return 'ui/assets/missing.png'
+        if is_type(item, 'Style') and has_embedded_preview(item) and os.path.exists(item.filename):
+            if item.filename == reference_styles:
+                log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" is part of the app')
+                return gr.update()
+            shared.prompt_styles.save_style(item.name, item.filename, { 'preview': '' })
+            clear_extra_network_caches()
+            log.debug(f'Network delete image: item="{item.name}" filename="{item.filename}"')
             return 'ui/assets/missing.png'
         for file in preview_files(item):
             os.remove(file)
@@ -1168,7 +1188,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if not isinstance(meta, dict):
             meta = {}
 
-        img = embedded_preview_image(item.preview)
+        img = embedded_preview_image(item)
         local_preview = getattr(item, 'local_preview', None)
         if img is None and local_preview is not None and os.path.exists(local_preview) and os.path.getsize(local_preview) >= 1024: # sanity check
             img = local_preview

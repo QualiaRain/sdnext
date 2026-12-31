@@ -175,7 +175,7 @@ class TestDetailsPanel(unittest.TestCase):
         shared.prompt_styles.reload()
         lora_load.list_available_networks()
         with gr.Blocks() as demo:
-            ui_extra_networks.create_ui(gr.Group(), gr.Button(), 'txt2img')
+            self.ui = ui_extra_networks.create_ui(gr.Group(), gr.Button(), 'txt2img') # pylint: disable=attribute-defined-outside-init
         browsers = [Browser(demo) for _ in range(count)]
         return browsers if count > 1 else browsers[0]
 
@@ -422,6 +422,59 @@ class TestDetailsPanel(unittest.TestCase):
             page.open('Style', name)
             page.press('details_delete_style')
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
+
+    def test_picture_of_a_style_goes_where_it_is_shown(self):
+        old = f'data:image/png;base64,{base64.b64encode(b"old").decode()}'
+        self.write('styles/plain.json', {'name': 'plain'})
+        self.write('styles/embedded.json', {'name': 'embedded', 'preview': old})
+        self.write('styles/many.json', [{'name': 'first'}, {'name': 'last', 'preview': old}])
+        Image.new('RGBA', (1024, 512), (255, 0, 0, 128)).save(os.path.join(self.folder, 'result.png'))
+        with patch.dict(shared.opts.data, samples_format='jpg'):
+            page = self.browser()
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            for name in ('plain', 'embedded', 'first', 'last'):
+                page.open('Style', name)
+                page.press('details_save_img')
+            self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['embedded.json', 'many.json', 'plain.jpg', 'plain.json'])
+            shared.prompt_styles.reload()
+            ui_extra_networks.get_pages('Style')[0].items = ui_extra_networks.get_pages('Style')[0].list_items()
+            for name in ('plain', 'embedded', 'first', 'last'):
+                with self.subTest(name=name):
+                    page.open('Style', name)
+                    shown = page.values[page.find('details_img')]
+                    self.assertEqual((Image.open(shown) if isinstance(shown, str) else shown).size, (512, 256))
+                    page.press('details_delete_img')
+        self.assertEqual(self.read('styles/embedded.json'), {'name': 'embedded', 'preview': ''})
+        self.assertEqual(self.read('styles/many.json'), [{'name': 'first', 'preview': ''}, {'name': 'last', 'preview': ''}])
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'styles', 'plain.jpg')))
+
+    def test_picture_stays_when_the_new_one_cannot_be_saved(self):
+        self.lora('one')
+        self.files('one.jpg', 'result.png')
+        with patch.dict(shared.opts.data, samples_format='unknown'):
+            page = self.browser()
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            page.open('Lora', 'one')
+            page.press('details_save_img')
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'one.jpg')))
+
+    def test_picture_of_a_style_of_the_app(self):
+        folder = os.path.join(self.folder, 'app')
+        os.makedirs(folder)
+        self.files('result.png')
+        data = [{'name': 'Fox', 'prompt': 'a fox', 'preview': 'data:image/png;base64,'}, {'name': 'Owl', 'prompt': 'an owl', 'preview': 'data:image/png;base64,'}]
+        reference = self.write('app/art-styles.json', data)
+        with patch.object(styles, 'reference_styles', reference), patch.object(ui_extra_networks, 'reference_styles', reference), patch.dict(shared.opts.data, extra_networks_styles=True):
+            page = self.browser()
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            page.open('Style', 'Reference/Fox')
+            page.press('details_delete_img')
+            page.press('details_save_img')
+            shared.prompt_styles.reload()
+        self.assertEqual(self.read('app/art-styles.json'), data)
+        self.assertEqual(os.listdir(folder), ['art-styles.json'])
+        self.assertEqual(shared.prompt_styles.styles['Fox'].prompt, 'a fox')
+        self.assertNotEqual(shared.prompt_styles.styles['Fox'].preview, data[0]['preview'])
 
     def test_nothing_is_open_for_a_card_that_is_no_network(self):
         self.lora('one')
