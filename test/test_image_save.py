@@ -88,6 +88,16 @@ class TestImageSave(unittest.TestCase):
                             self.assertTrue(path.is_file())
                             self.assertGreater(path.stat().st_size, 0)
 
+    def test_advanced_save_without_encoder_uses_the_standard_one(self):
+        source = Image.new('RGB', (16, 16), 'red')
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(save.shared.opts.data, image_advanced=True), patch.object(save_max, 'check_imagecodecs_capabilities', lambda: ('test', {'WEBP': False})):
+            for extension, fmt in (('webp', 'WEBP'), ('bmp', 'BMP')): # no encoder in the installed build, not written by the package at all
+                with self.subTest(format=fmt):
+                    path = Path(temp_dir) / f'image.{extension}'
+                    save.save_image_to_file(source, str(path), fmt)
+                    with Image.open(path) as image:
+                        self.assertEqual((image.format, image.size), (fmt, (16, 16)))
+
 
 if __name__ == '__main__':
     unittest.main()

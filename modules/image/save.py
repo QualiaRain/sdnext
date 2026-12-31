@@ -78,8 +78,13 @@ def save_image_to_file(image, fn, image_format, exifinfo='', pnginfo=None, metad
         fmt = 'JP2'
     lossless = shared.opts.image_lossless if lossless is None else lossless
 
-    if shared.opts.image_advanced:
-        from modules.image.save_max import save_image_max
+    advanced = shared.opts.image_advanced
+    if advanced:
+        from modules.image.save_max import save_image_max, check_imagecodecs_capabilities
+        advanced = check_imagecodecs_capabilities()[1].get(fmt, False)
+        if not advanced: # a format imagecodecs does not write, or its installed build has no encoder for, such as heif
+            log.warning(f'Save: format={fmt} advanced codec not available, using standard save')
+    if advanced:
         save_image_max(image, fn, fmt, exifinfo=exifinfo, pnginfo=pnginfo, metadata=metadata, raw=raw, lossless=lossless)
     else:
         from modules.image.save_std import save_image_std
