@@ -44,13 +44,6 @@ function clip_gallery_urls(gallery) {
   );
 }
 
-function isVisible(el) {
-  if (!el) return false;
-  const rect = el.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return false;
-  return (rect.top >= 0) && (rect.left >= 0) && (rect.bottom <= (window.innerHeight || document.documentElement.clientHeight)) && (rect.right <= (window.innerWidth || document.documentElement.clientWidth));
-}
-
 export function all_gallery_buttons() {
   let allGalleryButtons = gradioApp().querySelectorAll('[style="display: block;"].tabitem div[id$=_gallery].gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small');
   if (allGalleryButtons.length === 0) allGalleryButtons = gradioApp().querySelectorAll('.gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small');
@@ -85,12 +78,10 @@ function selected_gallery_index() {
 
 function selected_gallery_files(tabname) {
   let allImages = [];
-  let allThumbnails;
-  if (tabname && tabname !== 'gallery') allThumbnails = gradioApp().querySelectorAll('div[id$=_gallery].gradio-gallery .thumbnail-item.thumbnail-small');
-  else allThumbnails = gradioApp().querySelectorAll(`${tabname ? '#gallery_gallery' : '.gradio-gallery'} .thumbnails > .thumbnail-item.thumbnail-small`); // the gallery tab reads its own images only: the server shows the names it gets in that gallery, and the next delete removes those files
+  const gallery = tabname ? `[id="${tabname}_gallery"]` : '.gradio-gallery'; // a tab reads all images of its own gallery only, also those outside the window: the server shows the names it gets in that gallery, and the next delete removes those files
+  const allThumbnails = Array.from<any>(gradioApp().querySelectorAll(`${gallery} .thumbnails > .thumbnail-item.thumbnail-small`));
   try {
-    allImages = Array.from<any>(allThumbnails).map((v) => v.querySelector('img'));
-    if (tabname && tabname !== 'gallery') allImages = allImages.filter((img) => isVisible(img));
+    allImages = allThumbnails.map((v) => v.querySelector('img'));
     allImages = allImages.map((img) => {
       const fn = img.getAttribute('src') || ''; // the link as the server wrote it, with the plain name: img.src encodes a part of it
       return fn.includes('file=') ? fn.slice(fn.indexOf('file=') + 5) : fn; // up to the first one only: the name can hold the same text
@@ -98,8 +89,8 @@ function selected_gallery_files(tabname) {
   } catch (err) {
     error(`selected_gallery_files: ${err}`);
   }
-  let selectedIndex = -1;
-  if (tabname && tabname !== 'gallery') selectedIndex = selected_gallery_index();
+  let selectedIndex = -1; // the server deletes all images then
+  if (tabname && tabname !== 'gallery') selectedIndex = allThumbnails.findIndex((v) => v.classList.contains('selected')); // also while the gallery is hidden, such as behind the closed output of a small window
   return [allImages, selectedIndex];
 }
 

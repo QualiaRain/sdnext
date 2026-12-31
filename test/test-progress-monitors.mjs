@@ -155,14 +155,18 @@ test('the info text of a task is shown as text', () => {
 
 const uiCode = transformSync(readFileSync(new URL('../ui/ui.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code;
 
-function setupGalleries(galleries) {
-  const thumb = (src) => ({ parentElement: {}, querySelector: () => ({ src: new URL(src).href, getAttribute: () => src, getBoundingClientRect: () => ({ width: 8, height: 8, top: 0, left: 0, bottom: 8, right: 8 }) }) }); // src is the link as the browser resolves it
+function setupGalleries(galleries, selected = {}, rect = { width: 8, height: 8, top: 0, left: 0, bottom: 8, right: 8 }) {
+  const thumb = (id) => (src, i) => ({ // src is the link as the browser resolves it
+    parentElement: {},
+    classList: { contains: (name) => name === 'selected' && selected[id] === i },
+    querySelector: () => ({ src: new URL(src).href, getAttribute: () => src, getBoundingClientRect: () => rect }),
+  });
   const root = {
     getElementById: () => null,
     querySelectorAll: (selector) => {
       if (!selector.includes('.thumbnail-small') || selector.includes('.selected') || selector.includes('.tabitem')) return [];
-      const own = Object.keys(galleries).filter((id) => !selector.startsWith('#') || selector.startsWith(`#${id} `));
-      return own.flatMap((id) => galleries[id].map(thumb));
+      const own = Object.keys(galleries).filter((id) => !/^(#|\[id=")/.test(selector) || selector.startsWith(`#${id} `) || selector.startsWith(`[id="${id}"] `));
+      return own.flatMap((id) => galleries[id].map(thumb(id)));
     },
   };
   const noop = new Proxy({}, { get: () => () => undefined });
@@ -184,6 +188,23 @@ test('the delete button reads the names as the links hold them', () => {
 test('the delete button keeps names that hold the text of the link', () => {
   const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a file=b.png', 'http://127.0.0.1:7860/file=/out/file=c/d.png'] });
   assert.deepEqual(read('txt2img'), [['/out/a file=b.png', '/out/file=c/d.png'], -1]);
+});
+
+test('the delete button counts images outside the window', () => {
+  const below = { width: 8, height: 8, top: 200, left: 0, bottom: 208, right: 8 };
+  const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a.png', 'http://127.0.0.1:7860/file=/out/b.png'] }, { txt2img_gallery: 1 }, below);
+  assert.deepEqual(read('txt2img'), [['/out/a.png', '/out/b.png'], 1]);
+});
+
+test('the delete button finds the selected image of a hidden gallery', () => {
+  const hidden = { width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 };
+  const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a.png', 'http://127.0.0.1:7860/file=/out/b.png'] }, { txt2img_gallery: 1 }, hidden);
+  assert.deepEqual(read('txt2img'), [['/out/a.png', '/out/b.png'], 1]); // -1 deletes all of them
+});
+
+test('the delete button of a tab leaves out the other galleries', () => {
+  const read = setupGalleries({ adapter: ['http://127.0.0.1:7860/file=/in/x.png'], txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a.png', 'http://127.0.0.1:7860/file=/out/b.png'], control_gallery: ['http://127.0.0.1:7860/file=/out/c.png'] }, { adapter: 0, txt2img_gallery: 0 });
+  assert.deepEqual(read('txt2img'), [['/out/a.png', '/out/b.png'], 0]);
 });
 
 test('the gallery tab reads the images of its own gallery only', () => {
