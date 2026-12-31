@@ -155,10 +155,15 @@ class TestImageSave(unittest.TestCase):
             for seed in (11, 12, 'abc'): # an image of another app can record any text as its seed
                 files.append({'name': str(Path(temp_dir) / f'{seed}.png')})
                 save.save_image_to_file(Image.new('RGB', (16, 16)), files[-1]['name'], 'png', pnginfo={'parameters': f'cat {seed}\nSteps: 4, Seed: {seed}, App: SD.Next'})
-            options = {'outdir_samples': '', 'outdir_save': str(target), 'directories_filename_pattern': '[seed]-[prompt_words]-[steps]', 'save_txt': False, 'samples_save_zip': False}
-            with patch.dict(shared.opts.data, options), patch.object(ui_common.paths, 'temp_dir', 'none'), patch('modules.gr_tempdir.check_tmp_file', return_value=True):
-                ui_common.save_files('', files, '', -1) # as from the control tab
-            self.assertEqual(sorted(path.relative_to(target).as_posix() for path in target.glob('*/*')), ['-cat abc-4/abc.png', '11-cat 11-4/11.png', '12-cat 12-4/12.png'])
+            options = {'outdir_samples': '', 'directories_filename_pattern': '[seed]-[prompt_words]-[steps]', 'samples_filename_pattern': '[seed]-[prompt_words]', 'save_images_add_number': False, 'samples_format': 'png', 'save_txt': False, 'samples_save_zip': False}
+            # as from the control tab, from the process and gallery tabs, which hold the text of the shown image, and with the text of an image of another app
+            for number, js_data in enumerate(('', 'cat 11\nSteps: 4, Seed: 11, App: SD.Next', '{"3": {"class_type": "KSampler"}, "prompt": {"4": {}}}', '5')):
+                with self.subTest(js_data=js_data), patch.dict(shared.opts.data, options, outdir_save=str(target / f'{number}')), patch.object(ui_common.paths, 'temp_dir', 'none'), patch('modules.gr_tempdir.check_tmp_file', return_value=True):
+                    ui_common.save_files(js_data, files, '', -1)
+                    self.assertEqual(sorted(path.relative_to(target / f'{number}').as_posix() for path in (target / f'{number}').glob('**/*.png')), ['-cat abc-4/abc.png', '11-cat 11-4/11.png', '12-cat 12-4/12.png'])
+                with self.subTest(js_data=js_data, unsaved=True), patch.dict(shared.opts.data, options, outdir_save=str(target / f'{number}-unsaved')), patch.object(ui_common.paths, 'temp_dir', temp_dir), patch('modules.gr_tempdir.check_tmp_file', return_value=True):
+                    ui_common.save_files(js_data, [{**file, 'is_file': True} for file in files], '', -1) # not written to an output folder yet
+                    self.assertEqual(sorted(path.name for path in (target / f'{number}-unsaved').glob('**/*.png')), ['-cat abc.png', '11-cat 11.png', '12-cat 12.png'])
 
     def test_save_button_reads_the_styles_of_the_infotext(self):
         from modules import shared, ui_common
@@ -170,7 +175,7 @@ class TestImageSave(unittest.TestCase):
                     patch.object(shared.prompt_styles, 'styles', {'Warm, soft': None}):
                 for styles, folder in (('Warm, soft', 'Warm, soft'), ('Warm, soft; ink', 'Warm, soft,ink'), ('ink, oil', 'ink,oil'), ('ink', 'ink')):
                     with self.subTest(styles=styles):
-                        ui_common.save_files(json.dumps({'Styles': styles}), [{'name': str(source)}], '', -1)
+                        ui_common.save_files(json.dumps({'infotexts': [''], 'Styles': styles}), [{'name': str(source)}], '', -1)
                         self.assertTrue((target / folder / 'image.png').is_file(), [path.name for path in target.iterdir()])
 
 

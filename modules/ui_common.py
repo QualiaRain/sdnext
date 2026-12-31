@@ -227,14 +227,15 @@ def save_files(js_data, files, html_info, index):
 
     class PObject: # pylint: disable=too-few-public-methods
         def __init__(self, d=None):
-            if isinstance(d, dict): # metadata of the process tab's input image can be json of another kind, such as a number
-                for k, v in d.items():
-                    setattr(self, k, v)
+            for k, v in (d or {}).items():
+                setattr(self, k, v)
             self.prompt = getattr(self, 'prompt', None) or getattr(self, 'Prompt', None) or ''
             self.negative_prompt = getattr(self, 'negative_prompt', None) or getattr(self, 'Negative prompt', None) or ''
             self.sampler = getattr(self, 'sampler', None) or getattr(self, 'Sampler', None) or ''
             self.sampler_name = self.sampler
             self.seed = getattr(self, 'seed', None) or getattr(self, 'Seed', None) or 0
+            if not isinstance(self.seed, int): # an image of another app can record any text as its seed
+                self.seed = 0
             self.steps = getattr(self, 'steps', None) or getattr(self, 'Steps', None) or 0
             self.width = getattr(self, 'width', None) or getattr(self, 'Width', None) or getattr(self, 'Size-1', None) or 0
             self.height = getattr(self, 'height', None) or getattr(self, 'Height', None) or getattr(self, 'Size-2', None) or 0
@@ -265,7 +266,9 @@ def save_files(js_data, files, html_info, index):
     try:
         data = json.loads(js_data)
     except Exception:
-        data = {}
+        data = None
+    if not isinstance(data, dict) or 'infotexts' not in data: # the control tab holds no generation info, the process and gallery tabs the text of the shown image: the names are made from what each file records
+        data = None
     p = PObject(data)
     start_index = 0
     if (index > -1) and shared.opts.save_selected_only and (index >= p.index_of_first_image):  # ensures we are looking at a specific non-grid picture, and we have save_selected_only # pylint: disable=no-member
@@ -296,10 +299,8 @@ def save_files(js_data, files, html_info, index):
                 continue
             fullfns.append(fullfn)
             base = paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save)
-            if js_data is None or len(js_data) == 0: # the control tab holds no generation info: the name is made from what the file records
+            if data is None:
                 info = PObject(infotext.parse(images.read_info_from_image(fullfn)[0]))
-                if not isinstance(info.seed, int): # an image of another app can record any text as its seed
-                    info.seed, info.all_seeds = 0, [0]
                 namegen = images.FilenameGenerator(info, seed=info.seed, prompt=info.prompt, image=None)
             else:
                 namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
@@ -342,7 +343,7 @@ def save_files(js_data, files, html_info, index):
             info = p.infotexts[i + 1] if len(p.infotexts) > len(p.all_seeds) else p.infotexts[i] # infotexts may be offset by 1 because the first image is the grid
             if len(info) == 0:
                 info = None
-            if (js_data is None or len(js_data) == 0) and image is not None and image.info is not None:
+            if data is None and image is not None and image.info is not None:
                 info, _items = images.read_info_from_image(image)
                 items = infotext.parse(info)
                 p = PObject(items)
