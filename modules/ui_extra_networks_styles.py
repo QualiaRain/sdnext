@@ -94,7 +94,7 @@ class ExtraNetworksPageStyles(ui_extra_networks.ExtraNetworksPage):
                 "wildcards": getattr(style, 'wildcards', ''),
                 "local_preview": f"{fn}.{shared.opts.samples_format}",
                 "onclick": '"' + html.escape(f"""return selectStyle({json.dumps(name)})""") + '"',
-                "mtime": getattr(style, 'mtime', datetime.fromtimestamp(0)),
+                "mtime": datetime.fromtimestamp(int(getattr(style, 'mtime', 0))), # a date as on the other pages: shown in the details and parsed when the cards are sorted
                 "size": os.path.getsize(style.filename),
             }
         except Exception as e:
