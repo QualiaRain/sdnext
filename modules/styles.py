@@ -292,6 +292,22 @@ def is_restricted_option(name: str) -> bool:
     return shared.is_restricted_override(name) or name in restricted_options or section[0] in restricted_sections or is_heading
 
 
+def is_on(text: str) -> bool:
+    return text.lower() not in ('false', 'no', 'off', 'none', '')
+
+
+def option_value(name: str, value):
+    """a value of a style as the type of its option, as a text file holds words and numbers only; raises an error when it does not fit"""
+    default = shared.opts.get_default(name)
+    if isinstance(default, bool) and isinstance(value, str):
+        return is_on(value)
+    if isinstance(default, str) and isinstance(value, bool): # infotext reads True and False as booleans
+        return str(value).lower()
+    if isinstance(default, list) and not isinstance(value, list):
+        return [item.strip() for item in str(value).strip().removeprefix('[').removesuffix(']').split(',') if len(item.strip()) > 0]
+    return value if default is None else shared.opts.cast_value(name, value)
+
+
 def is_listed_detailer(names: str | list) -> bool:
     """whether each name is a detailer model the app lists: any other can name a repository, and the loaders of some models run the code it holds"""
     names = names if isinstance(names, list) else re.split(r'[\n,;]+', str(names))
@@ -361,6 +377,9 @@ def apply_styles_to_extra(p, style: Style):
         is_bool_text = isinstance(v, str) and v.lower() in ('true', 'false')
         if hasattr(p, k):
             orig = getattr(p, k)
+            if orig is not None and not isinstance(orig, (bool, int, float, str)): # not a value to set: a method such as 'comment', which is also a name in the text of an image, or a list such as 'styles'
+                skipped.append(f'{k}={v}')
+                continue
             is_bool = isinstance(orig, bool)
             if is_bool_text and not is_bool:
                 # Processing subclasses inherit parameter annotations from their base constructors.
@@ -373,25 +392,21 @@ def apply_styles_to_extra(p, style: Style):
                             annotation = annotation.replace(' ', '').strip("'\"")
                         is_bool = annotation in (bool, bool | None, 'bool', 'bool|None', 'None|bool', 'Optional[bool]', 'typing.Optional[bool]')
                         break
-            if is_bool_text and is_bool:
-                v = v.lower() == 'true'
-            elif (type(orig) != type(v)) and (orig is not None):
-                if not (type(orig) == int and type(v) == float): # dont convert float to int
-                    v = type(orig)(v)
-            if k == 'detailer_models':
-                if isinstance(v, str):
-                    v = [name.strip() for name in v.strip().removeprefix('[').removesuffix(']').split(',') if len(name.strip()) > 0]
-                if not is_listed_detailer(v):
-                    log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
-                    skipped.append(f'{k}={v}')
-                    continue
             try:
+                if is_bool and isinstance(v, str):
+                    v = is_on(v)
+                elif orig is None:
+                    v = option_value(k, v)
+                elif type(orig) != type(v) and not (type(orig) == int and type(v) == float): # dont convert float to int
+                    v = type(orig)(v)
+                if k == 'detailer_models' and not is_listed_detailer(v):
+                    raise ValueError(f'model not found: {v}')
                 validate_extra({k: v}) # a style can come from a downloaded file and a request can name any style
-            except HTTPException as e:
-                log.warning(f'Apply style: name="{style.name}" {e.detail}')
+                setattr(p, k, v)
+            except (HTTPException, AttributeError, TypeError, ValueError) as e: # the rest of the style is still applied
+                log.warning(f'Apply style: name="{style.name}" param={k} {getattr(e, "detail", e)}')
                 skipped.append(f'{k}={v}')
                 continue
-            setattr(p, k, v)
             if debug_enabled:
                 log.trace(f'Apply style param: {k}={v}')
             params.append(f'{k}={v}')
@@ -405,12 +420,12 @@ def apply_styles_to_extra(p, style: Style):
             log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
             skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
-            if k in ('sd_model_checkpoint', 'sd_model_refiner'): # a name such as 1.5 is read as a number
-                v = str(v)
-            if is_bool_text and isinstance(shared.opts.get_default(k), bool):
-                v = v.lower() == 'true'
-            elif isinstance(v, bool) and isinstance(shared.opts.get_default(k), str): # infotext reads True and False as booleans
-                v = str(v).lower()
+            try:
+                v = option_value(k, v) # also a model name such as 1.5, which is read as a number
+            except (TypeError, ValueError) as e: # it would stay set
+                log.warning(f'Apply style: name="{style.name}" option={k} {e}')
+                skipped.append(f'{k}={v}')
+                continue
             if debug_enabled:
                 log.trace(f'Apply style setting: {k}={v}')
             shared.opts.data[k] = v

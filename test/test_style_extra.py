@@ -119,6 +119,32 @@ class TestStyleExtra(unittest.TestCase):
                     styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, Detailer args: {text}'))
                     self.assertEqual(shared.opts.data['detailer_args'], text.strip('"') if names is not None else 'before')
 
+    def test_text_of_an_image_is_taken_as_parameters(self):
+        """The parameters can be the text of an image, whose names can also be those of methods and lists of the request."""
+        p = StableDiffusionProcessingTxt2Img(prompt='x', styles=['test'])
+        text = 'Steps: 30, Size: 1152x864, Sampler: Euler a, CFG scale: 5.5, Seed: 12, Comment: "made by hand, twice", Styles: test, Init: 1, Script args: x, Override settings: x, Extra generation params: x, Clip skip: 2'
+        styles.apply_styles_to_extra(p, styles.Style('test', extra=text))
+        self.assertEqual((p.steps, p.width, p.height, p.sampler_name, p.cfg_scale, p.seed, p.styles), (30, 1152, 864, 'Euler a', 5.5, 12, ['test']))
+        self.assertTrue(callable(p.comment) and callable(p.init))
+        self.assertEqual((p.override_settings, p.script_args), ({}, []))
+
+    def test_value_that_does_not_fit_is_left_out(self):
+        """One wrong value does not fail the request, and an option does not keep a value of another type."""
+        with patch.dict(shared.opts.data, n_rows=-1, upscaler_tile_overlap=8):
+            p = StableDiffusionProcessingTxt2Img(prompt='x', steps=20)
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: many, CFG scale: 5.5, Sd model: x, detailer_conf: high, n_rows: few, upscaler_tile_overlap: 16'))
+            self.assertEqual((p.steps, p.cfg_scale, p.detailer_conf, shared.opts.data['n_rows'], shared.opts.data['upscaler_tile_overlap']), (20, 5.5, None, -1, 16))
+
+    def test_values_take_the_type_of_the_option(self):
+        options = {'sdp_options': (['Math'], '"Flash, Memory"', ['Flash', 'Memory']), 'schedulers_shift': (None, '2.5', 2.5), 'image_quality': (None, '80', 80), 'font_color': ('#FFFFFF', '123456', '123456'), 'mask_apply_overlay': (None, 'no', False),
+                   'save_to_dirs': (True, 'off', False), 'image_advanced': (False, 'yes', True)}
+        for k, (before, text, value) in options.items():
+            with self.subTest(option=k), patch.dict(shared.opts.data, {} if before is None else {k: before}):
+                p = StableDiffusionProcessingTxt2Img(prompt='x')
+                styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {k}: {text}'))
+                result = getattr(p, k) if hasattr(p, k) else shared.opts.data[k]
+                self.assertEqual((result, type(result)), (value, type(value)))
+
     def test_recovered_scheduler_and_repeated_steps(self):
         p = StableDiffusionProcessingTxt2Img(prompt='x')
         style = styles.Style('test', extra='schedulers_beta_schedule: LINEAR, STEPS: 10, steps: 20, STEPS: 30')
