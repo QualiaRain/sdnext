@@ -15,6 +15,14 @@ const logBuffer = (ts: string, type: 'log' | 'debug' | 'error', msg: unknown[]):
   window.logBufferDirty = true;
 };
 
+export const escapeMarkup = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+const printable = (arg: unknown): unknown => { // the pretty printer writes its arguments into html: a file, folder or model name in them can hold markup
+  if (typeof arg === 'string') return escapeMarkup(arg);
+  if (typeof arg !== 'object' || arg === null) return arg;
+  return { toString: () => String(arg), toJSON: () => JSON.parse(escapeMarkup(JSON.stringify(arg) ?? 'null')) }; // printed as json, colored by its string
+};
+
 let scrollPending = false;
 const scrollBottom = (el: HTMLElement): void => { // one scroll per frame: scrollIntoView forces a style and layout pass
   if (scrollPending) return;
@@ -30,7 +38,7 @@ export const log = async (...msg: unknown[]): Promise<void> => {
   const dt = new Date();
   const ts = `${dt.getHours().toString().padStart(2, '0')}:${dt.getMinutes().toString().padStart(2, '0')}:${dt.getSeconds().toString().padStart(2, '0')}.${dt.getMilliseconds().toString().padStart(3, '0')}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.log(ts, ...msg);
@@ -41,7 +49,7 @@ export const debug = async (...msg: unknown[]): Promise<void> => {
   const dt = new Date();
   const ts = `${dt.getHours().toString().padStart(2, '0')}:${dt.getMinutes().toString().padStart(2, '0')}:${dt.getSeconds().toString().padStart(2, '0')}.${dt.getMilliseconds().toString().padStart(3, '0')}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.debug(ts, ...msg);
@@ -52,7 +60,7 @@ export const error = async (...msg: unknown[]): Promise<void> => {
   const dt = new Date();
   const ts = `${dt.getHours().toString().padStart(2, '0')}:${dt.getMinutes().toString().padStart(2, '0')}:${dt.getSeconds().toString().padStart(2, '0')}.${dt.getMilliseconds().toString().padStart(3, '0')}`;
   if (window.logger) {
-    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg));
+    if (window.logPrettyPrint) window.logger.insertAdjacentHTML('beforeend', window.logPrettyPrint(...msg.map(printable)));
     scrollBottom(window.logger);
   }
   console.error(ts, ...msg);

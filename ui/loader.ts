@@ -1,4 +1,4 @@
-import { error, log, xhrPost } from './logger';
+import { error, escapeMarkup, log, xhrPost } from './logger';
 import { authFetch } from './authWrap';
 import { timer } from './timers';
 
@@ -55,7 +55,7 @@ function monitorLog(): void {
       let color = 'white';
       if (logEntry.type === 'error') color = 'palevioletred';
       else if (logEntry.type === 'debug') color = 'gray';
-      const html = `<div class="splash-log-row" style="color: ${color}">${logEntry.ts} &nbsp; ${joinArgs(logEntry.msg)}</div>`;
+      const html = `<div class="splash-log-row" style="color: ${color}">${logEntry.ts} &nbsp; ${escapeMarkup(joinArgs(logEntry.msg))}</div>`;
       lines.push(html);
     }
     const splashLogEl = document.getElementById('splashLog');
