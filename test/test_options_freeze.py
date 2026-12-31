@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from modules import shared
 from modules.options import OptionInfo
 from modules.options_handler import Options, cmd_opts
 
@@ -38,6 +39,11 @@ class TestOptionsFreeze(unittest.TestCase):
         self.assertTrue(self.opts.set('samples_format', 'jpg', force=True))
         self.assertEqual(self.opts.samples_format, 'jpg')
         self.callback.assert_called_once_with()
+
+    def test_every_output_folder_is_restricted(self):
+        folders = {key for key, info in shared.opts.data_labels.items() if key.startswith('outdir_') and info.folder}
+        self.assertIn('outdir_samples', folders)
+        self.assertEqual(folders - shared.restricted_opts, set())
 
     def test_forced_frozen_noop_is_rejected(self):
         with patch.object(cmd_opts, 'freeze', True):

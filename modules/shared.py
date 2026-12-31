@@ -65,8 +65,11 @@ restricted_opts = {
     "outdir_img2img_samples",
     "outdir_extras_samples",
     "outdir_control_samples",
+    "outdir_video",
     "outdir_grids",
     "outdir_txt2img_grids",
+    "outdir_img2img_grids",
+    "outdir_control_grids",
     "outdir_save",
     "outdir_init_images"
 }
