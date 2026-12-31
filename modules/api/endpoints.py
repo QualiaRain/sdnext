@@ -157,7 +157,7 @@ def get_extra_network_detail(page: str, name: str):
                 'description': item.get('description', None),
                 'info': item.get('info', None) if isinstance(item.get('info'), dict) else None,
             }
-    return {}
+    raise HTTPException(status_code=404, detail=f'Extra network not found: page={page} name={name}')
 
 def get_extra_network_details(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None, offset: int = 0, limit: int = 50): # pylint: disable=redefined-builtin
     """Batch-fetch full detail for extra network items with optional filtering and pagination."""
@@ -206,6 +206,13 @@ def get_extra_network_details(page: str | None = None, name: str | None = None, 
         'limit': limit,
     }
 
+def _scheduler_class_name(constructor):
+    if constructor is None:
+        return None
+    code = getattr(constructor, '__code__', None) # registry entries are lambdas wrapping DiffusionSampler(name, SchedulerClass, model)
+    names = [name for name in code.co_names if name != 'DiffusionSampler'] if code is not None else []
+    return names[0] if len(names) > 0 else constructor.__name__
+
 def get_schedulers():
     """List all available schedulers with their class names and options."""
     from modules.sd_samplers import list_samplers
@@ -213,7 +220,7 @@ def get_schedulers():
     return [
         {
             'name': scheduler.name,
-            'cls': scheduler.constructor.__name__ if scheduler.constructor is not None else None,
+            'cls': _scheduler_class_name(scheduler.constructor),
             'options': scheduler.options,
         }
         for scheduler in all_schedulers
