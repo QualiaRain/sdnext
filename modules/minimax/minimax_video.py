@@ -249,6 +249,7 @@ def _generate(task_id, _ui_state,
         except Exception as e:
             log.error(f'Video: engine="{engine}" model="{model}" workflow={workflow} {e}')
             errors.display(e, 'Video')
+            return None, f'Error: {e}'
         finally:
             jobid = getattr(shared.sd_model, 'sdnext_phaseid', None) if shared.sd_loaded else None # sd_model loads on access, and a request rejected before the load must not trigger one
             shared.state.end(jobid) # clear the previous job if exists

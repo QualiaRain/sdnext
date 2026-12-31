@@ -292,6 +292,18 @@ class TestSchedulerSerialization(unittest.TestCase):
 
         update_results.assert_called_once_with(20, ['/tmp/framepack.mp4'], process_stats={}, infotexts=['Generate finished'])
 
+    def test_minimax_reports_a_failed_model_load(self):
+        import inspect
+        with patch.object(sys, 'argv', [sys.argv[0]]):
+            from modules.minimax import minimax_video
+        parameters = [p.name for p in inspect.signature(minimax_video.generate).parameters.values() if p.kind == p.POSITIONAL_OR_KEYWORD]
+        with patch.object(minimax_video, 'load_model', side_effect=RuntimeError('weights are damaged')), \
+                patch.object(minimax_video.video_utils, 'check_av'), \
+                patch.object(minimax_video.errors, 'display'):
+            result = minimax_video.generate(*[{'task_id': 'task(test)', 'steps': 1}.get(name) for name in parameters])
+        self.assertEqual(result, (None, 'Error: weights are damaged'))
+        self.assertEqual(scheduler._video_result_error('minimax', result), 'Error: weights are damaged') # pylint: disable=protected-access
+
     def test_execute_video_task_without_the_requested_video_fails(self):
         from modules import timer
         failed = {
