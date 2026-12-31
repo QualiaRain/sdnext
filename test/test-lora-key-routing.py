@@ -29,6 +29,8 @@ Covered:
   is refused whole.
 - ``SD_LORA_DUMP`` writes the key lists for native arches too.
 - A file that cannot be read is read once per load, and again on the next load.
+- A UNet swapped in place takes the same tags again, with the native and the
+  diffusers loader.
 - ``module=`` and ``high``/``low`` tags are reported on the native method;
   ``cond``/``uncond`` name the asymmetric-CFG towers.
 
@@ -929,6 +931,68 @@ def test_chain_modules_share_the_returned_network():
     assert torch.allclose(updown, sd['lora_transformer_1.diff'] * 0.25), 'the Full delta must scale with the network strength'
 
 
+def tiny_unet():
+    return diffusers.UNet2DConditionModel(sample_size=8, in_channels=4, out_channels=4, layers_per_block=1, block_out_channels=(8,), norm_num_groups=4,
+                                          down_block_types=('DownBlock2D',), mid_block_type=None, up_block_types=('UpBlock2D',), cross_attention_dim=8)
+
+
+def swap_unet(pipe):
+    """Put another UNet file on the loaded pipeline, as a change of the UNet option does."""
+    from modules import sd_unet
+    previous = pipe.unet
+    unet_file = write(dict(tiny_unet().state_dict()))
+    saved = shared.opts.sd_unet, sd_unet.loaded_unet, sd_unet.hashes.sha256
+    sd_unet.unet_dict['mock-swap'] = unet_file
+    shared.opts.data['sd_unet'], sd_unet.loaded_unet = 'mock-swap', None
+    sd_unet.hashes.sha256 = lambda *_args, **_kwargs: None # it would write to the hash cache of the install
+    try:
+        sd_unet.load_unet(pipe)
+    finally:
+        shared.opts.data['sd_unet'], sd_unet.loaded_unet, sd_unet.hashes.sha256 = saved
+        sd_unet.unet_dict.pop('mock-swap', None)
+        os.unlink(unet_file)
+    assert pipe.unet is not previous, 'the custom unet was not swapped in'
+
+
+def test_unet_swapped_in_place_takes_the_same_tags_again():
+    """A custom UNet replaces the loaded one on the same pipeline: neither the applied-set record nor a network bound to the old layers may survive it."""
+    pipe = install(StableDiffusionPipeline(tiny_unet(), clip(64)))
+    path = write({'lora_unet_conv_in.lora_down.weight': torch.randn(2, 4, 3, 3), 'lora_unet_conv_in.lora_up.weight': torch.randn(8, 2, 1, 1)})
+    try:
+        disk = network.NetworkOnDisk('swap', path)
+        lora_load.load_safetensors('swap', disk)
+        pipe.loaded_loras = {'include=all:exclude=none': ['swap:1.0']}
+        swap_unet(pipe)
+        assert pipe.loaded_loras == {}, f'the same tags would count as applied: {pipe.loaded_loras}'
+        lora_load.load_safetensors('swap', disk)
+        assert getattr(pipe.unet.conv_in, 'network_layer_name', None) == 'lora_unet_conv_in', 'the layers of the new unet have no names to apply the network by'
+    finally:
+        os.unlink(path)
+
+
+def test_unet_swapped_in_place_takes_the_diffusers_adapter_again():
+    """The text encoder still carries the adapter after the UNet was swapped, and its loader refuses a name it has: the adapter comes off before the file is loaded again."""
+    from modules.lora import lora_diffusers
+    encoder = transformers.CLIPTextModel(transformers.CLIPTextConfig(hidden_size=64, intermediate_size=64, num_hidden_layers=1, num_attention_heads=1, vocab_size=64))
+    pipe = install(diffusers.StableDiffusionPipeline(vae=None, text_encoder=encoder, tokenizer=None, unet=tiny_unet(), scheduler=None, safety_checker=None, feature_extractor=None, requires_safety_checker=False))
+    q_proj = 'text_encoder.text_model.encoder.layers.0.self_attn.q_proj'
+    path = write({
+        'unet.conv_in.lora_A.weight': torch.randn(2, 4, 3, 3), 'unet.conv_in.lora_B.weight': torch.randn(8, 2, 1, 1),
+        f'{q_proj}.lora_A.weight': torch.randn(2, 64), f'{q_proj}.lora_B.weight': torch.randn(64, 2),
+    })
+    try:
+        disk = network.NetworkOnDisk('swap', path)
+        assert lora_diffusers.load_diffusers('swap', disk) is not None
+        swap_unet(pipe)
+        lora_diffusers.diffuser_loaded.clear() # as each request does before it loads
+        assert lora_diffusers.load_diffusers('swap', disk) is not None, 'the adapter was not loaded after the swap'
+        assert pipe.get_list_adapters() == {'unet': ['swap'], 'text_encoder': ['swap']}, pipe.get_list_adapters()
+    finally:
+        lora_diffusers.diffuser_loaded.clear()
+        lora_diffusers.diffuser_scales.clear()
+        os.unlink(path)
+
+
 def test_unreadable_file_declines():
     install(ZImagePipeline(torch.nn.Sequential(torch.nn.Linear(4, 4))))
     path = write({'lora_transformer_0.lora_down.weight': torch.randn(2, 4), 'lora_transformer_0.lora_up.weight': torch.randn(4, 2)})
@@ -1009,6 +1073,8 @@ def run_tests():
         test_full_narrows_padded_input,
         test_dump_covers_native_arch,
         test_chain_modules_share_the_returned_network,
+        test_unet_swapped_in_place_takes_the_same_tags_again,
+        test_unet_swapped_in_place_takes_the_diffusers_adapter_again,
         test_unreadable_file_declines,
         test_unreadable_file_read_once_per_load,
         test_component_tags_parsed_and_missing_reported,

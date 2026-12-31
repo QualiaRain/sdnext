@@ -132,6 +132,12 @@ def load_unet(model: str | None = None, repo_id: str | None = None, force: bool 
             unet.load_state_dict(state_dict)
             model.unet = unet.to(devices.device, devices.dtype_unet)
             model.unet.sd_unet_override = shared.opts.sd_unet
+            from modules.lora import lora_diffusers
+            sd_models.clear_caches() # loaded networks are bound to the layers of the previous unet
+            lora_diffusers.component_replaced()
+            pipe = getattr(model, 'pipe', model)
+            if hasattr(pipe, 'loaded_loras'):
+                pipe.loaded_loras.clear() # the new unet carries none of the applied sets, so the same tags must apply again
     except Exception as e:
         log.error(f'Failed to load UNet model: {e}')
         if debug:

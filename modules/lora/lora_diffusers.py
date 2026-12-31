@@ -105,6 +105,11 @@ def file_stamp(filename: str) -> str:
         return ''
 
 
+def component_replaced():
+    """A component of the loaded pipeline was replaced: the next request takes its adapters off the other components and loads their files again. Loading stops at the first component that still carries the adapter name, so the new one would stay without it."""
+    diffuser_files.update(dict.fromkeys(diffuser_files))
+
+
 def load_diffusers(name: str, network_on_disk: network.NetworkOnDisk, lora_scale:float=shared.opts.extra_networks_default_multiplier, lora_module=None, reason: str = '') -> network.Network | None:
     t0 = time.time()
     name = name.replace(".", "_")

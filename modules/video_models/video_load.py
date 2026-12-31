@@ -258,6 +258,8 @@ def load_transformer_override(model, use_override=True):
         model.transformer = replacement
         transformer = None
         sd_models.clear_caches(full=True)
+        if hasattr(model, 'loaded_loras'):
+            model.loaded_loras.clear() # the new transformer carries none of the applied sets, so the same tags must apply again
         if shared.compiled_model_state is not None:
             shared.compiled_model_state.compiled_cache.clear()
             shared.compiled_model_state.req_cache.clear()

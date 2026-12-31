@@ -32,6 +32,7 @@ class TestVideoLoadFailure(unittest.TestCase):
         shared = ModuleType('modules.shared')
         shared.opts = SimpleNamespace(sd_model_checkpoint='selected-image-model', offline_mode=True, hfcache_dir='unused')
         shared.state = Mock()
+        shared.compiled_model_state = None
         shared.state.begin.return_value = 'load-job'
         sd_models = Mock()
         sd_models.reload_model_weights.return_value = SimpleNamespace()
@@ -46,7 +47,7 @@ class TestVideoLoadFailure(unittest.TestCase):
             'modules.sd_models': sd_models,
             'modules.sd_checkpoint': Mock(),
             'modules.model_quant': SimpleNamespace(do_post_load_quant=lambda pipe, **kwargs: pipe),
-            'modules.devices': SimpleNamespace(dtype='test'),
+            'modules.devices': SimpleNamespace(dtype='test', cpu='cpu', torch_gc=Mock()),
             'modules.modular_load': SimpleNamespace(is_modular=lambda _: False),
             'modules.sd_hijack_te': Mock(),
             'modules.sd_hijack_vae': Mock(),
@@ -112,6 +113,18 @@ class TestVideoLoadFailure(unittest.TestCase):
         self.assertEqual(self.loader.load_model(self.selected), '')
         self.assertEqual(VideoPipeline.from_pretrained.call_count, 2)
         self.sd_models.reload_model_weights.assert_not_called()
+
+    def test_transformer_swapped_in_place_takes_the_same_tags_again(self):
+        class LTX2Pipeline: # the override applies to pipelines named like this
+            sdnext_transformer_repo = 'test/video'
+            sdnext_transformer_subfolder = 'transformer'
+        pipe = LTX2Pipeline()
+        for replacement, expected in ((None, ['lora:1.0']), (Mock(), [])): # a failed load keeps the old transformer with the sets it carries
+            pipe.transformer = Mock()
+            pipe.loaded_loras = {'all': ['lora:1.0']}
+            with patch.dict(sys.modules, {'pipelines.generic_transformer': SimpleNamespace(load_transformer=Mock(return_value=replacement))}):
+                self.loader.load_transformer_override(pipe)
+            self.assertEqual(pipe.loaded_loras.get('all', []), expected)
 
 
 if __name__ == '__main__':
