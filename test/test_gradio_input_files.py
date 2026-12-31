@@ -1,16 +1,18 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import gradio as gr
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
-from modules import gr_hijack, shared, ui_common, ui_control_helpers
+from modules import gr_hijack, processing, shared, ui_common, ui_control_helpers
 from scripts.watermark import get_watermark_path
 
 
@@ -71,7 +73,7 @@ class TestGradioInputFiles(unittest.TestCase):
         upload, outside = self.uploads / 'hash' / 'image.png', self.outside / 'image.png'
         for path in (upload, outside, self.secrets):
             path.write_bytes(b'image')
-        files, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
+        files, _info, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
         self.assertEqual(files, [str(upload)])
 
     def test_delete_keeps_names_that_hold_the_text_of_a_link(self):
@@ -80,7 +82,7 @@ class TestGradioInputFiles(unittest.TestCase):
         names = [str(folder / 'image.png'), str(self.uploads / 'hash' / 'a file=b.png')]
         for name in names:
             Path(name).write_bytes(b'image')
-        files, _html = ui_common.delete_files('', [], [*names, f'http://127.0.0.1/file={names[0]}'], -1)
+        files, _info, _html = ui_common.delete_files('', [], [*names, f'http://127.0.0.1/file={names[0]}'], -1)
         self.assertEqual(files, [*names, names[0]])
 
     def test_delete_of_the_next_image_removes_its_file(self):
@@ -91,12 +93,59 @@ class TestGradioInputFiles(unittest.TestCase):
         shared.demo.temp_file_sets = [{str(path) for path in saved}] # as after a generation
         shown = [str(path) for path in saved]
         for path in saved[:2]:
-            files, html = ui_common.delete_files('', [{'name': name} for name in shown], shown, 0)
+            files, _info, html = ui_common.delete_files('', [{'name': name} for name in shown], shown, 0)
             shown = [item['name'] for item in gr.Gallery(render=False).postprocess(files)]
             self.assertIn(str(path), html)
             self.assertFalse(path.exists())
         self.assertEqual(shown, [str(saved[2])])
         self.assertTrue(saved[2].exists())
+
+    def shown_seeds(self, generation_info, names, index):
+        """The seeds of the info below the gallery and of the reuse seed button for the image at a position"""
+        gallery, click = [{'name': name} for name in names], Mock()
+        ui_common.reuse_seed(None, SimpleNamespace(click=click))
+        _html_info, text = ui_common.update_generation_info(generation_info, '', index, gallery)
+        return int(re.search(r'Seed: (\d+)', text)[1]), click.call_args.kwargs['fn'](index, generation_info, gallery)
+
+    def generated(self, count, grid):
+        """Images as a generation returns them: their names, the seed each records and the generation info of the page"""
+        seeds = [*([100] if grid else []), *range(100, 100 + count)]
+        names, texts = [str(self.outside / f'{i}.png') for i in range(len(seeds))], [f'a cat\nSteps: 4, Seed: {seed}, App: SD.Next' for seed in seeds]
+        for name, text in zip(names, texts, strict=True):
+            metadata = PngInfo()
+            metadata.add_text('parameters', text)
+            Image.new('RGB', (8, 8)).save(name, pnginfo=metadata)
+        shared.demo.temp_file_sets = [set(names)]
+        info = {'seed': 100, 'all_seeds': seeds[grid:], 'all_prompts': [f'cat {seed}' for seed in seeds[grid:]], 'all_negative_prompts': [''] * count, 'infotexts': texts, 'index_of_first_image': grid}
+        return names, dict(zip(names, seeds, strict=True)), json.dumps(info)
+
+    def test_info_and_seed_follow_the_image_after_a_delete(self):
+        other = SimpleNamespace(infotexts=['a dog\nSteps: 4, Seed: 7, App: SD.Next'] * 5, seed=7, all_seeds=[7] * 5, index_of_first_image=0) # of another gallery
+        for page_info in (True, False): # the control tab holds no generation info: the text is read from the file
+            for grid in (0, 1):
+                with self.subTest(page_info=page_info, grid=grid), patch.object(processing, 'processed', other):
+                    names, seeds, info = self.generated(5, grid)
+                    info = info if page_info else ''
+                    for index in (grid + 1, grid + 1, grid + 2, grid): # middle, again, last, first
+                        files, info, _html = ui_common.delete_files(info, [{'name': name} for name in names], names, index)
+                        self.assertEqual(len(files), len(names) - 1)
+                        names = [name for i, name in enumerate(names) if i != index]
+                        for i, name in enumerate(names):
+                            self.assertEqual(self.shown_seeds(info, names, i), (seeds[name], seeds[name]))
+                    self.assertEqual(self.shown_seeds(info, names, -1), (seeds[names[0]],) * 2) # one image has no thumbnail to select
+                    if page_info: # the save button names the files by these lists
+                        data = json.loads(info)
+                        self.assertEqual((data['all_seeds'], data['all_prompts']), ([seeds[names[-1]]], [f'cat {seeds[names[-1]]}']))
+                    _files, info, _html = ui_common.delete_files(info, [{'name': name} for name in names], names, -1)
+                    self.assertEqual(ui_common.update_generation_info(info, 'text', -1, []), ('', ''))
+
+    def test_no_text_of_other_results_is_shown(self):
+        names, _seeds, _info = self.generated(2, 0)
+        for name in names:
+            Image.new('RGB', (8, 8)).save(name) # saved without metadata
+        other = SimpleNamespace(infotexts=['a dog\nSteps: 4, Seed: 7, App: SD.Next'] * 3, seed=7, all_seeds=[7] * 3, index_of_first_image=0)
+        with patch.object(processing, 'processed', other):
+            self.assertEqual(ui_common.update_generation_info('', '', 0, [{'name': name} for name in names]), ('', ''))
 
     def test_delete_keeps_the_files_of_the_other_galleries(self):
         # the page of the gallery tab also names the images of the other galleries: shown from their files, the next delete there removed them all
@@ -105,7 +154,7 @@ class TestGradioInputFiles(unittest.TestCase):
             Image.new('RGB', (8, 8)).save(path)
         gallery = gr.Gallery(render=False)
         shared.demo.temp_file_sets = [{str(opened), str(other)}, gallery.temp_files] # as after a generation, and the copies of the gallery
-        files, html = ui_common.delete_files('', [{'name': str(opened)}], [str(other), str(opened)], -1)
+        files, _info, html = ui_common.delete_files('', [{'name': str(opened)}], [str(other), str(opened)], -1)
         self.assertIn(str(opened), html)
         shown = [item['name'] for item in gallery.postprocess(files)]
         self.assertEqual(len(shown), 1)

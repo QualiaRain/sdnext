@@ -46,7 +46,7 @@ class TestReuseSeed(unittest.TestCase):
         click = Mock()
         reuse_seed(None, SimpleNamespace(click=click))
         infotexts = [f'a cat\nSteps: 4, {f"Seed: {seed}, " if seed is not None else ""}App: SD.Next' for seed in texts]
-        result = SimpleNamespace(images=[None] * len(texts), all_seeds=seeds, infotexts=infotexts, index_of_first_image=first)
+        result = SimpleNamespace(images=[None] * len(texts), seed=seeds[0], all_seeds=seeds, infotexts=infotexts, index_of_first_image=first)
         with patch.object(processing, 'processed', result):
             return click.call_args.kwargs['fn'](index)
 

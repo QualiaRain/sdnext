@@ -38,22 +38,36 @@ def gr_show(visible=True):
     return {"visible": visible, "__type__": "update"}
 
 
-def update_generation_info(generation_info, html_info, img_index):
+def get_image_info(generation_info, gallery, index):
+    """The infotext of one gallery image and the generation info it was found in: the one the page holds for this gallery, else the file of the image, else the last results"""
+    from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
+    from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the names come from the client
+    index = max(int(index), 0) # a single image has no selected thumbnail
+    if generation_info:
+        info = json.loads(generation_info)
+    else: # the control tab holds none
+        if gallery and index < len(gallery):
+            fn = os.path.normpath(gallery[index]['name'])
+            text = images.read_info_from_image(fn)[0] if check_tmp_file(shared.demo, fn) and not is_credentials_file(fn) else ''
+            if text:
+                return text, {}
+        processed = processing.processed
+        if processed is None or (gallery and len(gallery) != len(processed.infotexts)): # of another gallery, or of this one before a delete
+            return '', {}
+        info = {k: getattr(processed, k) for k in ('infotexts', 'seed', 'all_seeds', 'index_of_first_image')}
+    infotexts = info.get('infotexts', [])
+    return infotexts[index] if index < len(infotexts) else '', info
+
+
+def update_generation_info(generation_info, html_info, img_index, gallery=None):
     try:
-        if len(generation_info) == 0 and processing.processed is not None:
-            generation_info = processing.processed.js() or {}
-        if len(generation_info) == 0:
-            return html_info, html_info
-        generation_json = json.loads(generation_info)
-        if len(generation_json.get("infotexts", [])) == 0:
-            return html_info, 'no infotexts found'
-        if img_index == -1:
-            img_index = 0
-        if img_index >= len(generation_json["infotexts"]):
+        text, info = get_image_info(generation_info, gallery, img_index) if generation_info or gallery else ('', {})
+        if text:
+            return html_info, infotext_to_html(text)
+        if len(info.get('infotexts', [])) > 0:
             return html_info, 'error fetching infotext'
-        info = generation_json["infotexts"][img_index]
-        html_info_formatted = infotext_to_html(info)
-        return html_info, html_info_formatted
+        if not gallery: # all images were deleted: the next generation fills an empty text also when it repeats the last one
+            return '', ''
     except Exception as e:
         log.trace(f'Update info: info="{generation_info}" {e}')
     return html_info, html_info
@@ -113,6 +127,21 @@ def infotext_to_html(text):
     return code
 
 
+def remove_image_info(js_data, removed):
+    """The generation info without the images removed from the gallery: info, seed and save look it up by the position in the gallery"""
+    try:
+        data = json.loads(js_data)
+    except Exception:
+        return js_data
+    if len(removed) == 0 or not isinstance(data, dict) or not isinstance(data.get('infotexts'), list):
+        return js_data
+    first = data.get('index_of_first_image', 0)
+    for key, start in (('infotexts', 0), ('all_prompts', first), ('all_negative_prompts', first), ('all_seeds', first)):
+        data[key] = [v for i, v in enumerate(data.get(key) or [], start) if i not in removed]
+    data['index_of_first_image'] = first - len([i for i in removed if i < first])
+    return json.dumps(data)
+
+
 def delete_files(js_data, files, all_files, index):
     from PIL import Image
     from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
@@ -140,11 +169,12 @@ def delete_files(js_data, files, all_files, index):
             log.error(f'Delete: index={index} first={first_index} files={len(files)} out of range')
             files = []
     deleted = []
+    removed = set() # positions in the gallery
     all_files = [f.split('/file=', 1)[-1] if f.startswith(('http://', 'https://')) else f for f in all_files] if isinstance(all_files, list) else [] # a plain name can hold 'file=' itself
     all_files = [os.path.normpath(f) for f in all_files]
     all_files = [f for f in all_files if check_input_file(f) or (check_tmp_file(shared.demo, f) and not is_credentials_file(f))] # the gallery serves these, or a copy in the temp folder
     reference_dir = os.path.join('models', 'Reference')
-    for _image_index, filedata in enumerate(files, start_index):
+    for image_index, filedata in enumerate(files, start_index):
         try:
             fn = os.path.normpath(filedata['name'])
             if reference_dir in fn or is_credentials_file(fn) or not check_tmp_file(shared.demo, fn):
@@ -155,6 +185,7 @@ def delete_files(js_data, files, all_files, index):
                 os.remove(fn)
                 if fn in all_files:
                     all_files.remove(fn)
+                    removed.add(image_index)
                     log.warning(f'Delete: image="{fn}"')
                 else:
                     log.warning(f'Delete: image="{fn}" ui mismatch')
@@ -166,7 +197,7 @@ def delete_files(js_data, files, all_files, index):
         except Exception as e:
             log.error(f'Delete: file="{fn}" {e}')
     deleted = ', '.join(deleted) if len(deleted) > 0 else 'none'
-    return [shown_image(f) for f in all_files], plaintext_to_html(f"Deleted: {deleted}", ['performance'])
+    return [shown_image(f) for f in all_files], remove_image_info(js_data, removed), plaintext_to_html(f"Deleted: {deleted}", ['performance'])
 
 
 def save_files(js_data, files, html_info, index):
@@ -407,11 +438,12 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                 generation_info_button = gr.Button(visible=False, elem_id=f"{tabname}_generation_info_button")
 
                 result_field = result_info or html_info_formatted
-                generation_info_button.click(fn=update_generation_info, show_progress='hidden',
-                    _js="(x, y, z) => [x, y, selected_gallery_index()]", # triggered on gallery change from js
-                    inputs=[generation_info, html_info, html_info],
+                generation_info_dict = dict(fn=update_generation_info, show_progress='hidden',
+                    _js="(x, y, z, i) => [x, y, selected_gallery_index(), i]", # triggered on gallery change from js
+                    inputs=[generation_info, html_info, html_info, result_gallery],
                     outputs=[html_info, result_field],
                 )
+                generation_info_button.click(**generation_info_dict)
                 save.click(fn=call_queue.wrap_gradio_call(save_files), show_progress='hidden',
                     _js="(x, y, z, i) => [x, y, z, selected_gallery_index()]",
                     inputs=[generation_info, result_gallery, html_info, html_info],
@@ -420,8 +452,10 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                 delete_click = delete.click(fn=call_queue.wrap_gradio_call(delete_files), show_progress='hidden',
                     _js=f'(x, y, i, j) => [x, y, ...selected_gallery_files("{tabname}")]',
                     inputs=[generation_info, result_gallery, html_info, html_info],
-                    outputs=[result_gallery, html_log],
+                    outputs=[result_gallery, generation_info, html_log],
                 )
+                if tabname in ('txt2img', 'img2img', 'control'): # the tabs that show the info of the selected image
+                    delete_click.then(**generation_info_dict)
                 if tabname == 'gallery':
                     delete_click.then(fn=None, _js='galleryRefresh') # the thumbnails of the open folder are listed by the page: without it the deleted file stays there
 
@@ -503,23 +537,23 @@ def create_override_inputs(tab): # pylint: disable=unused-argument
     return override_settings
 
 
-def reuse_seed(seed_component: gr.Number, reuse_button: gr.Button):
-    def reuse_click(selected_gallery_index):
+def reuse_seed(seed_component: gr.Number, reuse_button: gr.Button, generation_info: gr.Textbox | None = None, gallery: gr.Gallery | None = None):
+    def reuse_click(selected_gallery_index, generation_info='', gallery=None):
         selected_gallery_index = int(selected_gallery_index)
-        processed = processing.processed
-        seed = -1
-        if processed is not None:
-            text = processed.infotexts[selected_gallery_index] if 0 <= selected_gallery_index < len(processed.infotexts) else ''
-            image_seed = infotext.parse(text).get('Seed') # what the image itself records: grids, masks and a stopped batch shift the images against the list of seeds
-            if isinstance(image_seed, int):
-                seed = image_seed
-            elif len(processed.all_seeds) > 0:
-                index = selected_gallery_index - processed.index_of_first_image
-                seed = processed.all_seeds[index if 0 <= index < len(processed.all_seeds) else 0]
+        text, info = get_image_info(generation_info, gallery, selected_gallery_index)
+        seed = info.get('seed', -1) # of the first image, when all were deleted
+        image_seed = infotext.parse(text).get('Seed') # what the image itself records: grids, masks and a stopped batch shift the images against the list of seeds
+        all_seeds = info.get('all_seeds', [])
+        if isinstance(image_seed, int):
+            seed = image_seed
+        elif len(all_seeds) > 0:
+            index = selected_gallery_index - info.get('index_of_first_image', 0)
+            seed = all_seeds[index if 0 <= index < len(all_seeds) else 0]
         log.debug(f'Reuse seed: index={selected_gallery_index} seed={seed}')
         return seed
 
-    reuse_button.click(fn=reuse_click, _js="selected_gallery_index", inputs=[seed_component], outputs=[seed_component], show_progress='hidden')
+    inputs = [seed_component] + [c for c in (generation_info, gallery) if c is not None]
+    reuse_button.click(fn=reuse_click, _js="(x, ...args) => [selected_gallery_index(), ...args]", inputs=inputs, outputs=[seed_component], show_progress='hidden')
 
 
 def connect_reuse_seed(seed: gr.Number, reuse_seed_btn: gr.Button, generation_info: gr.Textbox):

@@ -190,7 +190,7 @@ def create_ui():
 
             img2img_gallery, img2img_generation_info, img2img_html_info, _img2img_html_info_formatted, img2img_html_log = ui_common.create_output_panel("img2img", prompt=img2img_prompt)
 
-            ui_common.reuse_seed(seed, reuse_seed)
+            ui_common.reuse_seed(seed, reuse_seed, img2img_generation_info, img2img_gallery)
 
             dummy_component1 = gr.Textbox(visible=False, value='dummy')
             dummy_component2 = gr.Number(visible=False, value=0)
