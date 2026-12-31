@@ -265,6 +265,8 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
     if allowed_dirs is not None:
         allowed += allowed_folders(tuple(allowed_dirs))
     decoded = unquote(fn).replace('%3A', ':')
+    if '\x00' in decoded: # no file has such a name, and every file system call below raises on it
+        raise HTTPException(status_code=400, detail="invalid file path")
 
     def is_allowed(*forms: Path) -> bool: # inside an allowed folder, or the allowed folder itself
         return any(folder == path or folder in path.parents for path in forms for folder in allowed)
@@ -283,13 +285,13 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
         if debug:
             log.error(f'API validate allowed: fn="{fn}" sanitized="{sanitized}" logical="{logical}" resolved="{resolved}" allowed={allowed}')
         raise HTTPException(status_code=403, detail=f"file not allowed: {resolved}")
-    if resolved.is_dir():
+    if os.path.isdir(resolved): # unlike Path.is_dir, false for a name that is too long for the disk
         if allowed_folder:
             return str(resolved)
         if debug:
             log.error(f'API validate folder: fn="{fn}" sanitized="{sanitized}" resolved="{resolved}" parents={resolved.parents} allowed={allowed}')
         raise HTTPException(status_code=403, detail=f"directory not allowed: {resolved}")
-    if not resolved.is_file():
+    if not os.path.isfile(resolved):
         if allowed_file:
             return str(resolved)
         if debug:

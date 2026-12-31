@@ -82,6 +82,15 @@ class TestAPIValidatePath(unittest.TestCase):
                 helpers.validate_path(f'{link}/..b', allowed_folder=True)
         self.assertEqual(caught.exception.status_code, 403)
 
+    def test_names_no_file_can_have(self):
+        with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])):
+            for name, code in (('outputs/a\x00b', 400), ('outputs/a%00b', 400), ('outputs/a.' + 'x' * 300, 404)):
+                for options in ({}, {'allowed_folder': True}):
+                    with self.subTest(name=name[:12], options=options):
+                        with self.assertRaises(HTTPException) as raised:
+                            helpers.validate_path(name, **options)
+                        self.assertEqual(raised.exception.status_code, code)
+
     def test_long_extension_does_not_loop_without_statvfs(self):
         fake_os = SimpleNamespace(path=os.path) # as on a system without statvfs, where the length limit is only the space the extension leaves
         with patch.object(helpers, 'os', fake_os):
