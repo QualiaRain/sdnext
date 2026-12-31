@@ -22,7 +22,7 @@ A Python `venv` must be active for all Python commands: `source venv/bin/activat
 ```bash
 python launch.py                # full startup (server at :7860); debug logging is on by default, SD_NODEBUG=1 turns it off
 python launch.py --test         # startup self-test without serving (also: npm run test)
-npm run lint                    # full sequence: pre-commit, eslint (ui, modernui, kanvas), tsc, ruff, pylint, codespell, ty, markdown
+npm run lint                    # full sequence: pre-commit, eslint (ui, modernui, kanvas), tsc, ruff, pylint, codespell, ty, markdown code blocks, markdown
 npm run lint:ruff               # ruff check
 npm run lint:pylint             # pylint over *.py modules pipelines scripts extensions-builtin
 npm run lint:ui                 # eslint for the root config (core ui/, json, markdown, css), then modernui and kanvas
@@ -31,6 +31,7 @@ npm run build:ui                # rebuild UI bundles (build:core -> ui/dist/, bu
 npm run lint:precomit           # pre-commit run --all-files (line endings, whitespace, json/yaml checks); the script name is spelled this way
 npm run lint:pyright            # pyright type check (alternative: npm run lint:ty)
 npm run lint:codespell          # spelling check
+npm run lint:codeblocks         # eslint for the code blocks inside *.md files
 npm run test:compile            # python test/test-compile.py
 npm run run:todo                # list TODO markers in *.py modules/ pipelines/
 ```

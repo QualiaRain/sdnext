@@ -24,10 +24,13 @@ Bring the fork's working branch up to date with upstream SD.Next while keeping t
 
 1. Remote: `git remote get-url upstream || git remote add upstream https://github.com/vladmandic/sdnext`.
 2. Fetch. Cloud checkouts are often shallow; fetch enough history to find the merge base, for example `git fetch upstream master dev --shallow-since=<date a little before the last sync>`, or `git fetch --unshallow` when time allows. Check with `git merge-base HEAD upstream/master`.
+   - If the merge base is missing or far older than the last sync, upstream may have rewritten its history (as before the 2026-12-30 release). Find the upstream commit whose tree equals the last synced one (`git log --format='%H %T' upstream/master`), join the two with a temporary `git replace --graft`, merge, and remove the replacement with `git replace -d` before pushing.
 3. Choose the source. The fork's precedent is to merge `upstream/master` (releases). `upstream/dev` is ahead and less tested; report how many commits ahead it is (`git rev-list --count upstream/master..upstream/dev`) and use it only when the user asks.
 4. Merge: `git merge --no-edit upstream/master`.
    - Conflicts in fork-only files: keep the fork's version and update it where upstream renamed or moved what it describes.
    - Conflicts in upstream files the fork changed: resolve hunk by hunk, keeping the intent of both sides. Never take the fork's whole file, which would drop upstream's changes. If upstream already made the same fix, keep upstream's version. Rerun the fork change's own checks afterwards.
+   - Never merge `ui/dist` by hand. Rebuild it with `pnpm run build:core` in a checkout with its own `node_modules`: a linked `node_modules`, as in a worktree, writes the path of the other checkout into the bundle.
+   - A clean merge is not proof that both sides survived: for each file both sides changed, compare the fork's commits with the result.
 5. Submodules: `git submodule update --init --recursive` moves them to the new pins. Do not commit submodule pointer changes made by the installer: a full-path launch fast-forwards submodules to their branch heads, and committing that would diverge the fork from upstream's pins (`installer.py` also pins `sdnq_target`). Restore with `git submodule update --checkout <paths>`.
 6. Check the result: `git diff --stat upstream/master HEAD` should list only the fork-only files and the upstream files the fork changed, as sorted before the merge.
 7. Verify:
