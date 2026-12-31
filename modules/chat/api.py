@@ -1177,7 +1177,8 @@ def save_chat_artifact(session_id: str, artifact_id: str):
                 steps = 0
             styles = params.get('Styles') or []
             if isinstance(styles, str):
-                styles = [style.strip() for style in styles.split(',')]
+                separator = ';' if ';' in styles or styles.strip() in shared.prompt_styles.styles else ',' # as in the paste: the infotext joins styles with '; ', a style name may hold a comma
+                styles = [style.strip() for style in styles.split(separator) if style.strip()]
             save_params = SimpleNamespace(
                 prompt=prompt,
                 negative_prompt=negative_prompt,

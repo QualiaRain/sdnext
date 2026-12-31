@@ -397,6 +397,19 @@ class TestChatFileImports(unittest.TestCase):
         self.assertNotIn(str(path), str(saved))
         self.assertEqual(ownership_error.exception.status_code, 404)
 
+    def test_artifact_save_splits_styles_as_the_paste_does(self):
+        session = self._create_session()
+        for text, styles in (('One; Two', ['One', 'Two']), ('"Warm, soft; Two"', ['Warm, soft', 'Two']), ('"Warm, soft"', ['Warm, soft']), ('"One, Two"', ['One', 'Two'])):
+            with self.subTest(text=text), patch.object(db, '_db_path', return_value=self.db_path), \
+                    patch.object(shared.prompt_styles, 'styles', {'Warm, soft': None}), \
+                    patch('modules.images.save_image', return_value=('/outputs/styled.png', None, '')) as save_image:
+                path = self.private_dir / 'styled.png'
+                save_image_to_file(Image.new('RGB', (8, 8), 'red'), str(path), 'PNG', exifinfo='', pnginfo={'parameters': (info := f'a cat\nSteps: 5, Seed: 7, Styles: {text}')})
+                artifact = db.create_artifact(session['id'], 'image/png', path.name, 'result', str(path), db_path=self.db_path)
+                chat_api.save_chat_artifact(session['id'], artifact['id'])
+                self.assertEqual(save_image.call_args.kwargs['info'], info)
+                self.assertEqual(save_image.call_args.kwargs['p'].styles, styles)
+
     def test_session_update_selects_only_available_owned_images(self):
         session = self._create_session()
         other_session = self._create_session()
