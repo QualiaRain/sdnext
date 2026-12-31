@@ -157,7 +157,10 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler
         yield from gen
         return
     progress.add_task_to_queue(job_id) # before it waits for the queue: the ui shows it as queued
-    yield from call_queue.run_generator_on_gpu_thread(gen)
+    try:
+        yield from call_queue.run_generator_on_gpu_thread(gen)
+    finally:
+        progress.pending_tasks.pop(job_id, None) # a click closed before its task starts, such as at its first status, is not queued any more
 
 
 def generate_click_generator_inner(job_id: str, state: str, active_tab: str, scheduler: str, *args): # pylint: disable=inconsistent-return-statements

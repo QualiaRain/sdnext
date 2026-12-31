@@ -60,6 +60,14 @@ class TestProgressTask(unittest.TestCase):
             state.end(outer)
             progress.finish_task('task(test-job)')
 
+    def test_control_click_closed_before_its_task_starts_is_not_queued(self):
+        from modules import ui_control
+        click = ui_control.generate_click_generator('task(test-close)', '', '', '')
+        next(click) # 'Control: starting'
+        self.assertIn('task(test-close)', progress.pending_tasks)
+        click.close()
+        self.assertNotIn('task(test-close)', progress.pending_tasks)
+
     def test_scheduled_control_starts_tracking_when_worker_executes(self):
         task = {'id': 42, 'mode': 'control'}
         with patch.object(scheduler, '_execute_control_task') as execute, \
