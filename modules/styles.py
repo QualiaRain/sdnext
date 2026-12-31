@@ -504,8 +504,8 @@ class StyleDatabase:
             if is_reference:
                 own_name, fn = self.new_style(style['name'])
                 data = style = {**style, 'name': own_name}
-            style.update(values)
             style.setdefault('name', name)
+            style.update(values)
             writefile(data, fn, silent=True)
         return fn
 

@@ -294,6 +294,30 @@ class TestDetailsPanel(unittest.TestCase):
             page.press('save') # nothing was generated yet
         self.assertFalse(page.is_open())
 
+    def quick_save(self, page, name, prompt):
+        with patch.object(processing_info, 'args', {'Prompt': prompt}), patch.object(processing_info, 'infotext', 'text'):
+            page.press('quicksave', name)
+        shared.prompt_styles.reload()
+
+    def test_quick_save_makes_one_style_for_each_name(self):
+        page = self.browser()
+        names = ['Mr. Smith', 'Mr. Jones', 'v1.5', 'AC/DC', '../outside', 'what?', 'plain', 'plain.json']
+        for name in names:
+            self.quick_save(page, f' {name} ', f'prompt of {name}')
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {name: f'prompt of {name}' for name in names})
+        self.assertEqual(os.listdir(self.folder), ['styles'])
+        self.assertEqual([name for name in ('Mr. Smith', 'Mr. Jones', 'v1.5', 'plain') if self.read(f'styles/{name}.json')['name'] != name], [])
+        for name in ('', ' ', None):
+            self.quick_save(page, name, 'no name')
+        self.assertEqual(len(shared.prompt_styles.styles), len(names))
+
+    def test_quick_save_replaces_only_the_style_with_the_name(self):
+        self.write('styles/mine.json', [{'name': 'one', 'prompt': 'prompt one'}, {'name': 'two', 'prompt': 'prompt two', 'extra': 'Steps: 30'}])
+        page = self.browser()
+        self.quick_save(page, 'two', 'new')
+        self.quick_save(page, 'mine', 'of mine') # the name of the file is no name of a style
+        self.assertEqual({name: (style.prompt, style.extra) for name, style in shared.prompt_styles.styles.items()}, {'one': ('prompt one', ''), 'two': ('new', ''), 'mine': ('of mine', '')})
+
     def test_details_of_a_wildcard_show_and_save_its_lines(self):
         os.makedirs(os.path.join(self.folder, 'wild', 'color'))
         files = {'color.txt': 'red\nblue\n', 'color/dark.txt': '\ufeffblack\r\n<lora:one:1>\r\n'}

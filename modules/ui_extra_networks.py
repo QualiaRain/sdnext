@@ -1254,19 +1254,16 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return get_details(page, SimpleNamespace(**item) if item is not None else None)
 
     def ui_quicksave_click(name):
-        if name is None or len(name) < 1:
+        name = (name or '').strip()
+        if len(name) < 1:
             log.warning("Network quick save style: no name provided")
             return
         prompt, negative = get_last_prompt()
-        fn = os.path.join(shared.opts.styles_dir, os.path.splitext(name)[0] + '.json')
-        item = {
-            "name": name,
-            "description": '',
-            "prompt": prompt,
-            "negative": negative,
-            "extra": '',
-        }
-        writefile(item, fn, silent=True)
+        style = shared.prompt_styles.styles.get(name, None) # a style with this name is replaced
+        fn = style.filename if style is not None else os.path.join(shared.opts.styles_dir, name if name.lower().endswith('.json') else f'{name}.json')
+        if style is None and (os.path.exists(fn) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)): # the file is of another style, or cannot have this name
+            name, fn = shared.prompt_styles.new_style(name)
+        fn = shared.prompt_styles.save_style(name, fn, { 'description': '', 'prompt': prompt, 'negative': negative, 'extra': '', 'wildcards': '', 'preview': '' })
         if len(prompt) > 0:
             log.debug(f'Networks type=style quicksave style: item="{name}" filename="{fn}" prompt="{prompt}"')
         else:
