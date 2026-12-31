@@ -481,10 +481,10 @@ class GalleryFolder extends HTMLElement {
     super();
     // Support both old format (string) and new format (object with path and label)
     if (typeof folder === 'object' && folder !== null) {
-      this.name = decodeURI(folder.path || '');
-      this.label = decodeURI(folder.label || folder.path || '');
+      this.name = folder.path || ''; // plain as the server sends it: a name with a percent sign is not a uri
+      this.label = folder.label || folder.path || '';
     } else {
-      this.name = decodeURI(folder);
+      this.name = folder;
       this.label = this.name;
     }
     this.style.overflowX = 'hidden';
