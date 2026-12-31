@@ -6,7 +6,7 @@ import csv
 import json
 import time
 import random
-from modules import files_cache, shared, infotext, sd_models, sd_vae
+from modules import files_cache, shared, infotext, sd_checkpoint, sd_models, sd_vae
 from modules.concurrency import get_executor
 from modules.logger import log
 
@@ -374,7 +374,12 @@ def apply_styles_to_extra(p, style: Style):
         elif shared.is_restricted_override(k): # the value would stay set
             log.warning(f'Apply style: name="{style.name}" option={k} is restricted')
             skipped.append(f'{k}={v}')
+        elif k in ('sd_model_checkpoint', 'sd_model_refiner') and not (k == 'sd_model_refiner' and v == 'None') and not sd_checkpoint.is_known_checkpoint(str(v)): # a style can come from a downloaded file: it selects one of the user's models and does not fetch another
+            log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
+            skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
+            if k in ('sd_model_checkpoint', 'sd_model_refiner'): # a name such as 1.5 is read as a number
+                v = str(v)
             if is_bool_text and isinstance(shared.opts.get_default(k), bool):
                 v = v.lower() == 'true'
             elif isinstance(v, bool) and isinstance(shared.opts.get_default(k), str): # infotext reads True and False as booleans

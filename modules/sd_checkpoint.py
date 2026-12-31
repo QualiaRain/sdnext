@@ -320,6 +320,14 @@ def get_closest_checkpoint_match(s: str, local: bool = False) -> CheckpointInfo 
     return None
 
 
+def is_known_checkpoint(name: str) -> bool:
+    """Whether a name selects a listed checkpoint or a reference model. Any other name the lookup takes is a file outside the list or an address, and a repository can hold code its loader runs."""
+    if get_closest_checkpoint_match(name, local=True) is not None:
+        return True
+    name = name.strip()
+    return any(name in (v.get('path'), f"{v.get('path')}+{v.get('subfolder', '')}") for v in shared.reference_models.values()) # the names the reference search takes
+
+
 def model_hash(filename):
     """old hash that only looks at a small part of the file and is prone to collisions"""
     try:

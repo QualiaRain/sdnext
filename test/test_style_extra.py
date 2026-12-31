@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault('SD_INSTALL_QUIET', '1')
@@ -14,7 +15,7 @@ cmd_args.parse_args()
 installer.add_args(cmd_args.parser)
 cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
-from modules import shared, styles  # pylint: disable=wrong-import-position
+from modules import modelloader, sd_checkpoint, shared, styles  # pylint: disable=wrong-import-position
 from modules.processing_class import StableDiffusionProcessingTxt2Img  # pylint: disable=wrong-import-position
 
 
@@ -87,10 +88,36 @@ class TestStyleExtra(unittest.TestCase):
 
     def test_recovered_model_reloads_once(self):
         p = StableDiffusionProcessingTxt2Img(prompt='x')
-        with patch.dict(shared.opts.data), patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
+        with patch.dict(shared.opts.data), patch.dict(sd_checkpoint.checkpoint_aliases, {'second': SimpleNamespace(path='second.safetensors')}), patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
             styles.apply_styles_to_extra(p, styles.Style('test', extra='Model: first, Steps: 30, MODEL: second'))
             self.assertEqual(shared.opts.data['sd_model_checkpoint'], 'second')
             reload_model.assert_called_once_with()
+
+    def test_model_is_one_the_app_lists(self):
+        listed = {'1.5': SimpleNamespace(path='1.5.safetensors'), 'mine': SimpleNamespace(path='mine.safetensors')}
+        reference = {'Curated': {'path': 'huggingface/maker/curated'}, 'Variant': {'path': 'maker/variant', 'subfolder': 'small'}}
+        with tempfile.TemporaryDirectory() as folder:
+            outside = os.path.join(folder, 'outside.safetensors').replace('\\', '/')
+            with open(outside, 'wb') as f:
+                f.write(b'x')
+            taken = ['mine', '1.5', 'huggingface/maker/curated', 'maker/variant', 'maker/variant+small']
+            left_out = ['huggingface/other/repo', 'https://huggingface.co/other/repo', 'other/repo', 'other/repo/folder', 'https://civitai.com/api/download/models/1', outside, 'unknown']
+            for key, option in (('Model', 'sd_model_checkpoint'), ('sd_model_refiner', 'sd_model_refiner')):
+                for name in [*taken, *left_out]:
+                    with self.subTest(key=key, name=name), patch.dict(shared.opts.data, {option: 'before', 'sd_checkpoint_autodownload': True}), patch.dict(sd_checkpoint.checkpoint_aliases, listed), \
+                         patch.object(shared, 'reference_models', reference), patch.object(modelloader, 'hf_login'), patch.object(modelloader, 'find_diffuser') as search, patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
+                        p = StableDiffusionProcessingTxt2Img(prompt='x')
+                        styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {key}: "{name}"'))
+                        self.assertEqual(shared.opts.data[option], name if name in taken else 'before')
+                        self.assertEqual(reload_model.call_count, 1 if name in taken and key == 'Model' else 0)
+                        self.assertEqual(p.steps, 30)
+                        search.assert_not_called()
+
+    def test_refiner_can_be_turned_off(self):
+        p = StableDiffusionProcessingTxt2Img(prompt='x')
+        with patch.dict(shared.opts.data, sd_model_refiner='before'):
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: 30, sd_model_refiner: None'))
+            self.assertEqual(shared.opts.data['sd_model_refiner'], 'None')
 
 
 class TestStyleTemplates(unittest.TestCase):
