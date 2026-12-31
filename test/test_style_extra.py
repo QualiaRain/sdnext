@@ -73,10 +73,10 @@ class TestStyleExtra(unittest.TestCase):
                             self.assertEqual((getattr(p, attribute), p.steps), (expected, 30))
 
     def test_restricted_options_are_left_out(self):
-        values = {'outdir_init_images': 'before', 'samples_filename_pattern': '[seq]', 'allowed_paths': '', 'browser_folders': '', 'save_init_img': False}
+        values = {'outdir_init_images': 'before', 'samples_filename_pattern': '[seq]', 'allowed_paths': '', 'browser_folders': '', 'openai_endpoint': '', 'save_init_img': False}
         with patch.dict(shared.opts.data, values):
             p = StableDiffusionProcessingTxt2Img(prompt='x')
-            styles.apply_styles_to_extra(p, styles.Style('test', extra='outdir_init_images: other, samples_filename_pattern: [seed], allowed_paths: /, browser_folders: /, save_init_img: True'))
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='outdir_init_images: other, samples_filename_pattern: [seed], allowed_paths: /, browser_folders: /, openai_endpoint: "http://other", save_init_img: True'))
             self.assertEqual({k: shared.opts.data[k] for k in values}, {**values, 'save_init_img': True})
 
     def test_recovered_scheduler_and_repeated_steps(self):

@@ -76,6 +76,7 @@ restricted_opts = {
 }
 restricted_overrides = { # set only by the settings page and the options route, see is_restricted_override
     "browser_folders",
+    "openai_endpoint", # the stored key is sent to this address
 }
 resize_modes = ["None", "Fixed", "Crop", "Fill", "Outpaint", "Context aware"]
 max_workers = int(os.environ.get("SD_THREADS", 8))
@@ -144,7 +145,7 @@ def get_folder(name: str):
 
 
 def is_restricted_override(name: str) -> bool:
-    """whether a request override, a style or a grid axis has to leave the option out: it names files or folders the app uses or opens to its clients, and can stay set afterwards"""
+    """whether a request override, a style or a grid axis has to leave the option out: it names files or folders the app uses or opens to its clients, or the address a stored key goes to, and can stay set afterwards"""
     return name in restricted_opts or name in restricted_overrides or getattr(opts.data_labels.get(name, None), 'folder', False) # looked up on each call: extensions add options of their own
 
 

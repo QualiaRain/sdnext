@@ -72,6 +72,13 @@ class TestOptionsFreeze(unittest.TestCase):
             self.assertTrue(shared.opts.set('browser_folders', 'other'))
             self.assertFalse(shared.opts.refused('wildcards_dir'))
 
+    def test_address_of_a_stored_key_is_restricted(self):
+        from modules.processing_class import StableDiffusionProcessing
+        p = StableDiffusionProcessing(override_settings={'openai_endpoint': 'http://other', 'openai_model': 'name'})
+        self.assertEqual(p.override_settings, {'openai_model': 'name'})
+        with patch.object(cmd_opts, 'hide_ui_dir_config', True), patch.dict(shared.opts.data, openai_endpoint=''):
+            self.assertTrue(shared.opts.set('openai_endpoint', 'http://localhost:1234')) # the settings page still sets it
+
     def test_pasted_settings_are_not_restricted(self):
         from modules.infotext import mapping
         self.assertEqual([name for _, name in mapping if shared.is_restricted_override(name)], [])
