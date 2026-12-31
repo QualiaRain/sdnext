@@ -65,6 +65,26 @@ class TestAPIWatermark(unittest.TestCase):
         self.assertEqual(apply_video.call_args.kwargs["wm_image"], "mark.png")
         self.assertEqual(pp.video, "marked.mp4")
 
+    def test_scripts_refuse_a_watermark_file_outside_the_allowed_folders(self):
+        from modules import scripts_manager, scripts_postprocessing
+        from scripts import watermark as watermark_script
+
+        self.addCleanup(watermark.load_watermark.cache_clear)
+        with tempfile.TemporaryDirectory() as root:
+            allowed, outside = os.path.join(root, "allowed"), os.path.join(root, "outside")
+            for folder in (allowed, outside):
+                os.mkdir(folder)
+                Image.new("RGB", (2, 2), "white").save(os.path.join(folder, "mark.png"))
+            for folder, color in ((allowed, (255, 255, 255)), (outside, (0, 0, 0))):
+                mark_path = os.path.join(folder, "mark.png")
+                with self.subTest(folder=os.path.basename(folder)), patch.object(shared, "demo", SimpleNamespace(allowed_paths=[allowed])):
+                    pp = scripts_manager.PostprocessImageArgs(image=Image.new("RGB", (8, 8), "black"))
+                    watermark_script.ScriptWatermark().postprocess_image(None, pp, "center", mark_path, False, 1.0, 1.0, 0, "")
+                    self.assertEqual(pp.image.getpixel((4, 4)), color)
+                    extras = scripts_postprocessing.PostprocessedImage(Image.new("RGB", (8, 8), "black"))
+                    watermark_script.ScriptPostprocessingWatermark().process(extras, "center", mark_path, False, 1.0, 1.0, 0, "")
+                    self.assertEqual(extras.image.getpixel((4, 4)), color)
+
     def test_watermark_decode_preserves_source_alpha_mode(self):
         image = Image.new("RGB", (2, 2), "white")
         encoded = watermark.encode_pil_to_base64(image, ext="PNG").decode("ascii")
