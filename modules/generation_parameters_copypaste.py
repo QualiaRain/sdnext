@@ -275,6 +275,7 @@ def paste_styles_once(params, keys):
     styles = params.get('Styles', None)
     if not isinstance(styles, str) or len(styles.strip()) == 0 or 'Styles' not in keys or should_skip('Styles'):
         return
+    from modules.styles import apply_styles_to_prompt
     names = [x.strip() for x in styles.split(';') if x.strip()] if (';' in styles or styles.strip() in shared.prompt_styles.styles) else [x.strip() for x in styles.split(',')] # as the Styles box is filled below
     found = [shared.prompt_styles.styles.get(name, None) for name in names]
     stripped = {}
@@ -286,11 +287,16 @@ def paste_styles_once(params, keys):
             template = params.get(prompt_key, None)
         if not isinstance(template, str):
             continue
-        suffix = ' '.join([(style.prompt if attr == 'prompt' else style.negative_prompt) or '' for style in found if style is not None]).strip() # as apply_styles_to_prompts appends it
+        texts = [(style.prompt if attr == 'prompt' else style.negative_prompt) or '' for style in found if style is not None]
+        suffix = ' '.join(texts).strip() # as apply_styles_to_prompts appends it
         if None in found or not template.endswith(suffix):
             stripped = None
             break
-        stripped[template_key] = template[:len(template) - len(suffix)]
+        typed = template[:len(template) - len(suffix)]
+        if len(suffix) > 0 and typed.endswith(', '): # the separator before the style text, which also stands for a comma typed at the end; images made before it was added have none
+            options = (typed[:-2], typed[:-1], typed)
+            typed = next((x for x in options if apply_styles_to_prompt(x, texts).strip() == params.get(prompt_key, None)), options[0]) # the one that gives the recorded prompt
+        stripped[template_key] = typed
     if stripped is None: # a style that is missing or changed since: its text stays in the prompt once and the box stays empty
         log.debug(f'Paste styles: styles="{styles}" template text does not match, styles not selected')
         params['Styles'] = [] # clears the box
