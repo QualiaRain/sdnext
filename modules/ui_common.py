@@ -506,17 +506,16 @@ def create_override_inputs(tab): # pylint: disable=unused-argument
 def reuse_seed(seed_component: gr.Number, reuse_button: gr.Button):
     def reuse_click(selected_gallery_index):
         selected_gallery_index = int(selected_gallery_index)
-        if processing.processed is None:
-            seed = -1
-        elif len(processing.processed.images) > len(processing.processed.all_seeds): # if we have more images than seeds it is likely the grid image
-            selected_gallery_index -= (len(processing.processed.images) - len(processing.processed.all_seeds))
-            seed = processing.processed.all_seeds[selected_gallery_index]
-        elif selected_gallery_index <= len(processing.processed.all_seeds):
-            seed = processing.processed.all_seeds[selected_gallery_index]
-        elif len(processing.processed.all_seeds) > 0:
-            seed = processing.processed.all_seeds[0]
-        else:
-            seed = -1
+        processed = processing.processed
+        seed = -1
+        if processed is not None:
+            text = processed.infotexts[selected_gallery_index] if 0 <= selected_gallery_index < len(processed.infotexts) else ''
+            image_seed = infotext.parse(text).get('Seed') # what the image itself records: grids, masks and a stopped batch shift the images against the list of seeds
+            if isinstance(image_seed, int):
+                seed = image_seed
+            elif len(processed.all_seeds) > 0:
+                index = selected_gallery_index - processed.index_of_first_image
+                seed = processed.all_seeds[index if 0 <= index < len(processed.all_seeds) else 0]
         log.debug(f'Reuse seed: index={selected_gallery_index} seed={seed}')
         return seed
 
