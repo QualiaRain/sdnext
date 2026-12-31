@@ -46,7 +46,7 @@ work_dir = tempfile.mkdtemp(prefix='sdnext-hdr-save-', suffix='-work')
 
 
 def load_hdr_script():
-    spec = importlib.util.spec_from_file_location('hdr_script', os.path.join(script_dir, 'scripts', 'hdr.py'))
+    spec = importlib.util.spec_from_file_location('hdr_script', os.path.join(script_dir, 'scripts', 'hdr_sd.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
