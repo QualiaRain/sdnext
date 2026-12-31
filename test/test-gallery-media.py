@@ -9,7 +9,7 @@ Covers:
 
 - the thumb route, called as the server registers it, on one clip per container, plus an image and an uppercase extension
 - ``ui_gallery.read_media`` taking the video branch for every container (only ts reached the image branch before)
-- ``ui_gallery.read_media`` refusing a file outside the allowed folders
+- ``ui_gallery.read_media`` refusing a file outside the allowed folders, and the secrets file inside them
 - ``ui_gallery.read_media`` opening a file through a link inside an allowed folder, but not with '..' after the link
 - ``ui_gallery.read_media`` opening a file whose name holds a literal %XX, also beside one with the decoded name
 - the frontend's extension list in ``ui/gallery.ts`` naming every container
@@ -297,6 +297,15 @@ def test_read_media_outside_allowed_folders():
     assert updates[:4] == [[], None, '', ''] and updates[4] == f'Media not found: {image}', f'image outside the allowed folders opened: {updates}'
 
 
+def test_read_media_secrets_file():
+    """The secrets file is in an allowed folder by default; it answers like a missing file, as in the other gallery handlers."""
+    from modules import ui_gallery
+    image = make_image()
+    with demo([work_dir]), patch.object(shared.opts, 'secretsfn', image):
+        updates = ui_gallery.read_media(image)
+    assert updates[:4] == [[], None, '', ''] and updates[4] == f'Media not found: {image}', f'secrets file opened: {updates}'
+
+
 def test_read_media_through_link():
     """An image a link inside an allowed folder leads to has a thumbnail, so it has a preview too; '..' after a link leads elsewhere than the name says."""
     from modules import ui_gallery
@@ -417,6 +426,7 @@ def run_all():
     cat = category('preview')
     run_test(cat, test_read_media_every_container)
     run_test(cat, test_read_media_outside_allowed_folders)
+    run_test(cat, test_read_media_secrets_file)
     run_test(cat, test_read_media_through_link)
     run_test(cat, test_read_media_percent_name)
     cat = category('frontend')

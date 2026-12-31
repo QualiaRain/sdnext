@@ -38,9 +38,10 @@ def in_gallery_folders(fn):
 
 
 def read_media(fn):
+    from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
     if not os.path.isfile(fn): # the page sends plain names: a name with a literal %XX is not taken for its decoded form
         fn = unquote(fn).replace('%3A', ':')
-    if not os.path.isfile(fn) or not media_allowed(fn): # the same answer for a file outside the allowed folders as for a missing one
+    if not os.path.isfile(fn) or not media_allowed(fn) or is_credentials_file(fn): # the same answer for a file outside the allowed folders as for a missing one
         log.error(f'Gallery not found: file="{fn}"')
         return [[], None, '', '', f'Media not found: {html.escape(fn)}'] # the name comes from the client and the message is shown as html
     stat_size, stat_mtime = modelstats.stat(fn)
