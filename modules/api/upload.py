@@ -67,8 +67,10 @@ def check_file(filename, path, overwrite):
         for root in (paths.script_path, paths.data_path)
         for folder in protected_folders
     )
-    protected_paths = (*protected_paths, Path(paths.extensions_dir).resolve())
-    if any(is_within_path(target, folder) for folder in protected_paths):
+    install_path = Path(paths.script_path).resolve()
+    install_folders = {'.git', '.github', 'cli', 'node_modules', 'test', 'ui', 'venv'} # code of the app only in the install folder: a separate data folder can have its own folders with these names
+    protected_paths = (*protected_paths, *((install_path / folder).resolve() for folder in install_folders), Path(paths.extensions_dir).resolve())
+    if any(is_within_path(target, folder) for folder in protected_paths) or str(target.parent).casefold() == str(install_path).casefold(): # the launcher and requirements files are directly in the install folder
         raise HTTPException(status_code=400, detail="Uploads to executable folders are not allowed")
     from modules.api import helpers
     too_long = len(os.path.abspath(fn)) > 256 # the path check cuts a path only above this length

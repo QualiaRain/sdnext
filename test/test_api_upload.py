@@ -47,7 +47,7 @@ class TestAPIUploadPut(unittest.IsolatedAsyncioTestCase):
 
 class TestCheckFile(unittest.TestCase):
     def test_rejects_executable_folders(self):
-        protected_folders = ('extensions', 'extensions-builtin', 'scripts', 'modules', 'pipelines')
+        protected_folders = ('extensions', 'extensions-builtin', 'scripts', 'modules', 'pipelines', 'ui', 'ui/dist', 'cli', 'test', 'venv', '.git', '.github')
         with tempfile.TemporaryDirectory() as root:
             with patch.object(upload.paths, 'script_path', root), patch.object(upload.paths, 'data_path', root):
                 with patch.object(upload.os.path, 'isdir', return_value=True):

@@ -112,6 +112,17 @@ class TestAPIUploadPath(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertEqual(response.json()['detail'], 'Uploads to executable folders are not allowed')
 
+    async def test_app_folders_are_protected_in_the_install_folder_only(self):
+        app_dir = self.data_dir / 'app' # a data folder above the install folder reaches it by name
+        for folder in (app_dir / 'ui', app_dir / 'outputs', self.data_dir / 'ui', self.data_dir / 'test'):
+            folder.mkdir(parents=True)
+        with patch.object(upload.paths, 'script_path', str(app_dir)):
+            for path, code in (('app', 400), ('app/ui', 400), ('app/outputs', 200), ('ui', 200), ('test', 200)):
+                with self.subTest(path=path):
+                    response = await self.put_file(path)
+                    self.assertEqual(response.status_code, code, response.text)
+                    self.assertEqual((self.data_dir / path / self.filename).exists(), code == 200)
+
 
 if __name__ == '__main__':
     unittest.main()
