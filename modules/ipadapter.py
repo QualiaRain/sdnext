@@ -431,9 +431,9 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         if shared.opts.offline_mode:
             kwargs["local_files_only"] = True
         stripped = group_offload_strip(pipe)
-        unet = getattr(pipe, 'unet', None)
-        if unet is not None and hasattr(unet, 'attn_processors') and not any(type(proc).__name__.startswith('IPAdapter') for proc in unet.attn_processors.values()):
-            unet.ip_adapter_saved_processors = unet.attn_processors # restored by unapply
+        module = getattr(pipe, 'unet', None) or getattr(pipe, 'transformer', None)
+        if module is not None and hasattr(module, 'attn_processors') and not any('IPAdapter' in type(proc).__name__ for proc in module.attn_processors.values()): # transformer processors are named FluxIPAdapter and SD3IPAdapter
+            module.ip_adapter_saved_processors = module.attn_processors # restored by unapply: a transformer can lack set_default_attn_processor
         changed = True # before the load: one that fails partway leaves the UNet patched, and unapply has to restore it
         pipe.load_ip_adapter(repos, **kwargs)
         adapters_loaded = names
