@@ -43,6 +43,21 @@ class TestSchedulerSerialization(unittest.TestCase):
                 self.assertEqual(restored_file.read(), b'video-bytes')
             self.assertEqual(encoded['condition_video']['media_type'], 'video/mp4')
 
+    def test_uploaded_grading_lut_round_trips(self):
+        with tempfile.TemporaryDirectory() as source_dir, tempfile.TemporaryDirectory() as task_dir:
+            source_path = os.path.join(source_dir, 'film.cube')
+            with open(source_path, 'wb') as source:
+                source.write(b'LUT_3D_SIZE 2')
+            blobs = []
+            encoded = _encode_value({'grading_lut_file': SimpleNamespace(name=source_path, orig_name='film.cube')}, blobs)
+            restored = _decode_value(encoded, blobs, media_dir=task_dir)
+            with open(restored['grading_lut_file'], 'rb') as restored_file:
+                self.assertEqual(restored_file.read(), b'LUT_3D_SIZE 2')
+            self.assertTrue(restored['grading_lut_file'].endswith('.cube'))
+            blobs = []
+            self.assertEqual(_encode_value({'grading_lut_file': source_path}, blobs), {'grading_lut_file': source_path}) # a text comes from the client
+            self.assertEqual(blobs, [])
+
     def test_only_the_arguments_of_a_request_name_a_file(self):
         with patch.object(sys, 'argv', [sys.argv[0]]):
             from modules.control.unit import Unit

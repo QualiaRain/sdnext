@@ -90,6 +90,10 @@ def _encode_value(value, image_blobs, field=None):
         fields = {name: _encode_value(getattr(value, name, None), image_blobs, field=name) for name in names}
         fields['override'] = _encode_value(getattr(value, 'override', None), image_blobs, field='override')
         return {'__sd_scheduler_type__': 'unit', 'fields': fields}
+    if field == 'grading_lut_file': # the upload of the color grading: a path sent as text is kept as text above, its file is not read
+        encoded_file = _encode_file(value, image_blobs)
+        if encoded_file is not None:
+            return encoded_file
     raise TypeError(f'Unsupported scheduler parameter type: {type(value).__name__}')
 
 
