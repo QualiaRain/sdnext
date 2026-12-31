@@ -776,6 +776,19 @@ def get_pages(title: str | None = None):
     return pages
 
 
+def embedded_preview_image(preview: str | None):
+    """image from the data uri of a style, None when there is none or it cannot be read"""
+    if preview is None or not preview.startswith('data:'):
+        return None
+    try:
+        image = Image.open(io.BytesIO(base64.b64decode(preview.split(',', 1)[1])))
+        image.load() # reads the pixels, a cut off image fails here and not when it is shown
+        return image
+    except Exception as e:
+        log.warning(f'Networks: embedded preview: {e}')
+        return None
+
+
 def details_html(title: str, item: SimpleNamespace, info: dict, meta: dict, size: int, mtime) -> str:
     """table in the details of a network: names, tags and metadata come from files that others made, so each value is shown as text"""
     def row(name: str, value):
@@ -828,7 +841,7 @@ def details_html(title: str, item: SimpleNamespace, info: dict, meta: dict, size
         rows += [
             row('Name', item.name),
             row('Description', item.description),
-            row('Preview Embedded', item.preview.startswith('data:')),
+            row('Preview Embedded', (item.preview or '').startswith('data:')),
         ]
     note = f'<br>Target filename: {html.escape(item.filename)}' if not os.path.exists(item.filename) else ''
     return f'''
@@ -1139,15 +1152,11 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if not isinstance(meta, dict):
             meta = {}
 
-        if item.preview.startswith('data:'):
-            b64str = item.preview.split(',',1)[1]
-            img = Image.open(io.BytesIO(base64.b64decode(b64str)))
-        elif hasattr(item, 'local_preview') and os.path.exists(item.local_preview):
-            if os.path.getsize(item.local_preview) < 1024: # sanity check
-                img = page.find_preview_file(item.filename)
-            else:
-                img = item.local_preview
-        else:
+        img = embedded_preview_image(item.preview)
+        local_preview = getattr(item, 'local_preview', None)
+        if img is None and local_preview is not None and os.path.exists(local_preview) and os.path.getsize(local_preview) >= 1024: # sanity check
+            img = local_preview
+        if img is None:
             img = page.find_preview_file(item.filename)
 
         _geninfo, thumb = images.read_info_from_image(img)

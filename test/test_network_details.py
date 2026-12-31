@@ -1,5 +1,7 @@
 """Offline tests for the details panel of the networks tabs: what it shows of an item and what its buttons change. No running server required."""
 
+import base64
+import io
 import json
 import os
 import shutil
@@ -20,11 +22,13 @@ cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
 import gradio as gr  # pylint: disable=wrong-import-position
 import torch  # pylint: disable=wrong-import-position
+from PIL import Image  # pylint: disable=wrong-import-position
 from safetensors.torch import save_file  # pylint: disable=wrong-import-position
 from modules import shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
 from modules.lora import lora_load  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_lora import ExtraNetworksPageLora  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_styles import ExtraNetworksPageStyles  # pylint: disable=wrong-import-position
+from modules.ui_extra_networks_textual_inversion import ExtraNetworksPageTextualInversion  # pylint: disable=wrong-import-position
 
 
 class TestStyleFiles(unittest.TestCase):
@@ -211,6 +215,31 @@ class TestDetailsPanel(unittest.TestCase):
         for title, info, meta in (('Lora', {'tags': None}, {}), ('Lora', {'tags': 'one two', 'nsfw': True, 'id': 1}, {}), ('Model', {}, {'sd_merge_models': None}), ('Model', {}, {'sd_merge_models': {'a': 1}})):
             with self.subTest(info=info, meta=meta):
                 self.assertIn('</table>', ui_extra_networks.details_html(title, item, info, meta, 0, ''))
+
+    def test_details_open_with_any_preview(self):
+        data = io.BytesIO()
+        Image.new('RGB', (64, 64), 'red').save(data, 'PNG')
+        whole = base64.b64encode(data.getvalue()).decode()
+        previews = {'whole': f'data:image/png;base64,{whole}', 'cut': f'data:image/png;base64,{whole[:80]}', 'words': 'data:image/png;base64,no image', 'empty': 'data:', 'none': '', 'null': None}
+        for name, preview in previews.items():
+            self.write(f'styles/{name}.json', {'name': name, 'prompt': name, 'preview': preview})
+        page = self.browser()
+        for name in previews:
+            with self.subTest(name=name):
+                page.open('Style', name)
+                self.assertTrue(page.is_open())
+                shown = page.values[page.find('details_img')]
+                self.assertEqual(getattr(shown, 'size', shown), (64, 64) if name == 'whole' else 'ui/assets/missing.png')
+
+    def test_details_of_an_embedding_with_a_preview(self):
+        save_file({'emb_params': torch.ones(1, 768)}, os.path.join(self.folder, 'word.safetensors'))
+        preview = os.path.join(self.folder, 'word.png')
+        Image.effect_noise((64, 64), 50).save(preview)
+        with patch.object(shared, 'extra_networks', [ExtraNetworksPageTextualInversion()]), patch.object(shared.cmd_opts, 'embeddings_dir', self.folder), patch.dict(shared.opts.data, embeddings_dir=self.folder, samples_format='png'):
+            page = self.browser()
+            page.open('Embedding', 'word')
+        self.assertTrue(page.is_open())
+        self.assertEqual(page.values[page.find('details_img')], preview)
 
     def test_buttons_act_on_the_item_that_is_shown(self):
         for name in ('one', 'two'):
