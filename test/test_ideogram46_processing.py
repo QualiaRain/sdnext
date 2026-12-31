@@ -39,7 +39,7 @@ class TestIdeogram46Processing(unittest.TestCase):
         self.assertIs(from_pretrained.call_args.kwargs['text_encoder'], text_encoder)
         self.assertEqual(from_pretrained.call_args.kwargs['revision'], 'main')
         self.assertEqual(pipe.task_args, {'output_type': 'np'})
-        self.assertEqual(pipe.max_condition_images, 1)
+        self.assertEqual(pipe.max_condition_images, 5)
 
     def test_init_image_becomes_reference_images(self):
         image = Image.new('RGB', (512, 512))

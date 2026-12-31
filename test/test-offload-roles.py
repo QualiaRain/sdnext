@@ -774,8 +774,10 @@ def test_prompt_enhancer_components_are_discovered_for_offload():
     assert component.text_encoder is pipe.text_encoder
     assert all(module is not component.text_encoder for module in component.modules()), 'shared encoder must not be registered twice'
     assert sd_offload_group.group_offload_role('upsampler', component) == 'ondemand'
-    with patch.object(ideogram, 'shared', types.SimpleNamespace(sd_model=pipe)):
+    with patch.object(ideogram, 'shared', types.SimpleNamespace(sd_model=pipe, opts=types.SimpleNamespace(model_ideogram4_enable_pe=True))):
         assert ideogram.prompt_enhance('hello') == 'hello enhanced'
+    with patch.object(ideogram, 'shared', types.SimpleNamespace(sd_model=pipe, opts=types.SimpleNamespace(model_ideogram4_enable_pe=False))):
+        assert ideogram.prompt_enhance('hello') == 'hello', 'an enhancer that is switched off after loading must leave the prompt alone'
     assert not upsampler.text_encoder.adapters_enabled
 
 
@@ -829,7 +831,7 @@ def test_prompt_enhancer_routes_quantization_to_text_encoder():
         patch.object(ideogram.diffusers.ModularPipeline, 'from_pretrained', return_value=upsampler) as from_pretrained,
         patch('peft.tuners.tuners_utils.cast_adapter_dtype'),
     ):
-        ideogram.load_prompt_enhancer(pipe)
+        ideogram.init_prompt_enhancer(pipe)
 
     get_dit_args.assert_called_once_with({}, module='TE', device_map=True, allow_quant=False)
     assert 'quantization_config' not in from_pretrained.call_args.kwargs, 'quantization must not be sent to pipeline config loading'
