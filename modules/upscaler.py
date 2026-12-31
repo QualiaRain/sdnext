@@ -4,7 +4,7 @@ import os
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 from PIL import Image
-from modules import modelloader, shared, paths
+from modules import modelloader, shared, paths, errors
 from modules.logger import log
 
 
@@ -115,12 +115,18 @@ class Upscaler(ABC):
             dest_w = int(img.shape[-1] * scale)
             dest_h = int(img.shape[-2] * scale)
         try:
+            loaded = True
             if selected_model is not None:
-                self.load_model(selected_model)
+                try:
+                    self.load_model(selected_model)
+                except Exception as e: # the image is resized below, as when the model file is missing: a finished generation is not lost with its upscaler
+                    log.error(f'Upscaler load: type={self.name} model="{selected_model}" {e}')
+                    errors.display(e, 'Upscaler load')
+                    loaded = False
             if self.name.lower().startswith('latent'):
                 img = self.do_upscale(img, selected_model)
             else:
-                for _ in range(3):
+                for _ in range(3 if loaded else 0):
                     shape = (img.width, img.height)
                     img = self.do_upscale(img, selected_model)
                     if shape == (img.width, img.height): # no change, no point of running another iteration

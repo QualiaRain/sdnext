@@ -142,6 +142,16 @@ class TestUpscalerSize(unittest.TestCase):
 
         self.assertEqual(scaler.calls, [('load', 'test-model'), ('upscale', 'test-model'), ('unload', 'test-model')])
 
+    def test_failed_load_resizes_the_image(self):
+        scaler = LifecycleUpscaler()
+        image = Image.new('RGB', (8, 8))
+
+        with patch.object(scaler, 'load_model', side_effect=OSError('model file missing')), patch('modules.upscaler.errors.display'):
+            result = scaler.upscale(image, 2.0, 'test-model')
+
+        self.assertEqual(result.size, (16, 16))
+        self.assertNotIn(('upscale', 'test-model'), scaler.calls)
+
     def test_selected_model_stays_loaded_when_unload_is_disabled(self):
         scaler = LifecycleUpscaler()
         image = Image.new('RGB', (8, 8))
