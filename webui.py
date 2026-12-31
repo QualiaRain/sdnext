@@ -387,7 +387,7 @@ def get_paths():
         log.trace(f'Path allowed: why=args allowed={shared.demo.allowed_paths}')
     if shared.opts.allowed_paths:
         folders = [f.strip() for f in shared.opts.allowed_paths.split(',') if f.strip()]
-        allowed_paths = [f for f in folders if os.path.isdir(f)]
+        allowed_paths += [f for f in folders if os.path.isdir(f)] # additional to the folders above
     if os.environ.get('SD_PATH_DEBUG', None) is not None:
         log.trace(f'Path allowed: why=opts allowed={shared.demo.allowed_paths}')
     try:

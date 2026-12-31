@@ -1,3 +1,4 @@
+import ast
 import os
 import tempfile
 import threading
@@ -116,6 +117,17 @@ class TestAPIValidatePath(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 helpers.validate_path('outside/secret.txt', allowed_file=True)
         self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_option_adds_to_the_allowed_folders(self):
+        source = Path(helpers.__file__).parents[2] / 'webui.py' # importing it starts the app
+        function = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body if isinstance(node, ast.FunctionDef) and node.name == 'get_paths')
+        namespace = {'os': os, 'shared': shared, '__file__': str(source)}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace) # pylint: disable=exec-used
+        with patch.object(shared.cmd_opts, 'data_dir', str(self.link_target)), patch.object(shared.cmd_opts, 'allowed_paths', [str(self.child_target)]), patch.dict(shared.opts.data, {'allowed_paths': f'{self.allowed}, {self.root / "missing"}'}):
+            allowed = namespace['get_paths']()
+        for folder in (source.parent, self.link_target, self.child_target, self.allowed):
+            self.assertIn(str(folder), allowed)
+        self.assertNotIn(str(self.root / 'missing'), allowed)
 
 
 if __name__ == '__main__':
