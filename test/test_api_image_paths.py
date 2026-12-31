@@ -51,7 +51,7 @@ class TestAPIImagePaths(unittest.IsolatedAsyncioTestCase):
                     with self.subTest(method='GET'):
                         response = await client.get(PNG_INFO_PATH, params={'file': str(path)})
                         self.assertEqual(response.status_code, 200, response.text)
-                        self.assertEqual(response.json()['info'], '' if extension == 'jp2' else INFO)
+                        self.assertEqual(response.json()['info'], INFO)
                     with self.subTest(method='DELETE'):
                         response = await client.delete(DELETE_IMAGE_PATH, params={'file': str(path)})
                         self.assertEqual(response.status_code, 200, response.text)
