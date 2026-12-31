@@ -134,8 +134,9 @@ async def generate(prompt = None, options = None, quiet = False): # pylint: disa
     info = Map({})
     data = await post('/sdapi/v1/txt2img', sd.generate)
     if 'error' in data:
-        log.error({ 'generate': data['error'], 'reason': data['reason'] })
-        return Map({})
+        log.error({ 'generate': data['error'], 'reason': data.get('reason') }) # a job that failed on the server answers with its error text alone
+        if not data.get('images'):
+            return Map({})
     info = Map(json.loads(data['info']))
     log.debug({ 'info': info })
     images = data['images']

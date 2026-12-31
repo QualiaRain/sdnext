@@ -1,13 +1,19 @@
 """Offline tests for the CLI HTTP response helpers."""
 
+import base64
+import io
 import json
+import os
 import ssl
 import sys
+import tempfile
 import unittest
 import warnings
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
+
+from PIL import Image
 
 # Keep the CLI's import-time settings out of the rest of the test suite.
 with (
@@ -17,6 +23,7 @@ with (
     patch('logging.basicConfig'),
     warnings.catch_warnings(),
 ):
+    import generate
     import sdapi
 
 
@@ -82,6 +89,21 @@ class TestCLIHTTPResponses(unittest.IsolatedAsyncioTestCase):
         with self.assertNoLogs(sdapi.log, level='ERROR'):
             self.assertEqual(await sdapi.result(async_response(endpoint, 202, body)), json.loads(body))
             self.assertEqual(sdapi.resultsync(sync_response(endpoint, 202, body)), json.loads(body))
+
+    async def test_generate_handles_an_answer_with_an_error_text(self):
+        with io.BytesIO() as buffer:
+            Image.new('RGB', (8, 8)).save(buffer, format='PNG')
+            encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
+        info = {'prompt': 'cat', 'negative_prompt': '', 'all_seeds': [1], 'steps': 1, 'cfg_scale': 1, 'sampler_name': 'Euler', 'batch_size': 1, 'job_timestamp': '1'}
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, 'out'))
+            options = {'generate': {'prompt': 'cat'}, 'options': {'sd_model_checkpoint': 'model', 'sd_vae': 'None'}, 'paths': {'root': folder, 'generate': 'out'}}
+            for images in ([], [encoded]): # the job can fail after its first images
+                with self.subTest(images=len(images)), patch.object(generate, 'sd', {}), patch.object(generate, 'post', return_value=sdapi.Map({'images': list(images), 'info': json.dumps(info), 'error': 'out of memory'})), self.assertLogs(generate.log, level='ERROR') as logs:
+                    data = await generate.generate(options=options)
+                self.assertIn('out of memory', logs.output[0])
+                self.assertEqual(len(data.get('image', [])), len(images))
+                self.assertEqual(len(os.listdir(os.path.join(folder, 'out'))), len(images))
 
 
 if __name__ == '__main__':
