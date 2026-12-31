@@ -95,6 +95,11 @@ class TestVideoLoadFailure(unittest.TestCase):
             self.assert_failed_load()
         self.assertIn('no api access', self.loader.log.error.call_args_list[0].args[0])
 
+    def test_missing_pipeline_class_is_reported(self):
+        self.selected.repo_cls = None # what a lookup in an older diffusers gives
+        self.assert_failed_load()
+        self.assertIn('class not found', self.loader.log.error.call_args_list[0].args[0])
+
     def test_component_exception_ends_the_job(self):
         with patch.object(self.loader.video_overrides, 'load_override', side_effect=OSError('component download failed')):
             with self.assertRaises(OSError):

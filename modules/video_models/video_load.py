@@ -60,6 +60,7 @@ def load_custom(model_name: str):
         from modules.video_models.google_omni import load_omni
         pipe = load_omni(model_name)
         return pipe
+    log.error(f'Load video: module=pipe repo="{model_name}" pipeline class not found: diffusers too old') # not a cloud model: its class is one the installed diffusers does not have
     return None
 
 
