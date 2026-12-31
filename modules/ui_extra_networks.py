@@ -55,6 +55,7 @@ card_list = '''
 '''
 preview_map = None
 embedded_previews = {} # key -> base64 image data uri, served by /sdapi/v1/network/preview instead of being inlined in the page html
+network_types = ['.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.gguf']
 embedded_types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']
 
 
@@ -1015,6 +1016,10 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             except Exception as e:
                 log.debug(f'Networks: clone pages tab={tabname} {e}')
 
+    def preview_files(item):
+        fn = os.path.splitext(item.filename)[0]
+        return [file for file in [f'{fn}{mid}{ext}' for ext in IMAGE_EXTENSIONS for mid in ['.thumb', '.preview', '']] if os.path.isfile(file)]
+
     def fn_save_img(item):
         if getattr(item, 'local_preview', None) is None:
             return 'ui/assets/missing.png'
@@ -1044,12 +1049,9 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     def fn_delete_img(item):
         if item is None:
             return 'ui/assets/missing.png'
-        preview_extensions = [ext.lstrip('.') for ext in IMAGE_EXTENSIONS]
-        fn = os.path.splitext(item.filename)[0]
-        for file in [f'{fn}{mid}{ext}' for ext in preview_extensions for mid in ['.thumb.', '.preview.', '.']]:
-            if os.path.exists(file):
-                os.remove(file)
-                log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
+        for file in preview_files(item):
+            os.remove(file)
+            log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
         return 'ui/assets/missing.png'
 
     def fn_save_desc(item, desc):
@@ -1071,15 +1073,15 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return desc
 
     def fn_delete_network(item, desc):
-        if item is None or (is_type(item, 'Wildcard') and not os.path.isfile(item.filename)): # a folder: a text file with its name is another wildcard
+        if item is None:
             return desc
-        basename = os.path.splitext(item.filename)[0]
-        extensions = ['.safetensors', '.ckpt', '.txt', '.json', '.thumb.jpg', *IMAGE_EXTENSIONS]
-        candidates = []
-        for ext in extensions:
-            fn = basename + ext
-            if os.path.exists(fn) and os.path.isfile(fn):
-                candidates.append(fn)
+        if not os.path.isfile(item.filename): # a folder, or a model that is not here
+            log.warning(f'Network delete: item="{item.name}" filename="{item.filename}" is not a file')
+            return desc
+        base = os.path.splitext(item.filename)[0]
+        candidates = [item.filename]
+        if not any(os.path.isfile(base + ext) for ext in network_types if base + ext != item.filename): # another network with the same name still needs the files next to it
+            candidates += [fn for fn in [f'{base}.txt', f'{base}.json', *preview_files(item)] if os.path.isfile(fn) and fn != item.filename]
         msg = f'Network delete: item="{item.name}" files={candidates}'
         log.debug(msg)
         for fn in candidates:
@@ -1112,6 +1114,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             return
         try:
             if shared.prompt_styles.delete_style(item.name, item.filename):
+                if not os.path.exists(item.filename): # was its only style: a later one with this file name does not get its picture
+                    fn_delete_img(item)
                 clear_extra_network_caches()
                 log.debug(f'Network delete style: item="{item.name}" filename="{item.filename}"')
         except Exception as e:

@@ -373,6 +373,56 @@ class TestDetailsPanel(unittest.TestCase):
         first.press('details_delete_desc')
         self.assertEqual([os.path.exists(os.path.join(self.folder, f'{name}.safetensors')) for name in ('one', 'two')], [False, True])
 
+    def files(self, *names):
+        for name in names:
+            fn = os.path.join(self.folder, name)
+            if name.endswith(('.jpg', '.png')):
+                Image.new('RGB', (8, 8)).save(fn)
+            else:
+                with open(fn, 'wb') as f:
+                    f.write(b'x')
+
+    def test_delete_removes_the_files_of_the_network(self):
+        sides = ('txt', 'json', 'jpg', 'preview.png', 'thumb.jpg')
+        for ext in ('pt', 'ckpt', 'safetensors'):
+            with self.subTest(ext=ext):
+                self.lora('one')
+                os.rename(os.path.join(self.folder, 'one.safetensors'), os.path.join(self.folder, f'one.{ext}'))
+                self.files('one.more.txt', 'one2.txt', *[f'one.{side}' for side in sides if side != 'json'])
+                self.write('one.json', {'id': 1})
+                page = self.browser()
+                page.open('Lora', 'one')
+                page.press('details_delete_desc')
+                self.assertEqual(sorted(os.listdir(self.folder)), ['one.more.txt', 'one2.txt', 'styles'])
+
+    def test_delete_keeps_another_network_with_the_name(self):
+        self.lora('one')
+        self.files('one.gguf', 'one.txt', 'one.jpg')
+        page = self.browser()
+        page.open('Lora', 'one')
+        page.press('details_delete_desc')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['one.gguf', 'one.jpg', 'one.txt', 'styles'])
+
+    def test_delete_of_a_network_that_is_no_file(self):
+        self.lora('one')
+        page = self.browser()
+        page.open('Lora', 'one')
+        os.remove(os.path.join(self.folder, 'one.safetensors'))
+        os.makedirs(os.path.join(self.folder, 'one.safetensors'))
+        self.files('one.txt', 'one.safetensors/model.bin')
+        page.press('details_delete_desc')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['one.safetensors', 'one.txt', 'styles'])
+
+    def test_delete_of_a_style_removes_its_picture(self):
+        for name, data in {'alone': {'name': 'alone'}, 'many': [{'name': 'first'}, {'name': 'last'}]}.items():
+            self.write(f'styles/{name}.json', data)
+            self.files(f'styles/{name}.jpg')
+        page = self.browser()
+        for name in ('alone', 'first'):
+            page.open('Style', name)
+            page.press('details_delete_style')
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
+
     def test_nothing_is_open_for_a_card_that_is_no_network(self):
         self.lora('one')
         page = self.browser()
