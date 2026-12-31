@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, cast
 import os
+from html import escape
 import gradio as gr
 from modules.logger import log
 from modules.ui_components import ToolButton
@@ -217,7 +218,8 @@ class UiLoadsave:
             changed += 1
             if old_value is None:
                 old_value = "None"
-            text += f"<tr><td>{name}</td><td>{old_value}</td><td>{new_value}</td><td>{default_value}</td></tr>"
+            cells = ''.join(f'<td>{escape(str(value))}</td>' for value in (name, old_value, new_value, default_value)) # a prompt can hold markup
+            text += f'<tr>{cells}</tr>'
         text += "</tbody></table>"
         if changed == 0:
             text = '<h2>No changes</h2>'

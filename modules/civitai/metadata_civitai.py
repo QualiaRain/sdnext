@@ -4,6 +4,7 @@ import time
 import threading
 import concurrent.futures
 from collections.abc import Callable
+from html import escape
 from modules.shared import log, opts, max_workers, state, cmd_opts
 from modules.concurrency import get_executor
 from modules.civitai.client_civitai import client
@@ -142,35 +143,16 @@ def apply_update_status(model: CivitModel, sha: str, versions: list[dict], local
             return
 
 
+def create_table(columns: list[str], rows: list[list]) -> str:
+    """results of a sweep: the names are from files and from the site, so each cell is shown as text"""
+    head = ''.join(f'<th>{column}</th>' for column in columns)
+    body = ''.join('<tr>' + ''.join(f'<td>{escape(str(cell))}</td>' for cell in row) + '</tr>' for row in rows)
+    return f'<table class="simple-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
 def civit_update_metadata(raw: bool = False):
     def create_update_metadata_table(rows: list[CivitModel]):
-        html = """
-            <table class="simple-table">
-                <thead>
-                    <tr><th>File</th><th>ID</th><th>Name</th><th>Hash</th><th>Versions</th><th>Latest</th><th>Status</th></tr>
-                </thead>
-                <tbody>
-                    {tbody}
-                </tbody>
-            </table>
-        """
-        tbody = ''
-        for row in rows:
-            try:
-                tbody += f"""
-                    <tr>
-                        <td>{row.file}</td>
-                        <td>{row.id}</td>
-                        <td>{row.name}</td>
-                        <td>{row.sha}</td>
-                        <td>{row.versions}</td>
-                        <td>{row.latest}</td>
-                        <td>{row.status}</td>
-                    </tr>
-                """
-            except Exception as e:
-                log.error(f'Model list: row={row} {e}')
-        return html.format(tbody=tbody)
+        return create_table(['File', 'ID', 'Name', 'Hash', 'Versions', 'Latest', 'Status'], [[row.file, row.id, row.name, row.sha, row.versions, row.latest, row.status] for row in rows])
 
     if not sweep_lock.acquire(blocking=False): # pylint: disable=consider-using-with
         log.warning('CivitAI update metadata: another metadata sweep is running')
@@ -251,29 +233,7 @@ def download_previews(fn: str, version, result: dict) -> list[dict]:
 
 def civit_search_metadata(title: str | None = None, raw: bool = False):
     def create_search_metadata_table(rows):
-        html = """
-            <table class="simple-table">
-                <thead><tr><th>Name</th><th>ID</th><th>Type</th><th>Code</th><th>Hash</th><th>Size</th><th>Note</th></tr></thead>
-                <tbody>{tbody}</tbody>
-            </table>
-        """
-        tbody = ''
-        for row in rows:
-            try:
-                tbody += f"""
-                    <tr>
-                        <td>{row['name']}</td>
-                        <td>{row['id']}</td>
-                        <td>{row['type']}</td>
-                        <td>{row['code']}</td>
-                        <td>{row['hash']}</td>
-                        <td>{row['size']}</td>
-                        <td>{row['note']}</td>
-                    </tr>
-                """
-            except Exception as e:
-                log.error(f'Model list: row={row} {e}')
-        return html.format(tbody=tbody)
+        return create_table(['Name', 'ID', 'Type', 'Code', 'Hash', 'Size', 'Note'], [[row[key] for key in ('name', 'id', 'type', 'code', 'hash', 'size', 'note')] for row in rows])
 
     if not sweep_lock.acquire(blocking=False): # pylint: disable=consider-using-with
         log.warning('CivitAI search metadata: another metadata sweep is running')

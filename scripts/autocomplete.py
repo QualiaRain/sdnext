@@ -2,6 +2,7 @@
 
 import json
 import threading
+from html import escape
 import gradio as gr
 from modules import shared, scripts_manager
 from modules.api import autocomplete as ac_api
@@ -96,9 +97,9 @@ def format_status(local, remote_entries, fetch_ok):
         desc = e.get('description', '')
         # size = e.get('size_mb', 0)
         tags = e.get('tag_count', 0)
-        lines.append(f"<b>{name}</b> | {desc} | {tags:,} tags {dl_status}")
+        lines.append(f"<b>{escape(name)}</b> | {escape(desc)} | {tags:,} tags {dl_status}")
     for name in sorted(local - remote_names):
-        lines.append(f"<b>{name}</b>")
+        lines.append(f"<b>{escape(name)}</b>")
     if not fetch_ok:
         lines.insert(0, "<i>Remote fetch failed; showing local files only</i>")
     elif not lines:

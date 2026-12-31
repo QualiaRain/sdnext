@@ -422,7 +422,7 @@ def create_html(search_text, sort_column):
                 install_code += f"""<button onclick="update_extension(this, {masked_path})" class="lg secondary gradio-button custom-button extension-button">update</button>"""
         else:
             install_code = f"""<button onclick="install_extension(this, {html.escape(json.dumps(ext.get('url', '')))})" class="lg secondary gradio-button custom-button extension-button">install</button>"""
-        tags_text = ", ".join([f"<span class='extension-tag'>{x}</span>" for x in tags])
+        tags_text = ", ".join([f"<span class='extension-tag'>{html.escape(x)}</span>" for x in tags])
         if ext.get('status', None) is None or type(ext['status']) == str: # old format
             ext['status'] = 0
         style = "style='cursor: help;width: 1rem;margin: 0.2em;'"
@@ -453,10 +453,10 @@ def create_html(search_text, sort_column):
             <tr style="display: {visible}">
                 <td{' class="extension_status"' if ext['installed'] else ''}>{enabled_code}</td>
                 <td>{status}</td>
-                <td><a href="{html.escape(ext.get('url', ''))}" title={html.escape(ext.get('url', ''))} target="_blank" class="name">{make_wrappable_html(ext.get("name", "unknown"))}</a><br>{tags_text}</td>
+                <td><a href="{html.escape(ext.get('url', ''))}" title="{html.escape(ext.get('url', ''))}" target="_blank" class="name">{make_wrappable_html(ext.get("name", "unknown"))}</a><br>{tags_text}</td>
                 <td>{html.escape(ext.get("description", ""))}
                     <p class="info"><span class="date">Created: {html.escape(dt('created'))} | Added: {html.escape(dt('added'))} | Pushed: {html.escape(dt('pushed'))} | Updated: {html.escape(dt('updated'))}</span></p>
-                    <p class="info"><span class="date">{author} | Stars: {html.escape(str(ext.get('stars', 0)))} | Size: {html.escape(str(ext.get('size', 0)))} | Commits: {html.escape(str(ext.get('commits', 0)))} | Issues: {html.escape(str(ext.get('issues', 0)))} | Trending: {html.escape(str(ext['sort_trending']))}</span></p>
+                    <p class="info"><span class="date">{html.escape(author)} | Stars: {html.escape(str(ext.get('stars', 0)))} | Size: {html.escape(str(ext.get('size', 0)))} | Commits: {html.escape(str(ext.get('commits', 0)))} | Issues: {html.escape(str(ext.get('issues', 0)))} | Trending: {html.escape(str(ext['sort_trending']))}</span></p>
                 </td>
                 <td>{type_code}</td>
                 <td>{version_code}</td>
