@@ -6784,10 +6784,10 @@ var require_iframeResizer = __commonJS({
             function chkDimension(dimension) {
               return "0px" === (settings[settingId] && settings[settingId].iframe.style[dimension]);
             }
-            function isVisible2(el2) {
+            function isVisible(el2) {
               return null !== el2.offsetParent;
             }
-            if (settings[settingId] && isVisible2(settings[settingId].iframe) && (chkDimension("height") || chkDimension("width"))) {
+            if (settings[settingId] && isVisible(settings[settingId].iframe) && (chkDimension("height") || chkDimension("width"))) {
               trigger(
                 "Visibility change",
                 "resize",
@@ -10207,8 +10207,8 @@ window.deleteFile = deleteFile;
 function uiElementIsVisible(el2) {
   if (el2 === document) return true;
   const computedStyle = getComputedStyle(el2);
-  const isVisible2 = computedStyle.display !== "none";
-  if (!isVisible2) return false;
+  const isVisible = computedStyle.display !== "none";
+  if (!isVisible) return false;
   return uiElementIsVisible(el2.parentNode);
 }
 function uiElementInSight(el2) {
@@ -11455,12 +11455,6 @@ function clip_gallery_urls(gallery) {
     (err) => error(`clipboard: ${files} ${err}`)
   );
 }
-function isVisible(el2) {
-  if (!el2) return false;
-  const rect = el2.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return false;
-  return rect.top >= 0 && rect.left >= 0 && rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) && rect.right <= (window.innerWidth || document.documentElement.clientWidth);
-}
 function all_gallery_buttons() {
   let allGalleryButtons = gradioApp().querySelectorAll('[style="display: block;"].tabitem div[id$=_gallery].gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small');
   if (allGalleryButtons.length === 0) allGalleryButtons = gradioApp().querySelectorAll(".gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small");
@@ -11496,12 +11490,10 @@ function selected_gallery_index() {
 }
 function selected_gallery_files(tabname) {
   let allImages = [];
-  let allThumbnails;
-  if (tabname && tabname !== "gallery") allThumbnails = gradioApp().querySelectorAll("div[id$=_gallery].gradio-gallery .thumbnail-item.thumbnail-small");
-  else allThumbnails = gradioApp().querySelectorAll(`${tabname ? "#gallery_gallery" : ".gradio-gallery"} .thumbnails > .thumbnail-item.thumbnail-small`);
+  const gallery = tabname ? `[id="${tabname}_gallery"]` : ".gradio-gallery";
+  const allThumbnails = Array.from(gradioApp().querySelectorAll(`${gallery} .thumbnails > .thumbnail-item.thumbnail-small`));
   try {
-    allImages = Array.from(allThumbnails).map((v) => v.querySelector("img"));
-    if (tabname && tabname !== "gallery") allImages = allImages.filter((img) => isVisible(img));
+    allImages = allThumbnails.map((v) => v.querySelector("img"));
     allImages = allImages.map((img) => {
       const fn = img.getAttribute("src") || "";
       return fn.includes("file=") ? fn.slice(fn.indexOf("file=") + 5) : fn;
@@ -11510,7 +11502,7 @@ function selected_gallery_files(tabname) {
     error(`selected_gallery_files: ${err}`);
   }
   let selectedIndex = -1;
-  if (tabname && tabname !== "gallery") selectedIndex = selected_gallery_index();
+  if (tabname && tabname !== "gallery") selectedIndex = allThumbnails.findIndex((v) => v.classList.contains("selected"));
   return [allImages, selectedIndex];
 }
 function extract_image_from_gallery(gallery) {
