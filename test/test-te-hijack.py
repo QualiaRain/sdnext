@@ -127,6 +127,11 @@ class PositionalPipe:
         return (torch.full((1, 77, 8), 2.0), None)
 
 
+def open_job():
+    """The job that has not ended; the state keeps the name of the last job after its end."""
+    return '' if shared.state.ended else shared.state.job
+
+
 def run_hijacked(pipe, call):
     """Install ``pipe`` hijacked as ``shared.sd_model`` and run ``call``; returns (result or exception, job before, job after)."""
     sd_hijack_te.init_hijack(pipe)
@@ -135,13 +140,13 @@ def run_hijacked(pipe, call):
     saved_offload = shared.opts.data.get('diffusers_offload_mode', None)
     shared.opts.data['diffusers_offload_mode'] = 'none'
     model_data.sd_model = pipe
-    job_before = shared.state.job
+    job_before = open_job()
     try:
         try:
             outcome = call()
         except Exception as e:  # pylint: disable=broad-except
             outcome = e
-        return outcome, job_before, shared.state.job
+        return outcome, job_before, open_job()
     finally:
         model_data.sd_model = saved_model
         shared.opts.data['diffusers_offload_mode'] = saved_offload

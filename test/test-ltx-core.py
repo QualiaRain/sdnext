@@ -361,13 +361,12 @@ def test_pixel_size_falls_back_when_nothing_decoded():
 
 def test_phase_ends_its_job_when_the_body_raises():
     from modules import shared
-    before = shared.state.job
     try:
         with video_utils.phase('TestPhase'):
             raise RuntimeError('boom')
     except RuntimeError:
         pass
-    assert shared.state.job == before, f'phase leaked: job={shared.state.job!r} expected={before!r}'
+    assert shared.state.ended, f'phase leaked: job={shared.state.job!r}'
     return True
 
 
