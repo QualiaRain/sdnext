@@ -3,11 +3,13 @@ import io
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.exceptions import HTTPException
 from PIL import Image
 
+from modules import shared
 from modules.api import endpoints, helpers, models
 from modules.image import watermark
 
@@ -37,7 +39,7 @@ class TestAPIWatermark(unittest.TestCase):
 
         self.addCleanup(watermark.load_watermark.cache_clear)
         watermark.load_watermark.cache_clear()
-        with tempfile.TemporaryDirectory() as output_dir:
+        with tempfile.TemporaryDirectory() as output_dir, patch.object(shared, "demo", SimpleNamespace(allowed_paths=[output_dir])): # a file named in a request must be in an allowed folder
             mark_path = os.path.join(output_dir, "mark.png")
             mark = Image.new("RGB", (2, 2), "white")
             mark.putpixel((1, 1), (255, 0, 0))

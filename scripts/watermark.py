@@ -1,6 +1,8 @@
 import gradio as gr
 from modules import processing, scripts_manager, scripts_postprocessing, shared
+from modules.gr_tempdir import check_input_file
 from modules.image.watermark import load_watermark, set_image_watermark, set_text_watermark, set_video_watermark
+from modules.logger import log
 
 
 positions = ["none", "top/left", "top/center", "top/right", "bottom/left", "bottom/center", "bottom/right", "center", "random"]
@@ -33,6 +35,15 @@ def create_ui(parent):
     }
 
 
+def get_watermark_path(wm_image):
+    if not isinstance(wm_image, str): # upload of the ui
+        return getattr(wm_image, "name", None)
+    if wm_image and not check_input_file(wm_image): # an api request can name any file
+        log.error(f'Watermark: image="{wm_image}" not allowed')
+        return None
+    return wm_image
+
+
 class ScriptWatermark(scripts_manager.Script):
     def title(self):
         return "Watermark"
@@ -47,7 +58,7 @@ class ScriptWatermark(scripts_manager.Script):
         if pp is None:
             return
         if pp.image is not None:
-            wm_path = wm_image if isinstance(wm_image, str) else getattr(wm_image, "name", None)
+            wm_path = get_watermark_path(wm_image)
             if wm_path:
                 wm = set_image_watermark(pp.image, wm_path, position, mask=auto_mask, scale=scale, opacity=opacity, pad=padding)
                 if wm:
@@ -72,7 +83,7 @@ class ScriptPostprocessingWatermark(scripts_postprocessing.ScriptPostprocessing)
     def process(self, pp: scripts_postprocessing.PostprocessedImage, position, wm_image, auto_mask, scale, opacity, padding, wm_text): # pylint: disable=arguments-differ
         if pp is None:
             return pp
-        wm_path = wm_image if isinstance(wm_image, str) else getattr(wm_image, "name", None)
+        wm_path = get_watermark_path(wm_image)
         position_active = bool(position) and position.lower() != "none"
         image_active = pp.image is not None and (wm_text or (wm_path and position_active))
         video_active = pp.video is not None and wm_path and position_active

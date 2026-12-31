@@ -9,6 +9,7 @@ from unittest.mock import patch
 import gradio as gr
 
 from modules import gr_hijack, shared, ui_common
+from scripts.watermark import get_watermark_path
 
 
 class TestGradioInputFiles(unittest.TestCase):
@@ -70,6 +71,14 @@ class TestGradioInputFiles(unittest.TestCase):
             path.write_bytes(b'image')
         files, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
         self.assertEqual(files, [str(upload)])
+
+    def test_watermark_named_in_a_request(self):
+        for path in (self.allowed / 'mark.png', self.outside / 'mark.png', self.secrets):
+            path.write_bytes(b'image')
+        self.assertEqual(get_watermark_path(str(self.allowed / 'mark.png')), str(self.allowed / 'mark.png'))
+        self.assertEqual(get_watermark_path(SimpleNamespace(name='upload.png')), 'upload.png')
+        for value in (str(self.outside / 'mark.png'), str(self.secrets), '', None):
+            self.assertFalse(get_watermark_path(value), value)
 
 
 if __name__ == '__main__':
