@@ -1685,8 +1685,11 @@ def reload_text_encoder(initial=False):
     loaded_te = te
     clear_caches(full=True, keep_lora=not initial) # a swap on the loaded model keeps its other weights, and with them any fused lora sets
     sd_model = getattr(shared.sd_model, 'pipe', shared.sd_model)
-    if not initial and hasattr(sd_model, 'loaded_loras'):
-        sd_model.loaded_loras.clear() # the new encoder carries none of the applied sets, so the same tags must apply again
+    if not initial:
+        from modules.lora import lora_diffusers
+        lora_diffusers.component_replaced()
+        if hasattr(sd_model, 'loaded_loras'):
+            sd_model.loaded_loras.clear() # the new encoder carries none of the applied sets, so the same tags must apply again
     apply_balanced_offload(shared.sd_model)
 
 

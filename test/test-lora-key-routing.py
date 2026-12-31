@@ -30,7 +30,7 @@ Covered:
 - ``SD_LORA_DUMP`` writes the key lists for native arches too.
 - A file that cannot be read is read once per load, and again on the next load.
 - A UNet swapped in place takes the same tags again, with the native and the
-  diffusers loader.
+  diffusers loader; a text encoder swapped in place takes the diffusers adapter.
 - ``module=`` and ``high``/``low`` tags are reported on the native method;
   ``cond``/``uncond`` name the asymmetric-CFG towers.
 
@@ -970,11 +970,27 @@ def test_unet_swapped_in_place_takes_the_same_tags_again():
         os.unlink(path)
 
 
-def test_unet_swapped_in_place_takes_the_diffusers_adapter_again():
-    """The text encoder still carries the adapter after the UNet was swapped, and its loader refuses a name it has: the adapter comes off before the file is loaded again."""
+def swap_text_encoder(pipe):
+    """Put another text encoder on the loaded pipeline, as a change of the text encoder option does."""
+    from modules import model_te, sd_models
+    saved = shared.opts.sd_text_encoder, sd_models.loaded_te, model_te.set_clip, sd_models.apply_balanced_offload
+    shared.opts.data['sd_text_encoder'], sd_models.loaded_te = 'mock-vit-l', None
+    model_te.set_clip = lambda pipe: setattr(pipe, 'text_encoder', tiny_encoder())
+    sd_models.apply_balanced_offload = lambda sd_model, *_args, **_kwargs: sd_model
+    try:
+        sd_models.reload_text_encoder()
+    finally:
+        shared.opts.data['sd_text_encoder'], sd_models.loaded_te, model_te.set_clip, sd_models.apply_balanced_offload = saved
+
+
+def tiny_encoder():
+    return transformers.CLIPTextModel(transformers.CLIPTextConfig(hidden_size=64, intermediate_size=64, num_hidden_layers=1, num_attention_heads=1, vocab_size=64))
+
+
+def diffusers_adapter_after(swap):
+    """Adapters by component after a component was swapped and the same LoRA was loaded again."""
     from modules.lora import lora_diffusers
-    encoder = transformers.CLIPTextModel(transformers.CLIPTextConfig(hidden_size=64, intermediate_size=64, num_hidden_layers=1, num_attention_heads=1, vocab_size=64))
-    pipe = install(diffusers.StableDiffusionPipeline(vae=None, text_encoder=encoder, tokenizer=None, unet=tiny_unet(), scheduler=None, safety_checker=None, feature_extractor=None, requires_safety_checker=False))
+    pipe = install(diffusers.StableDiffusionPipeline(vae=None, text_encoder=tiny_encoder(), tokenizer=None, unet=tiny_unet(), scheduler=None, safety_checker=None, feature_extractor=None, requires_safety_checker=False))
     q_proj = 'text_encoder.text_model.encoder.layers.0.self_attn.q_proj'
     path = write({
         'unet.conv_in.lora_A.weight': torch.randn(2, 4, 3, 3), 'unet.conv_in.lora_B.weight': torch.randn(8, 2, 1, 1),
@@ -983,14 +999,26 @@ def test_unet_swapped_in_place_takes_the_diffusers_adapter_again():
     try:
         disk = network.NetworkOnDisk('swap', path)
         assert lora_diffusers.load_diffusers('swap', disk) is not None
-        swap_unet(pipe)
+        swap(pipe)
         lora_diffusers.diffuser_loaded.clear() # as each request does before it loads
         assert lora_diffusers.load_diffusers('swap', disk) is not None, 'the adapter was not loaded after the swap'
-        assert pipe.get_list_adapters() == {'unet': ['swap'], 'text_encoder': ['swap']}, pipe.get_list_adapters()
+        return pipe.get_list_adapters()
     finally:
         lora_diffusers.diffuser_loaded.clear()
         lora_diffusers.diffuser_scales.clear()
         os.unlink(path)
+
+
+def test_unet_swapped_in_place_takes_the_diffusers_adapter_again():
+    """The text encoder still carries the adapter after the UNet was swapped, and its loader refuses a name it has: the adapter comes off before the file is loaded again."""
+    adapters = diffusers_adapter_after(swap_unet)
+    assert adapters == {'unet': ['swap'], 'text_encoder': ['swap']}, adapters
+
+
+def test_text_encoder_swapped_in_place_takes_the_diffusers_adapter():
+    """The UNet still carries the adapter after the text encoder was swapped: the load stopped there and the new encoder stayed without it."""
+    adapters = diffusers_adapter_after(swap_text_encoder)
+    assert adapters == {'unet': ['swap'], 'text_encoder': ['swap']}, adapters
 
 
 def test_unreadable_file_declines():
@@ -1075,6 +1103,7 @@ def run_tests():
         test_chain_modules_share_the_returned_network,
         test_unet_swapped_in_place_takes_the_same_tags_again,
         test_unet_swapped_in_place_takes_the_diffusers_adapter_again,
+        test_text_encoder_swapped_in_place_takes_the_diffusers_adapter,
         test_unreadable_file_declines,
         test_unreadable_file_read_once_per_load,
         test_component_tags_parsed_and_missing_reported,
