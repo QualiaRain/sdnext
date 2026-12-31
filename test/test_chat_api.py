@@ -1036,6 +1036,15 @@ class TestChatApiRegistration(unittest.TestCase):
                 self.assertEqual(updated['content'], '{"version": "test"}')
                 self.assertEqual(updated['metadata']['status'], 200)
 
+                result = chat_api.ReqChatMessageUpdate(content='Imported settings: steps', metadata={'kind': 'text'})
+                imported = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='import'))
+                self.assertEqual(imported.result.kind, 'import-control')
+                updated = chat_api.patch_message(session['id'], imported.assistant_message.id, result)
+                self.assertEqual((updated['content'], updated['metadata']['kind']), ('Imported settings: steps', 'text'))
+                with patch.object(chat_api.log, 'error'), self.assertRaises(Exception) as context:
+                    chat_api.patch_message(session['id'], imported.assistant_message.id, result) # set once
+                self.assertEqual(getattr(context.exception, 'status_code', None), 400)
+
                 self.assertTrue(chat_api.delete_session(session['id']).status_code == 204)
                 with self.assertRaises(Exception) as context:
                     chat_api.get_session(session['id'])

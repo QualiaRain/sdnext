@@ -1217,7 +1217,12 @@ def delete_chat_artifact(session_id: str, artifact_id: str):
 
 
 def patch_message(session_id: str, message_id: str, req: ReqChatMessageUpdate):
-    if req.metadata.get('kind') != 'endpoint':
+    kind = req.metadata.get('kind')
+    imported = kind in ('text', 'error') and any(
+        message['id'] == message_id and message['metadata'].get('kind') == 'import-control'
+        for message in db.list_messages(session_id, limit=20, recent=True)
+    )  # The browser imports the Control settings and reports how it went.
+    if kind != 'endpoint' and not imported:
         _log_chat_error('message update rejected: only endpoint results can be updated')
         raise HTTPException(status_code=400, detail='Only endpoint results can update an assistant message')
     try:
