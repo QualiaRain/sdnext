@@ -9,6 +9,7 @@ Covers:
 
 - a folder loads, with no model set and with a model set, and has the weights of the folder
 - a single file still gets the stored config
+- a safetensors file whose suffix is in upper case, which diffusers does not take as safetensors, is handed over as its weights
 - half precision with the default variant setting: a folder without fp16 weights loads the weights it has, a folder with fp16 weights loads those
 
 The folder is a small autoencoder with random weights, built in a temp dir. No model download, no running server.
@@ -44,6 +45,7 @@ modules.cmd_args.parsed, _ = modules.cmd_args.parser.parse_known_args([])
 
 import torch                                                    # pylint: disable=wrong-import-position
 import diffusers                                                # pylint: disable=wrong-import-position
+from safetensors.torch import save_file                         # pylint: disable=wrong-import-position
 from modules import sd_vae, sd_models, sd_detect, devices       # pylint: disable=wrong-import-position
 from modules.modeldata import model_data                        # pylint: disable=wrong-import-position
 from modules.errors import log                                  # pylint: disable=wrong-import-position
@@ -155,6 +157,18 @@ def test_single_file_keeps_the_stored_config():
     return True
 
 
+def test_single_file_with_an_upper_case_suffix():
+    path = os.path.join(work_dir, 'upper.SAFETENSORS')
+    save_file({'decoder.conv_out.bias': torch.ones(3)}, path)
+    RecordingVAE.calls.clear()
+    vae = load(path, pipe=SimpleNamespace(vae=RecordingVAE()))
+    assert vae is not None and len(RecordingVAE.calls) == 1, RecordingVAE.calls
+    weights = RecordingVAE.calls[0]['path']
+    assert isinstance(weights, dict) and torch.equal(weights['decoder.conv_out.bias'], torch.ones(3)), weights
+    assert vae.sd_vae_path == path, vae.sd_vae_path
+    return True
+
+
 def test_half_precision_folder_without_fp16_weights():
     """Red before the fix: in half precision the default variant setting asks for fp16 weights and a folder without them failed to load."""
     path, weight = vae_folder('folder-c')
@@ -181,6 +195,7 @@ def run_all():
         test_folder_loads_with_no_model_set,
         test_folder_loads_with_a_model_set,
         test_single_file_keeps_the_stored_config,
+        test_single_file_with_an_upper_case_suffix,
         test_half_precision_folder_without_fp16_weights,
         test_half_precision_folder_with_fp16_weights,
     ]:

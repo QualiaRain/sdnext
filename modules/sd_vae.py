@@ -4,6 +4,7 @@ import os
 import glob
 from typing import TYPE_CHECKING, cast
 import torch
+import safetensors.torch
 from modules import shared, errors, paths, devices, sd_models, sd_detect
 from modules.logger import log
 
@@ -242,7 +243,10 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
                 if shared.opts.diffusers_vae_load_variant == 'default' and variant is not None and len(glob.glob(os.path.join(glob.escape(vae_file), f'*.{variant}.*'))) == 0:
                     diffusers_load_config.pop('variant', None) # the default asks for fp16 weights when the vae runs in half precision: a folder that has none loads the weights it has
             log.info(f'Load module: type=VAE model="{vae_file}" source={vae_source} cls={vae_class.__name__} config={diffusers_load_config}')
-            vae = vae_loader(vae_file, **diffusers_load_config)
+            vae_data = vae_file
+            if os.path.isfile(vae_file) and vae_file.lower().endswith('.safetensors') and not vae_file.endswith('.safetensors'): # diffusers takes a file as safetensors by the lower-case suffix only, and the vae list holds the suffix in any case
+                vae_data = safetensors.torch.load_file(vae_file, device='cpu')
+            vae = vae_loader(vae_data, **diffusers_load_config)
             vae = vae.to(devices.dtype_vae)
             global loaded_vae_file # pylint: disable=global-statement
             loaded_vae_file = os.path.basename(vae_file)
