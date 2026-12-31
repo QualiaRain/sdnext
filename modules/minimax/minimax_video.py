@@ -77,10 +77,14 @@ def prepare_inputs(workflow: str | None, init_image: Image.Image | None, last_im
     return task_args
 
 
-def generate(*args, **kwargs):
+def generate(task_id, *args, **kwargs):
     # pinned so the pipe and upscaler convs share one cuDNN thread-local plan cache
-    with call_queue.get_lock(): # before the gpu thread: a call that waited for the queue there would block the request that holds it
-        return call_queue.run_on_gpu_thread(_generate, *args, **kwargs)
+    progress.add_task_to_queue(task_id) # before it waits for the queue: the ui shows it as queued
+    try:
+        with call_queue.get_lock(): # before the gpu thread: a call that waited for the queue there would block the request that holds it
+            return call_queue.run_on_gpu_thread(_generate, task_id, *args, **kwargs)
+    finally:
+        progress.pending_tasks.pop(task_id, None) # a request that fails before it starts, such as a scheduled task recorded with other arguments, is not queued any more
 
 
 def _generate(task_id, _ui_state,

@@ -677,9 +677,11 @@ def run(model: str, *,
             p.close()
 
 
-def run_ltx(*args, **kwargs):
+def run_ltx(task_id, *args, **kwargs):
     # gradio adapter wrapper: pinned so the pipe and upscaler convs share one cuDNN thread-local plan cache
-    yield from call_queue.run_generator_on_gpu_thread(_run_ltx(*args, **kwargs))
+    gen = _run_ltx(task_id, *args, **kwargs)
+    progress.add_task_to_queue(task_id) # before it waits for the queue: the ui shows it as queued
+    yield from call_queue.run_generator_on_gpu_thread(gen)
 
 
 def _run_ltx(task_id,

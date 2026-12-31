@@ -113,9 +113,14 @@ def unload_model():
     yield gr.update(), gr.update(), 'Model unloaded'
 
 
-def run_framepack(*args, **kwargs):
+def run_framepack(task_id, *args, **kwargs):
     # pinned so the pipe and upscaler convs share one cuDNN thread-local plan cache
-    yield from call_queue.run_generator_on_gpu_thread(_run_framepack(*args, **kwargs))
+    gen = _run_framepack(task_id, *args, **kwargs)
+    progress.add_task_to_queue(task_id) # before it waits for the queue: the ui shows it as queued
+    try:
+        yield from call_queue.run_generator_on_gpu_thread(gen)
+    finally:
+        progress.pending_tasks.pop(task_id, None) # a request rejected before it starts, such as one without a model, is not queued any more
 
 
 def _run_framepack(task_id, _ui_state, init_image, end_image, start_weight, end_weight, vision_weight, prompt, system_prompt, optimized_prompt, section_prompt, negative_prompt, styles, seed, resolution, duration, latent_ws, steps, cfg_scale, cfg_distilled, cfg_rescale, shift, use_teacache, use_cfgzero, use_preview, mp4_fps, mp4_codec, mp4_sf, mp4_video, mp4_frames, mp4_thumb, mp4_opt, mp4_ext, mp4_interpolate, mp4_scale, mp4_upscaler, vae_type, variant, vlm_enhance, vlm_model, vlm_system_prompt, *_args, **_kwargs):
