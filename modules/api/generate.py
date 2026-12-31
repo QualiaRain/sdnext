@@ -107,6 +107,7 @@ class APIGenerate:
         selectable_scripts, selectable_script_idx = script.get_selectable_script(txt2imgreq.script_name, script_runner)
         populate = txt2imgreq.copy(update={  # Override __init__ params
             "sampler_name": helpers.validate_sampler_name(txt2imgreq.sampler_name or txt2imgreq.sampler_index),
+            "hr_sampler_name": txt2imgreq.hr_sampler_name or 'Same as primary', # the default of the ui: a request that names no hires sampler uses the one it names for the first pass
             "do_not_save_samples": not txt2imgreq.save_images,
             "do_not_save_grid": not txt2imgreq.save_images,
         })
@@ -171,6 +172,7 @@ class APIGenerate:
         selectable_scripts, selectable_script_idx = script.get_selectable_script(img2imgreq.script_name, script_runner)
         populate = img2imgreq.copy(update={  # Override __init__ params
             "sampler_name": helpers.validate_sampler_name(img2imgreq.sampler_name or img2imgreq.sampler_index),
+            "hr_sampler_name": img2imgreq.hr_sampler_name or 'Same as primary', # the default of the ui: a request that names no hires sampler uses the one it names for the first pass
             "do_not_save_samples": not img2imgreq.save_images,
             "do_not_save_grid": not img2imgreq.save_images,
             "mask": mask,
