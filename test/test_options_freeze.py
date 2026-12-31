@@ -79,6 +79,13 @@ class TestOptionsFreeze(unittest.TestCase):
         with patch.object(cmd_opts, 'hide_ui_dir_config', True), patch.dict(shared.opts.data, openai_endpoint=''):
             self.assertTrue(shared.opts.set('openai_endpoint', 'http://localhost:1234')) # the settings page still sets it
 
+    def test_custom_pipeline_code_is_restricted(self):
+        from modules.processing_class import StableDiffusionProcessing
+        p = StableDiffusionProcessing(override_settings={'diffusers_pipeline': 'Custom Diffusers Pipeline', 'custom_diffusers_pipeline': 'name'})
+        self.assertEqual(p.override_settings, {'diffusers_pipeline': 'Custom Diffusers Pipeline'})
+        with patch.object(cmd_opts, 'hide_ui_dir_config', True), patch.dict(shared.opts.data, custom_diffusers_pipeline=''):
+            self.assertTrue(shared.opts.set('custom_diffusers_pipeline', 'name')) # the settings page still sets it
+
     def test_pasted_settings_are_not_restricted(self):
         from modules.infotext import mapping
         self.assertEqual([name for _, name in mapping if shared.is_restricted_override(name)], [])
