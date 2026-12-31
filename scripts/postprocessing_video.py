@@ -1,5 +1,10 @@
+import os
 import gradio as gr
+from fastapi.exceptions import HTTPException
 from modules import video, scripts_postprocessing, shared
+from modules.api.helpers import validate_output_folder
+from modules.logger import log
+from modules.paths import resolve_output_path
 from modules.video_models.video_codecs import get_video_type_choices
 
 
@@ -47,6 +52,15 @@ class ScriptPostprocessingVideo(scripts_postprocessing.ScriptPostprocessing):
         filename = filename.strip() if filename is not None else ''
         if video_type == 'None' or len(filename) == 0 or images is None or len(images) < 2:
             return
+        if os.path.dirname(filename): # an api request can name any folder
+            base = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_video)
+            target = filename if os.path.sep in filename else os.path.join(base, filename)
+            target = video.FilenameGenerator(None, seed=0, prompt='', image=images[0]).sanitize(target, base=base, unique=False) # as the save rewrites the name, which can lead to another folder: it drops '..' and replaces wide forms of a slash
+            try:
+                validate_output_folder(os.path.dirname(target))
+            except HTTPException as e:
+                log.error(f'Create video: {e.detail}')
+                return
         jobid = shared.state.begin(self.name)
         try:
             video.save_video(p=None, filename=filename, images=images, video_type=video_type, duration=duration, loop=loop, pad=pad, interpolate=interpolate, scale=scale, change=change)

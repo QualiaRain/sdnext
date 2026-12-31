@@ -163,6 +163,21 @@ class TestAPIValidatePath(unittest.TestCase):
                 self.assertEqual(ctx.exception.status_code, 400)
                 self.assertIn('output folder not allowed', ctx.exception.detail)
 
+    def test_created_video_stays_below_the_output_and_allowed_folders(self):
+        from PIL import Image
+        from scripts import postprocessing_video
+        images = [Image.new('RGB', (8, 8), color) for color in ('red', 'blue')]
+        options = {'video_type': 'GIF', 'duration': 1, 'loop': False, 'pad': 0, 'interpolate': 0, 'scale': 1, 'change': 0}
+        self.enterContext(patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])))
+        self.enterContext(patch.dict(shared.opts.data, {'outdir_samples': '', 'outdir_video': str(self.root / 'videos')}))
+        cases = (('clip', self.root / 'videos'), (str(self.allowed / 'new' / 'clip'), self.allowed / 'new'), (os.path.join('outputs', 'clip'), self.allowed), (str(self.outside / 'clip'), None), (os.path.join('outputs', '..', 'outside', 'clip'), self.allowed / 'outside'), (f'{self.outside}/../outputs/clip', None), (f'{self.outside}/clip'.replace('/', '\uff0f', 1), None))
+        for filename, folder in cases:
+            with self.subTest(filename=filename):
+                before = set(self.root.rglob('*.gif'))
+                with patch.object(postprocessing_video.video, 'threading', SimpleNamespace(Thread=lambda target, args, kwargs: SimpleNamespace(start=lambda: target(*args, **kwargs)))): # write before the check below
+                    postprocessing_video.ScriptPostprocessingVideo().postprocess(images, filename, **options)
+                self.assertEqual({fn.parent for fn in set(self.root.rglob('*.gif')) - before}, {folder} if folder else set())
+
     def test_option_adds_to_the_allowed_folders(self):
         source = Path(helpers.__file__).parents[2] / 'webui.py' # importing it starts the app
         function = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body if isinstance(node, ast.FunctionDef) and node.name == 'get_paths')
