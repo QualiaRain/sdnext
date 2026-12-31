@@ -323,7 +323,7 @@ def register_api(api): # register api
             await manager.connect(ws)
             folder = await ws.receive_text()
             from modules.api import helpers
-            requested = unquote(folder).replace('%3A', ':')
+            requested = folder if os.path.isdir(folder) else unquote(folder).replace('%3A', ':') # as given first, as in the path check
             folder = helpers.validate_path(folder, allowed_folder=True) # containment, same as the http variant
             if str(Path(files_cache.real_path(requested) or folder).resolve()) == folder: # the listing reads the same folder by the name the page sent: the page finds the thumbnails it caches by that name
                 folder = requested

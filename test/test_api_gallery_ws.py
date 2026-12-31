@@ -131,6 +131,17 @@ class TestAPIGalleryWS(unittest.TestCase):
         self.link('linked', self.gallery_dir)
         self.assertEqual(self.list_folder('linked'), ['linked##F##image.png'])
 
+    def test_ws_lists_the_folder_with_a_percent_name(self):
+        # the page sends plain names; an encoded one is still decoded when no folder has it
+        for name in ('a b', 'a%20b'):
+            (self.working_dir / name).mkdir()
+            (self.working_dir / name / f'{name}.png').write_bytes(b'x')
+        self.assertEqual(self.list_folder('a b'), ['a%20b##F##a%20b.png'])
+        self.assertEqual(self.list_folder(str(self.working_dir / 'a%20b'))[0].split('##F##')[1], 'a%2520b.png')
+        self.assertEqual(self.list_folder('%61 b'), ['a%20b##F##a%20b.png'])
+        self.link('50%25', self.gallery_dir)
+        self.assertEqual(self.list_folder('50%25'), ['50%2525##F##image.png'])
+
     def test_ws_link_name_lists_only_the_checked_folder(self):
         # 'link/../../private' leads to working/a/private, but as text it names the private folder outside
         deep = self.working_dir / 'a' / 'b' / 'c'

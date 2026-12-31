@@ -1366,7 +1366,7 @@ async function fetchFilesWS(evt) { // fetch file-by-file list over websockets
   ws.onerror = (event) => {
     log('gallery ws error', event);
   };
-  ws.send(encodeURI(evt.target.name));
+  ws.send(evt.target.name); // plain as in the http request: the server takes an encoded name for a folder that really has that name
 }
 
 async function updateFolders() {
