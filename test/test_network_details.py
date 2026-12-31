@@ -5,6 +5,8 @@ import os
 import shutil
 import tempfile
 import unittest
+from html.parser import HTMLParser
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault('SD_INSTALL_QUIET', '1')
@@ -176,6 +178,39 @@ class TestDetailsPanel(unittest.TestCase):
         page.open('Style', 'two')
         page.press('details_save_style')
         self.assertEqual(self.read('styles/two.json'), {'name': 'two', 'description': 'about two', 'prompt': 'prompt two', 'negative': 'negative two', 'extra': 'extra two', 'wildcards': 'wildcards two'})
+
+    def test_text_of_files_is_no_markup(self):
+        class Tags(HTMLParser):
+            def __init__(self, text):
+                super().__init__()
+                self.found, self.shown = set(), ''
+                self.feed(text)
+
+            def handle_starttag(self, tag, attrs):
+                self.found.update([tag, *[name for name, _value in attrs]])
+
+            def handle_data(self, data):
+                self.shown += data
+
+        def text(name):
+            return f'''<img src=x onerror="{name}">' onclick='{name}' <b>{name}</b>'''
+
+        meta = ('modelspec.architecture', 'modelspec.title', 'modelspec.resolution', 'ss_sd_model_name', 'ss_resolution', 'ss_num_train_images', 'ss_training_comment')
+        for title in ('Model', 'Lora', 'Style', 'VAE'):
+            for start in ('', 'Diffusers/'):
+                item = SimpleNamespace(name=start + text('name'), filename=text('filename'), description=text('description'), preview='', alias=text('alias'), hash=text('hash'), tags={text('tag'): 1} if title == 'Lora' else [text('tag')])
+                with self.subTest(title=title, start=start):
+                    page = Tags(ui_extra_networks.details_html(title, item, {'id': text('id'), 'tags': [text('user')]}, {name: text(name) for name in meta}, 0, text('mtime')))
+                    self.assertLessEqual(page.found, {'h2', 'table', 'tbody', 'tr', 'td', 'a', 'br', 'style', 'href', 'target'})
+                    names = ['name', 'filename', 'alias', 'hash', 'tag', 'mtime'] + ([] if start else ['id'])
+                    names += {'Model': list(meta[:3]), 'Lora': ['user', *meta[3:]], 'Style': ['description']}.get(title, [])
+                    self.assertEqual([name for name in names if text(name) not in page.shown], [])
+
+    def test_details_of_odd_metadata(self):
+        item = SimpleNamespace(name='x', filename='x', tags=None)
+        for title, info, meta in (('Lora', {'tags': None}, {}), ('Lora', {'tags': 'one two', 'nsfw': True, 'id': 1}, {}), ('Model', {}, {'sd_merge_models': None}), ('Model', {}, {'sd_merge_models': {'a': 1}})):
+            with self.subTest(info=info, meta=meta):
+                self.assertIn('</table>', ui_extra_networks.details_html(title, item, info, meta, 0, ''))
 
     def test_buttons_act_on_the_item_that_is_shown(self):
         for name in ('one', 'two'):

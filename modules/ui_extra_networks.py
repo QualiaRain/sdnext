@@ -776,6 +776,70 @@ def get_pages(title: str | None = None):
     return pages
 
 
+def details_html(title: str, item: SimpleNamespace, info: dict, meta: dict, size: int, mtime) -> str:
+    """table in the details of a network: names, tags and metadata come from files that others made, so each value is shown as text"""
+    def row(name: str, value):
+        return f'<tr><td>{name}</td><td>{html.escape(str(value))}</td></tr>'
+
+    def words(tags):
+        if isinstance(tags, dict):
+            return ' '.join(f'{k}:{v}' for k, v in tags.items())
+        return ' '.join(str(tag) for tag in tags) if isinstance(tags, list) else tags or ''
+
+    if item.name.startswith('Diffusers'):
+        repo = html.escape(item.name.replace('Diffusers/', ''))
+        url = f'<a href="https://huggingface.co/{repo}" target="_blank">https://huggingface.co/models/{repo}</a>'
+    elif info.get('id', None) is not None:
+        url = html.escape(f'civitai.{"red" if info.get("nsfw", False) else "com"}/models/{info["id"]}')
+        url = f'<a href="https://{url}" target="_blank">{url}</a>'
+    else:
+        url = 'N/A'
+    rows = [
+        row('Type', title),
+        row('Alias', getattr(item, 'alias', 'N/A')),
+        row('Filename', item.filename),
+        row('Hash', getattr(item, 'hash', 'N/A')),
+        row('Size', f'{round(size/1024/1024, 2)} MB'),
+        row('Last modified', mtime),
+        f'<tr><td>Source URL</td><td>{url}</td></tr>',
+        row('Tags', words(getattr(item, 'tags', []))),
+        '<tr><td style="border-top: 1px solid var(--button-primary-border-color);"></td><td></td></tr>',
+    ]
+    if title == 'Lora':
+        rows += [
+            row('Model tags', words(getattr(item, 'tags', []))),
+            row('User tags', words(info.get('tags', []))),
+            row('Base model', meta.get('ss_sd_model_name', 'N/A')),
+            row('Resolution', meta.get('ss_resolution', 'N/A')),
+            row('Training images', meta.get('ss_num_train_images', 'N/A')),
+            row('Comment', meta.get('ss_training_comment', 'N/A')),
+        ]
+    if title == 'Model':
+        merge = len(meta.get('sd_merge_models', None) or [])
+        if merge > 0:
+            rows.append(row('Merge models', f'{merge} recipes'))
+        if meta.get('modelspec.architecture', None) is not None:
+            rows += [
+                row('Architecture', meta.get('modelspec.architecture', 'N/A')),
+                row('Title', meta.get('modelspec.title', 'N/A')),
+                row('Resolution', meta.get('modelspec.resolution', 'N/A')),
+            ]
+    if title == 'Style':
+        rows += [
+            row('Name', item.name),
+            row('Description', item.description),
+            row('Preview Embedded', item.preview.startswith('data:')),
+        ]
+    note = f'<br>Target filename: {html.escape(item.filename)}' if not os.path.exists(item.filename) else ''
+    return f'''
+        <h2 style="border-bottom: 1px solid var(--button-primary-border-color); margin: 0em 0px 1em 0 !important">{html.escape(item.name)}</h2>
+        <table style="width: 100%; line-height: 1.5em;"><tbody>
+            {"".join(rows)}
+        </tbody></table>
+        {note}
+    '''
+
+
 class ExtraNetworksUi:
     def __init__(self):
         self.tabname: str = None
@@ -1072,6 +1136,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 meta = json.loads(meta)
             except Exception:
                 meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
 
         if item.preview.startswith('data:'):
             b64str = item.preview.split(',',1)[1]
@@ -1086,82 +1152,13 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
 
         _geninfo, thumb = images.read_info_from_image(img)
 
-        lora = ''
-        model = ''
-        style = ''
-        note = ''
-        if item.filename is not None and not os.path.exists(item.filename):
-            note = f'<br>Target filename: {item.filename}'
-        if page.title == 'Model':
-            merge = len(list(meta.get('sd_merge_models', {})))
-            if merge > 0:
-                model += f'<tr><td>Merge models</td><td>{merge} recipes</td></tr>'
-            if meta.get('modelspec.architecture', None) is not None:
-                model += f'''
-                    <tr><td>Architecture</td><td>{meta.get('modelspec.architecture', 'N/A')}</td></tr>
-                    <tr><td>Title</td><td>{meta.get('modelspec.title', 'N/A')}</td></tr>
-                    <tr><td>Resolution</td><td>{meta.get('modelspec.resolution', 'N/A')}</td></tr>
-                '''
-        tags = None
-        if page.title == 'Lora':
-            try:
-                tags = getattr(item, 'tags', {})
-                tags = [f'{name}:{tags[name]}' for i, name in enumerate(tags)]
-                tags = ' '.join(tags)
-            except Exception:
-                tags = ''
-            try:
-                triggers = ' '.join(info.get('tags', []))
-            except Exception:
-                triggers = ''
-            lora = f'''
-                <tr><td>Model tags</td><td>{tags}</td></tr>
-                <tr><td>User tags</td><td>{triggers}</td></tr>
-                <tr><td>Base model</td><td>{meta.get('ss_sd_model_name', 'N/A')}</td></tr>
-                <tr><td>Resolution</td><td>{meta.get('ss_resolution', 'N/A')}</td></tr>
-                <tr><td>Training images</td><td>{meta.get('ss_num_train_images', 'N/A')}</td></tr>
-                <tr><td>Comment</td><td>{meta.get('ss_training_comment', 'N/A')}</td></tr>
-            '''
-        if page.title == 'Style':
+        if is_style:
             description = item.description
             prompt = item.prompt
             negative = item.negative
             parameters = item.extra
             wildcards = item.wildcards
-            style = f'''
-                <tr><td>Name</td><td>{item.name}</td></tr>
-                <tr><td>Description</td><td>{item.description}</td></tr>
-                <tr><td>Preview Embedded</td><td>{item.preview.startswith('data:')}</td></tr>
-            '''
-        if tags is None:
-            tags = getattr(item, 'tags', [])
-            tags = ' '.join(tags) if isinstance(tags, list) else tags
-        if item.name.startswith('Diffusers'):
-            url = item.name.replace('Diffusers/', '')
-            url = f'<a href="https://huggingface.co/{url}" target="_blank">https://huggingface.co/models/{url}</a>'
-        else:
-            info_id = info.get('id', None)
-            nsfw = info.get('nsfw', False) if info_id is not None else False
-            tld = "red" if nsfw else "com"
-            url = f'<a href="https://civitai.{tld}/models/{info_id}" target="_blank">civitai.{tld}/models/{info_id}</a>' if info_id is not None else 'N/A'
-        text = f'''
-            <h2 style="border-bottom: 1px solid var(--button-primary-border-color); margin: 0em 0px 1em 0 !important">{item.name}</h2>
-            <table style="width: 100%; line-height: 1.5em;"><tbody>
-                <tr><td>Type</td><td>{page.title}</td></tr>
-                <tr><td>Alias</td><td>{getattr(item, 'alias', 'N/A')}</td></tr>
-                <tr><td>Filename</td><td>{item.filename}</td></tr>
-                <tr><td>Hash</td><td>{getattr(item, 'hash', 'N/A')}</td></tr>
-                <tr><td>Size</td><td>{round(stat_size/1024/1024, 2)} MB</td></tr>
-                <tr><td>Last modified</td><td>{stat_mtime}</td></tr>
-                <tr><td>Source URL</td><td>{url}</td></tr>
-                <tr><td>Tags</td><td>{tags}</td></tr>
-                <tr><td style="border-top: 1px solid var(--button-primary-border-color);"></td><td></td></tr>
-                {lora}
-                {model}
-                {style}
-            </tbody></table>
-            {note}
-        '''
+        text = details_html(page.title, item, info, meta, stat_size, stat_mtime)
         return [
             text, # gr.html
             img, # gr.image
