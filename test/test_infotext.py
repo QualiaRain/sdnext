@@ -128,3 +128,27 @@ class TestInfotext(unittest.TestCase):
     def test_prompt_and_template_parameter_precedence(self):
         parsed = infotext.parse('"a poster"\nNegative prompt: blurry\nSteps: 20, Prompt: 640x480, Template: "draft, revision two"')
         self.assertEqual(parsed, {'Prompt': '"a poster"', 'Negative prompt': 'blurry', 'Steps': 20, 'Template': 'draft, revision two'})
+
+    def test_pasted_styles_give_the_same_prompt(self):
+        from modules import extra_networks, styles  # pylint: disable=import-outside-toplevel
+        from modules import generation_parameters_copypaste as copypaste  # pylint: disable=import-outside-toplevel
+
+        database = styles.StyleDatabase.__new__(styles.StyleDatabase)
+        database.no_style = styles.Style('None')
+        database.styles = {name: styles.Style(name, prompt=text) for name, text in (
+            ('append', 'film grain,'), ('wrap', 'photo of {prompt}, film'), ('network', 'film <lora:grain:0.5>'),
+        )}
+
+        def generate(prompt, names):
+            p = SimpleNamespace(all_templates=None, all_negative_templates=None, batch_size=1, extra_generation_params={})
+            prompts, _ = database.apply_styles_to_prompts([prompt], [''], names, [7], p=p)
+            return extra_networks.parse_prompts(prompts), p.all_templates[0] # the prompt is recorded without its network tags
+
+        with patch.object(copypaste.shared, 'prompt_styles', database):
+            for names in (['append'], ['wrap'], ['network'], ['wrap', 'append']):
+                for prompt in ('', 'cat', 'cat,', 'cat ,', 'cat,, ', 'cat <lora:x:1>', 'cat <lora:x:1>, ', '<lora:x:1> cat,', 'a {red|blue} cat,'):
+                    with self.subTest(names=names, prompt=prompt):
+                        generated, template = generate(prompt, names)
+                        parsed = infotext.parse(f'{generated[0][0]}\nNegative prompt: \nTemplate: {template}\nSteps: 20, Seed: 7, Styles: {"; ".join(names)}')
+                        copypaste.paste_styles_once(parsed, ['Styles', 'Template'])
+                        self.assertEqual(generate(parsed['Template'], names)[0], generated)

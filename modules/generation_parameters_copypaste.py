@@ -269,13 +269,25 @@ def create_override_settings_dict(text_pairs):
     return res
 
 
+def select_typed_prompt(options, texts, wildcards, seed, recorded):
+    """The option that gives the recorded prompt when the styles are applied to it as apply_styles_to_prompts does, else the first one."""
+    from modules.extra_networks import parse_prompt
+    from modules.styles import apply_curly_braces_to_prompt, apply_styles_to_prompt, apply_wildcards_to_prompt
+    seed = seed if isinstance(seed, int) else -1 # the choices of curly braces and wildcards follow the recorded seed
+    prompts = [apply_wildcards_to_prompt(apply_styles_to_prompt(apply_curly_braces_to_prompt(x, seed), texts), wildcards, seed, silent=True) for x in options]
+    for candidates in (prompts, [parse_prompt(x)[0] for x in prompts]): # a positive prompt is recorded without its network tags and without commas at its ends
+        for option, prompt in zip(options, candidates, strict=True):
+            if prompt.strip() == (recorded or ''):
+                return option
+    return options[0]
+
+
 def paste_styles_once(params, keys):
     """The Template lines of a styled image hold the prompt as typed followed by the text of its styles, and the Styles box applies those styles again on generate.
     Paste the prompt as typed when every style is known and its text matches, so the styles apply once as when the image was made; otherwise paste the Template without the Styles."""
     styles = params.get('Styles', None)
     if not isinstance(styles, str) or len(styles.strip()) == 0 or 'Styles' not in keys or should_skip('Styles'):
         return
-    from modules.styles import apply_styles_to_prompt
     names = [x.strip() for x in styles.split(';') if x.strip()] if (';' in styles or styles.strip() in shared.prompt_styles.styles) else [x.strip() for x in styles.split(',')] # as the Styles box is filled below
     found = [shared.prompt_styles.styles.get(name, None) for name in names]
     stripped = {}
@@ -294,8 +306,7 @@ def paste_styles_once(params, keys):
             break
         typed = template[:len(template) - len(suffix)]
         if len(suffix) > 0 and typed.endswith(', '): # the separator before the style text, which also stands for a comma typed at the end; images made before it was added have none
-            options = (typed[:-2], typed[:-1], typed)
-            typed = next((x for x in options if apply_styles_to_prompt(x, texts).strip() == params.get(prompt_key, None)), options[0]) # the one that gives the recorded prompt
+            typed = select_typed_prompt((typed[:-2], typed[:-1], typed), texts, [style.wildcards for style in found], params.get('Seed', None), params.get(prompt_key, None))
         stripped[template_key] = typed
     if stripped is None: # a style that is missing or changed since: its text stays in the prompt once and the box stays empty
         log.debug(f'Paste styles: styles="{styles}" template text does not match, styles not selected')
