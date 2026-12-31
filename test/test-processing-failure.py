@@ -248,7 +248,7 @@ def call_v1(route: str, mode: str | None = None, n_iter: int = 1, preview: bool 
             Image.new('RGB', (64, 64), (0, 255, 0)).save(buf, format='PNG')
             res = api.post_img2img(models.ReqImg2Img(**common, init_images=[base64.b64encode(buf.getvalue()).decode()], denoising_strength=0.5))
         out = {'code': 200, 'images': len(res.images or [])}
-        if hasattr(res, 'error'):
+        if 'error' in res.model_dump(): # as the routes answer: clients test for the key
             out['error'] = res.error
         return out
     except HTTPException as e:
@@ -374,7 +374,7 @@ def test_failed_decode_returns_the_ondemand_component():
 
 def test_v1_txt2img_model_not_loaded_answers_500():
     control = call_v1_with_model_load('txt2img', StubPipeline('ok', preview=False))
-    assert control == {'code': 200, 'images': 1, 'error': None}, f'loadable checkpoint control failed: {control}'
+    assert control == {'code': 200, 'images': 1}, f'loadable checkpoint control failed: {control}'
     out = call_v1_with_model_load('txt2img', None)
     assert out == {'code': 500, 'detail': 'model not loaded'}, out
     return True
@@ -409,19 +409,19 @@ def test_v1_control_failed_pass_answers_500_with_the_message():
 
 def test_v1_control_success_answers_200():
     out = call_v1('control', 'ok')
-    assert out['code'] == 200 and out['images'] == 1 and out.get('error') is None, out
+    assert out['code'] == 200 and out['images'] == 1 and 'error' not in out, out
     return True
 
 
 def test_v1_txt2img_success_answers_200():
     out = call_v1('txt2img', 'ok')
-    assert out['code'] == 200 and out['images'] == 1 and out.get('error') is None, out
+    assert out['code'] == 200 and out['images'] == 1 and 'error' not in out, out
     return True
 
 
 def test_v1_txt2img_user_interrupt_answers_200_with_the_preview():
     out = call_v1('txt2img', 'interrupt', preview=True)
-    assert out['code'] == 200 and out['images'] == 1 and out.get('error') is None, f'an interrupt is not a failure: {out}'
+    assert out['code'] == 200 and out['images'] == 1 and 'error' not in out, f'an interrupt is not a failure: {out}'
     return True
 
 
