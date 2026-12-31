@@ -659,6 +659,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
         t2 = time.time()
         timer.process.add('process', t2 - t1, include_total=False)
 
+        p.network_data = None if initial_network_data is None else defaultdict(list, {k: list(v) for k, v in initial_network_data.items()}) # the next run of the same request, such as a control input or a tile, starts without the tags of this one's refiner prompt
         p.color_corrections = None
         index_of_first_image = 0
         _return_grid = get_opt(p, 'return_grid')
