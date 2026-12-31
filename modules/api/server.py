@@ -186,6 +186,8 @@ def get_history(req: models.ReqHistory = Depends()):
 
 def get_storage(req: models.ReqStorage = Depends()):
     from modules.storage import check_storage
+    if req.folder and '\x00' in req.folder: # no folder has such a name, and resolving it raises
+        raise HTTPException(status_code=400, detail="invalid folder path")
     res = check_storage(folders=req.folder,
                         types=req.types.split(',') if req.types else None,
                         silent=True,

@@ -310,6 +310,8 @@ class APIVideo:
         from starlette.responses import FileResponse
         if not file or not file.strip():
             raise HTTPException(status_code=400, detail="file path is required")
+        if '\x00' in file: # no file has such a name, and resolving it raises
+            raise HTTPException(status_code=400, detail="invalid file path")
         root = Path(resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_video)).resolve()
         target = Path(file).resolve()
         if root not in target.parents:

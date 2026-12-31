@@ -39,6 +39,17 @@ class TestAPICommandFlags(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(properties['data_dir']['type'], 'string')
 
 
+class TestAPINullByte(unittest.TestCase):
+    def test_name_with_a_null_byte_is_a_client_error(self):
+        from threading import Lock
+        from modules.api.video import APIVideo
+
+        for call in (lambda: APIVideo(Lock()).get_video_file('a\0b.mp4'), lambda: server.get_storage(models.ReqStorage(folder='a\0b'))):
+            with self.subTest(call=call), self.assertRaises(HTTPException) as caught:
+                call()
+            self.assertEqual(caught.exception.status_code, 400)
+
+
 class TestAPILog(unittest.IsolatedAsyncioTestCase):
     path = '/sdapi/v1/log'
 
