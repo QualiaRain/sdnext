@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from modules import progress, shared
+from modules import processing_helpers, progress, shared
 from modules.api import control as api_control, helpers
 from modules.chat import artifacts, commands, db
 from modules.concurrency import get_executor
@@ -681,6 +681,8 @@ def _schedule_chat_operation(result: dict[str, Any]):
             name: value for name, value in _decode_images(arguments).items()
             if name not in {'send_images', 'save_images'}
         }
+        if 'sampler_name' in scheduler_arguments: # the task runs the pipeline, which takes the index of the sampler as the control endpoint passes it
+            scheduler_arguments['sampler_index'] = processing_helpers.get_sampler_index(scheduler_arguments.pop('sampler_name'))
         response = next(scheduler.enqueue_control_request(**scheduler_arguments))
         text = response[2]
     elif descriptor.get('path') == '/sdapi/v1/video':

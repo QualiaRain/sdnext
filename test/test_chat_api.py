@@ -20,7 +20,7 @@ from PIL.PngImagePlugin import PngInfo
 from modules.chat import artifacts, commands
 from modules.chat import api as chat_api
 from modules.chat import db
-from modules import images, progress, shared
+from modules import images, progress, sd_samplers, shared
 from modules.api import options as options_api
 from modules.image.save import save_image_to_file
 
@@ -1599,6 +1599,7 @@ class TestChatApiRegistration(unittest.TestCase):
         return base64.b64encode(buffer.getvalue()).decode('ascii')
 
     def test_schedule_dispatches_image_request_to_scheduler(self):
+        sd_samplers.list_samplers()
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = os.path.join(temp_dir, 'chat.db')
             with patch.object(db, '_db_path', return_value=db_path), \
@@ -1607,6 +1608,7 @@ class TestChatApiRegistration(unittest.TestCase):
                     )) as enqueue:
                 session = chat_api.create_session(chat_api.ReqSessionCreate(context='image'))
                 chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
+                chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='set sampler_name Euler a'))
                 submission = chat_api.post_message(
                     session['id'],
                     chat_api.ReqChatMessage(content='schedule', image=self.encoded_image()),
@@ -1618,6 +1620,8 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertNotIn('send_images', enqueue.call_args.kwargs)
         self.assertNotIn('save_images', enqueue.call_args.kwargs)
         self.assertEqual([image.size for image in enqueue.call_args.kwargs['inputs']], [(4, 3)]) # decoded, as the control endpoint does
+        self.assertEqual(sd_samplers.samplers[enqueue.call_args.kwargs['sampler_index']].name, 'Euler a')
+        self.assertNotIn('sampler_name', enqueue.call_args.kwargs)
 
     def test_schedule_never_reads_the_file_an_image_names(self):
         for context in ('image', 'video'):
