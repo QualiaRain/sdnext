@@ -91,6 +91,13 @@ def listing_lines(folder: str, files):
         file = f[n:] if f.startswith(root) else os.path.relpath(f, folder) # files_cache paths are normalized and below abspath(folder), where the slice equals relpath
         yield prefix + quote(file)
 
+def listed_folder(folder: str):
+    """Check the folder a request names and return it by that name when the listing reads the same folder by it: the page finds the thumbnails it caches by the name it sent"""
+    from modules.api import helpers
+    requested = folder if os.path.isdir(folder) else unquote(folder).replace('%3A', ':') # as given first, as in the path check
+    folder = helpers.validate_path(folder, allowed_folder=True) # containment
+    return requested if str(Path(files_cache.real_path(requested) or folder).resolve()) == folder else folder
+
 ### api definitions
 
 def register_api(api): # register api
@@ -293,8 +300,7 @@ def register_api(api): # register api
     async def ht_files(folder: str):
         try:
             t0 = time.time()
-            from modules.api import helpers
-            folder = helpers.validate_path(folder, allowed_folder=True)
+            folder = listed_folder(folder)
             lines = await run_in_threadpool(lambda: list(listing_lines(folder, files_cache.directory_files(folder, recursive=True))))
             t1 = time.time()
             log.debug(f'Gallery: type=ht folder="{folder}" files={len(lines)} time={t1-t0:.3f}')
@@ -321,12 +327,7 @@ def register_api(api): # register api
             return
         try:
             await manager.connect(ws)
-            folder = await ws.receive_text()
-            from modules.api import helpers
-            requested = folder if os.path.isdir(folder) else unquote(folder).replace('%3A', ':') # as given first, as in the path check
-            folder = helpers.validate_path(folder, allowed_folder=True) # containment, same as the http variant
-            if str(Path(files_cache.real_path(requested) or folder).resolve()) == folder: # the listing reads the same folder by the name the page sent: the page finds the thumbnails it caches by that name
-                folder = requested
+            folder = listed_folder(await ws.receive_text())
             t0 = time.time()
             numFiles = 0
             files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile

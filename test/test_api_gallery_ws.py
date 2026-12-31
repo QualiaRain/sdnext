@@ -131,6 +131,15 @@ class TestAPIGalleryWS(unittest.TestCase):
         self.link('linked', self.gallery_dir)
         self.assertEqual(self.list_folder('linked'), ['linked##F##image.png'])
 
+    def test_http_lists_the_folder_as_the_ws_does(self):
+        # the page falls back to http and caches the thumbnails by the same folder name
+        self.link('linked too', self.gallery_dir)
+        for name in ('gallery', 'linked too', self.gallery_dir):
+            with self.subTest(name=name.replace(str(self.working_dir), '')):
+                self.assertEqual(self.client.get(self.ws_path, params={'folder': name}).json(), self.list_folder(name))
+        self.assertEqual(self.client.get(self.ws_path, params={'folder': 'gallery'}).json(), ['gallery##F##image.png'])
+        self.assertEqual(self.client.get(self.ws_path, params={'folder': str(self.private_dir)}).json(), [])
+
     def test_ws_lists_the_folder_with_a_percent_name(self):
         # the page sends plain names; an encoded one is still decoded when no folder has it
         for name in ('a b', 'a%20b'):
