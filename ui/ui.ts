@@ -104,10 +104,11 @@ function extract_image_from_gallery(gallery) {
   return [gallery[index]];
 }
 
-function send_to_kanvas(gallery) {
-  const [image] = extract_image_from_gallery(gallery);
-  log('sendToKanvas', image);
-  if (window.loadFromURL && image && image.data) window.loadFromURL(image.data);
+function send_to_kanvas(source) {
+  const [image] = Array.isArray(source) ? extract_image_from_gallery(source) : [source]; // the input image of a tab is its data
+  const data = image?.data || image;
+  log('sendToKanvas', String(data).slice(0, 100));
+  if (window.loadFromURL && data) window.loadFromURL(data);
 }
 
 export async function setTheme(val, old) {

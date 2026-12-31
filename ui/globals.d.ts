@@ -81,7 +81,7 @@ declare global {
     set_theme?: (theme: string) => void; // ui/ui.ts
     selected_gallery_index?: (tabname?: string) => number; // ui/ui.ts
     selected_gallery_files?: (...args: unknown[]) => unknown[]; // ui/ui.ts
-    send_to_kanvas?: (gallery: { data?: string }[]) => void; // ui/ui.ts
+    send_to_kanvas?: (source: { data?: string }[] | { data?: string } | string | null) => void; // ui/ui.ts
     submit?: (...args: unknown[]) => unknown[]; // ui/ui.ts
     submit_caption?: (...args: unknown[]) => unknown[]; // ui/ui.ts
     submit_control?: (...args: unknown[]) => unknown[]; // ui/ui.ts
