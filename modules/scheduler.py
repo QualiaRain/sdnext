@@ -8,7 +8,7 @@ import mimetypes
 import os
 import tempfile
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 
 from modules import scheduler_db
 from modules.logger import log
@@ -415,8 +415,12 @@ def _execute_control_task(task):
     parameters = task['parameters']
     from modules.control.run import control_run
     from modules import timer
+    from modules.gr_tempdir import upload_folder
 
-    with tempfile.TemporaryDirectory(prefix=f'sdnext-scheduler-{task["id"]}-') as media_dir:
+    uploads = upload_folder()
+    with suppress(OSError): # a folder that cannot be made or written stops only the grading file, not the task
+        os.makedirs(uploads, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f'sdnext-scheduler-{task["id"]}-', dir=uploads if os.access(uploads, os.W_OK) else None) as media_dir: # the media stored with the task are uploads: the grading opens its file only from there or the allowed folders
         signature = inspect.signature(control_run)
         named = _decode_value(parameters['control'], blobs, media_dir=media_dir)
         args = []

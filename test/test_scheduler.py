@@ -210,6 +210,40 @@ class TestSchedulerSerialization(unittest.TestCase):
         self.assertEqual({key: getattr(original, key) for key in scheduler._model_option_keys}, {key: f'original-{key}' for key in scheduler._model_option_keys}) # pylint: disable=protected-access
         self.assertTrue(original.samples_save)
 
+    def test_stored_grading_lut_is_an_upload_when_the_task_runs(self):
+        from modules import shared
+        from modules.gr_tempdir import check_input_file
+
+        def control_run(grading_lut_file=''):
+            opened.append((os.path.basename(grading_lut_file), check_input_file(grading_lut_file)))
+            yield ([SimpleNamespace(already_saved_as='/tmp/output.png')], None, '', None, [])
+
+        opened = []
+        blobs = []
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, GRADIO_TEMP_DIR=os.path.join(root, 'uploads')):
+            source_path = os.path.join(root, 'film.cube')
+            with open(source_path, 'wb') as source:
+                source.write(b'LUT_3D_SIZE 2')
+            parameters = _encode_value({'grading_lut_file': SimpleNamespace(name=source_path, orig_name='film.cube')}, blobs)
+            with patch.dict(sys.modules, {'modules.control.run': SimpleNamespace(control_run=control_run)}), \
+                    patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[])), \
+                    patch.object(scheduler.scheduler_db, 'update_results', return_value=True):
+                scheduler._execute_task({'id': 7, 'image_blobs': blobs, 'parameters': {'control': parameters}}) # pylint: disable=protected-access
+            self.assertEqual(os.listdir(os.path.join(root, 'uploads')), [])
+        self.assertEqual(opened, [('0-film.cube', True)])
+
+    def test_task_runs_without_a_usable_upload_folder(self):
+        def control_run(prompt=''):
+            prompts.append(prompt)
+            yield ([SimpleNamespace(already_saved_as='/tmp/output.png')], None, '', None, [])
+
+        prompts = []
+        with tempfile.NamedTemporaryFile() as file, patch.dict(os.environ, GRADIO_TEMP_DIR=os.path.join(file.name, 'uploads')), \
+                patch.dict(sys.modules, {'modules.control.run': SimpleNamespace(control_run=control_run)}), \
+                patch.object(scheduler.scheduler_db, 'update_results', return_value=True):
+            scheduler._execute_task({'id': 8, 'image_blobs': [], 'parameters': {'control': {'prompt': 'cat'}}}) # pylint: disable=protected-access
+        self.assertEqual(prompts, ['cat'])
+
     def test_execute_task_persists_process_stats_and_infotexts(self):
         from modules import timer
 

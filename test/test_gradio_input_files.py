@@ -126,6 +126,15 @@ class TestGradioInputFiles(unittest.TestCase):
         ui_control_helpers.select_input('Kanvas', 2, None, None, None, drawing, drawing)
         self.assertTrue(all(isinstance(x, Image.Image) for x in [*ui_control_helpers.input_source, *ui_control_helpers.input_init]))
 
+    def test_grading_lut_named_in_a_request(self):
+        from modules import processing_grading
+        for folder in (self.uploads / 'hash', self.allowed, self.outside):
+            path = folder / 'film.cube'
+            path.write_text('LUT_3D_SIZE 2', encoding='utf8')
+            with self.subTest(folder=folder.name), patch.object(processing_grading, '_ensure_pillow_lut') as pillow_lut:
+                processing_grading._apply_lut(Image.new('RGB', (4, 4)), str(path), 1.0) # pylint: disable=protected-access
+                self.assertEqual(pillow_lut.return_value.load_cube_file.called, folder != self.outside)
+
 
 if __name__ == '__main__':
     unittest.main()
