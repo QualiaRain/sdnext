@@ -51,33 +51,35 @@ def batch_tag(label: str, tag_fn, batch_files, batch_folder, batch_str, save_out
     from modules.call_queue import SideJob
     job = SideJob(f'{label} Batch') # beside a running request the job state is that request's: this call writes its History entries only
     results = []
-    if start is not None:
-        start()
+    try:
+        if start is not None:
+            start()
 
-    pbar = rp.Progress(rp.TextColumn(f'[cyan]{label}:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=console)
-    with pbar:
-        task = pbar.add_task(total=len(image_files), description='starting...')
-        for file in image_files:
-            file_name = os.path.basename(file)
-            pbar.update(task, advance=1, description=file_name)
-            try:
-                if shared.state.interrupted:
-                    log.info(f'{label} batch: interrupted')
-                    break
-                image = Image.open(file)
-                tags_str = tag_fn(image, **(kwargs or {}))
-                if save_output:
-                    from modules.caption import tagger
-                    tagger.save_tags_to_file(Path(file), tags_str, save_append)
-                results.append(f'{file_name}: {tags_str[:100]}...' if len(tags_str) > 100 else f'{file_name}: {tags_str}')
-            except Exception as e: # pylint: disable=broad-exception-caught
-                log.error(f'{label} batch: file="{file}" error={e}')
-                results.append(f'{file_name}: ERROR - {e}')
+        pbar = rp.Progress(rp.TextColumn(f'[cyan]{label}:'), rp.BarColumn(), rp.MofNCompleteColumn(), rp.TaskProgressColumn(), rp.TimeRemainingColumn(), rp.TimeElapsedColumn(), rp.TextColumn('[cyan]{task.description}'), console=console)
+        with pbar:
+            task = pbar.add_task(total=len(image_files), description='starting...')
+            for file in image_files:
+                file_name = os.path.basename(file)
+                pbar.update(task, advance=1, description=file_name)
+                try:
+                    if shared.state.interrupted:
+                        log.info(f'{label} batch: interrupted')
+                        break
+                    image = Image.open(file)
+                    tags_str = tag_fn(image, **(kwargs or {}))
+                    if save_output:
+                        from modules.caption import tagger
+                        tagger.save_tags_to_file(Path(file), tags_str, save_append)
+                    results.append(f'{file_name}: {tags_str[:100]}...' if len(tags_str) > 100 else f'{file_name}: {tags_str}')
+                except Exception as e: # pylint: disable=broad-exception-caught
+                    log.error(f'{label} batch: file="{file}" error={e}')
+                    results.append(f'{file_name}: ERROR - {e}')
 
-    if stop is not None:
-        stop()
-    elapsed = time.time() - t0
-    log.info(f'{label} batch: complete images={len(results)} time={elapsed:.1f}s')
-    job.end()
+        if stop is not None:
+            stop()
+        elapsed = time.time() - t0
+        log.info(f'{label} batch: complete images={len(results)} time={elapsed:.1f}s')
+    finally: # also when the model fails to start or stop: an open job reads as running until the next one begins
+        job.end()
 
     return '\n'.join(results)
