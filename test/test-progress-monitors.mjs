@@ -230,3 +230,35 @@ test('the gallery tab reads the images of its own gallery only', () => {
   const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/result.png'], gallery_gallery: ['http://127.0.0.1:7860/file=/out/opened.png'] });
   assert.deepEqual(read('gallery'), [['/out/opened.png'], -1]); // with the results of other tabs the server shows those in the gallery tab, and its next delete removes their files
 });
+
+// ui/script.ts: the hotkeys
+
+const scriptCode = transformSync(readFileSync(new URL('../ui/script.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code;
+
+test('a held key presses the delete button once', () => {
+  const listeners = {};
+  let clicks = 0;
+  const button = { id: 'delete_txt2img', nodeName: 'BUTTON', click: () => { clicks += 1; } };
+  const tab = { style: {}, querySelector: (selector) => (selector === 'button[id^=delete_]' ? button : null) };
+  const document = {
+    addEventListener: (name, callback) => { listeners[name] = callback; },
+    getElementsByTagName: () => ({ item: () => null }),
+    querySelector: () => tab,
+    querySelectorAll: () => [tab],
+  };
+  vm.runInNewContext(scriptCode, { module: { exports: {} }, window: {}, document, require: () => ({ log() {}, debug() {}, error() {}, timer() {} }) });
+  const press = (key, state) => {
+    let prevented = false;
+    listeners.keydown({ key, ctrlKey: false, repeat: false, target: {}, preventDefault: () => { prevented = true; }, ...state });
+    return prevented;
+  };
+  assert.equal(press('d', { ctrlKey: true }), true);
+  assert.equal(clicks, 1);
+  for (let i = 0; i < 3; i++) assert.equal(press('d', { ctrlKey: true, repeat: true }), true); // the browser has its own action for the key
+  assert.equal(clicks, 1);
+  assert.equal(press('d', { ctrlKey: true }), true);
+  assert.equal(clicks, 2);
+  assert.equal(press('Enter', { target: button }), false); // the browser clicks the button in focus
+  assert.equal(press('Enter', { target: button, repeat: true }), true);
+  assert.equal(press('Enter', { repeat: true }), false);
+});

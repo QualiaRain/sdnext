@@ -203,7 +203,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'n' && e.ctrlKey) selectHotKeyElement(e, 'button[id$=_extra_networks_btn]');
   if (e.key === 's' && e.ctrlKey) selectHotKeyElement(e, 'button[id^=save_]');
   if (e.key === 'Insert' && e.ctrlKey) selectHotKeyElement(e, 'button[id^=save_]');
-  if (e.key === 'd' && e.ctrlKey) selectHotKeyElement(e, 'button[id^=delete_]');
+  if (e.key === 'd' && e.ctrlKey && !e.repeat) selectHotKeyElement(e, 'button[id^=delete_]');
+  if (e.repeat && ((e.key === 'd' && e.ctrlKey) || (e.key === 'Enter' && (e.target as HTMLElement).id?.startsWith('delete_')))) e.preventDefault(); // a held key deletes once
 });
 
 function getSortableCellValue(cell, sortType) {
