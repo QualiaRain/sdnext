@@ -1996,9 +1996,11 @@ class VQA:
         finally:
             shared.opts.caption_offload = orig_offload
             self._batch_thread = None
-            offload_aux('vqa')
-            devices.torch_gc(force=True, reason='vqa batch')
-        job.end()
+            try:
+                offload_aux('vqa')
+                devices.torch_gc(force=True, reason='vqa batch')
+            finally: # also when the batch or the offload raises: an open job reads as running until the next one begins
+                job.end()
         return '\n\n'.join(prompts)
 
 

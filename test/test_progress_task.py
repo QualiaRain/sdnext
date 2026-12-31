@@ -8,7 +8,7 @@ from PIL import Image
 import torch
 
 from modules import progress, scheduler, sd_offload, sd_offload_aux, sd_offload_group
-from modules.caption import openclip
+from modules.caption import openclip, vqa
 
 
 class TestProgressTask(unittest.TestCase):
@@ -120,6 +120,22 @@ class TestProgressTask(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(RuntimeError, 'no memory'):
                         openclip.caption_batch([SimpleNamespace(name=str(file))], None, '', 'clip', 'blip', 'fast', False, False, False)
+                    self.assertTrue(progress.shared.state.ended)
+                    self.assertEqual(progress.shared.state.job_count, 0)
+
+    def test_vlm_batch_ends_its_job_when_the_batch_or_the_offload_fails(self):
+        with TemporaryDirectory() as folder:
+            file = Path(folder) / 'image.png'
+            Image.new('RGB', (8, 8)).save(file)
+            for target, name in ((vqa.BatchWriter, 'close'), (vqa, 'offload_aux')):
+                captioner = vqa.VQA()
+                with (
+                    self.subTest(failing=name),
+                    patch.object(captioner, 'caption', return_value='a square'),
+                    patch.object(target, name, side_effect=RuntimeError('no memory')),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, 'no memory'):
+                        captioner.batch('model', None, [SimpleNamespace(name=str(file))], None, '', '', '', True, False, False, False)
                     self.assertTrue(progress.shared.state.ended)
                     self.assertEqual(progress.shared.state.job_count, 0)
 
