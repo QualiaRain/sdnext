@@ -125,6 +125,27 @@ class TestImageSave(unittest.TestCase):
                 self.assertTrue(path.with_suffix(f'.{extension}').is_file())
                 self.assertIn(f'method={method} ', ' '.join(str(call.args[0]) for call in info.call_args_list))
 
+    def test_save_button_keeps_the_text_of_each_image(self):
+        import zipfile
+        from modules import shared, ui_common
+        options = {'outdir_samples': '', 'directories_filename_pattern': 'folder', 'save_txt': True, 'samples_save_zip': True, 'save_selected_only': False}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source, target = Path(temp_dir) / 'source', Path(temp_dir) / 'save'
+            source.mkdir()
+            for extension in ('png', 'jpg'):
+                save.save_image_to_file(Image.new('RGB', (16, 16)), str(source / f'same.{extension}'), extension, exifinfo=f'text of {extension}', pnginfo={'parameters': f'text of {extension}'})
+            files = [{'name': str(source / f'same.{extension}')} for extension in ('png', 'jpg')]
+            expected = {'folder/same.png': None, 'folder/same.txt': 'text of png', 'folder/same-1.jpg': None, 'folder/same-1.txt': 'text of jpg'}
+            with patch.dict(shared.opts.data, {**options, 'outdir_save': str(target)}), patch.object(ui_common.paths, 'temp_dir', 'none'), patch('modules.gr_tempdir.check_tmp_file', return_value=True):
+                for _ in range(2): # the second save finds the files of the first one
+                    ui_common.save_files('{}', files, '', -1)
+                    self.assertEqual({path.relative_to(target).as_posix() for path in target.glob('folder/*')}, set(expected))
+                    with zipfile.ZipFile(target / 'images.zip') as archive:
+                        self.assertEqual(sorted(archive.namelist()), sorted(expected))
+                        for name, text in expected.items():
+                            if text is not None:
+                                self.assertEqual(archive.read(name).decode().strip(), text)
+
 
 if __name__ == '__main__':
     unittest.main()

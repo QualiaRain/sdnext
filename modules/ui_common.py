@@ -193,6 +193,12 @@ def save_files(js_data, files, html_info, index):
 
             self.n_iter = 1
             self.batch_size = 1
+
+    def name_taken(source, target):
+        if os.path.exists(target):
+            return not filecmp.cmp(source, target, shallow=False)
+        return shared.opts.save_txt and os.path.exists(f"{os.path.splitext(target)[0]}.txt") # the text of an image with another extension
+
     try:
         data = json.loads(js_data)
     except Exception:
@@ -235,7 +241,7 @@ def save_files(js_data, files, html_info, index):
             tgt_filename = os.path.join(destination, os.path.basename(fullfn))
             name, ext = os.path.splitext(os.path.basename(fullfn))
             number = 0
-            while os.path.exists(tgt_filename) and not filecmp.cmp(fullfn, tgt_filename, shallow=False): # another image of the same name was saved here before: both are kept
+            while name_taken(fullfn, tgt_filename): # another image of the same name was saved here before: both are kept
                 number += 1
                 tgt_filename = os.path.join(destination, f'{name}-{number}{ext}')
             relfn = os.path.relpath(tgt_filename, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))
