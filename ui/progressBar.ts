@@ -217,10 +217,10 @@ export function requestProgress(id_task = 'undefined', progressEl = null, galler
     renderTaskProgress();
 
     if (res.interrupted && res.active) {
-      debug('progress', { end: res, reason: 'interrupted' });
+      debug('progress', { res, reason: 'interrupted' });
       progressTasks.delete(progressKey);
       renderTaskProgress();
-      // leave the live preview as is, do not remove it
+      setTimeout(() => caller(id_task, -1), Math.max(window.opts.live_preview_refresh_period || 500, 500)); // leave the live preview as is, the poll that finds the task ended removes it
       return;
     }
     if (res.completed || (!res.active && (hasStarted || once))) {

@@ -98,3 +98,18 @@ test('remaining queued work is displayed after the active task completes', () =>
   monitor.reply('active', true, { completed: true });
   assert.match(monitor.button.innerText, /Queued/);
 });
+
+test('a stopped task is polled until it ends', () => {
+  const monitor = setup();
+  monitor.start('task');
+  monitor.reply('task', false, { active: true, job: 'Story' });
+  const timers = monitor.timers.length;
+  monitor.reply('task', false, { active: true, interrupted: true, job: 'Story' });
+  assert.equal(monitor.button.innerText, 'Generate');
+  assert.equal(monitor.timers.length, timers + 1);
+  assert.deepEqual(monitor.counts(), { notifications: 0, completions: 0 });
+  monitor.timers.at(-1)();
+  monitor.requests.at(-1).success({ completed: true });
+  assert.equal(monitor.storage.has('task'), false);
+  assert.deepEqual(monitor.counts(), { notifications: 1, completions: 1 });
+});
