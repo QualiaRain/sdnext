@@ -11504,7 +11504,7 @@ function selected_gallery_files(tabname) {
     if (tabname && tabname !== "gallery") allImages = allImages.filter((img) => isVisible(img));
     allImages = allImages.map((img) => {
       const fn = img.getAttribute("src") || "";
-      return fn.includes("file=") ? fn.split("file=")[1] : fn;
+      return fn.includes("file=") ? fn.slice(fn.indexOf("file=") + 5) : fn;
     });
   } catch (err) {
     error(`selected_gallery_files: ${err}`);
@@ -12359,6 +12359,15 @@ async function idbFolderCleanup(keepSet, folder, signal) {
     removals.forEach((entry) => {
       store.delete(entry);
     });
+  });
+}
+async function idbClearAll(signal) {
+  if (!db) return null;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(["thumbs"], "readwrite");
+    const props = { transaction, signal, resolve, reject };
+    configureTransactionAbort(props, null);
+    transaction.objectStore("thumbs").clear();
   });
 }
 var idbAdd = add;
@@ -14413,6 +14422,31 @@ function resetGalleryState(reason) {
   resetGallerySelection();
   return controller;
 }
+function clearCacheIfDisabled(browser_cache) {
+  if (browser_cache === false) {
+    log("thumbCacheCleanup", { disabled: true });
+    const controller = resetGalleryState("Clearing all thumbnails from cache");
+    maintenanceQueue.enqueue({
+      signal: controller.signal,
+      callback: async () => {
+        const t0 = performance.now();
+        const cb_clearMsg = showCleaningMsg(0, true);
+        await idbClearAll(controller.signal).then(() => {
+          log("thumbCacheCleanup", { time: Math.floor(performance.now() - t0) });
+          currentGalleryFolder = null;
+          updateStatusLine("Thumbnail cache cleared");
+        }).catch((e) => {
+          SimpleFunctionQueue.abortLogger("thumbCacheCleanup", e);
+        }).finally(async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 1e3);
+          });
+          cb_clearMsg();
+        });
+      }
+    });
+  }
+}
 function clearCache() {
   if (!currentGalleryFolder) return;
   const controller = resetGalleryState("Clearing folder thumbnails cache");
@@ -14773,6 +14807,7 @@ async function initGallery() {
   ].forEach((op) => {
     monitorOption(op, updateFolders);
   });
+  monitorOption("browser_cache", clearCacheIfDisabled);
   const t1 = performance.now();
   log("initGallery", Math.round(t1 - t0));
   timer("initGallery", t1 - t0);
