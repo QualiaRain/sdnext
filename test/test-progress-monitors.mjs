@@ -12,6 +12,7 @@ function setup() {
   const timers = [];
   const storage = new Map();
   const button = { style: {} };
+  const elements = { control_generate: button };
   let notifications = 0;
   let completions = 0;
   const root = { querySelectorAll: () => [] };
@@ -20,7 +21,7 @@ function setup() {
     window: { opts: {}, waitForUiReady: false },
     document: {
       hidden: false,
-      getElementById: (id) => (id === 'control_generate' ? button : null),
+      getElementById: (id) => elements[id] || null,
     },
     localStorage: {
       setItem: (key, value) => storage.set(key, value),
@@ -47,7 +48,7 @@ function setup() {
     assert.ok(request);
     request.success({ progress: 0, eta: 0, ...state });
   };
-  return { start, reply, button, storage, requests, timers, counts: () => ({ notifications, completions }) };
+  return { start, reply, button, elements, storage, requests, timers, counts: () => ({ notifications, completions }) };
 }
 
 test('queued monitors cannot overwrite the running task', () => {
@@ -112,4 +113,19 @@ test('a stopped task is polled until it ends', () => {
   monitor.requests.at(-1).success({ completed: true });
   assert.equal(monitor.storage.has('task'), false);
   assert.deepEqual(monitor.counts(), { notifications: 1, completions: 1 });
+});
+
+test('the last poll of a finished task keeps the performance summary', () => {
+  const monitor = setup();
+  monitor.elements['control-performance'] = { dataset: {} };
+  monitor.start('first');
+  monitor.reply('first', false, { active: true, job: 'Story' });
+  assert.match(monitor.elements['control-performance'].innerHTML, /State Active \| Job Story/);
+  monitor.elements['control-performance'] = { dataset: {}, innerHTML: 'summary' }; // the result of the run replaces the element
+  monitor.reply('first', false, { completed: true, job: 'Starting', textinfo: 'Starting' });
+  assert.equal(monitor.elements['control-performance'].innerHTML, 'summary');
+  monitor.start('second');
+  monitor.reply('second', false, { active: true, job: 'Story' });
+  monitor.reply('second', false, { completed: true, job: 'Starting', textinfo: 'Starting' }); // a run in another tab brings no summary
+  assert.equal(monitor.elements['control-performance'].innerHTML, '<p>⏱ State Completed');
 });

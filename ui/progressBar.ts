@@ -75,8 +75,8 @@ export function setProgress(res?: any) {
   } else {
     document.title = 'SD.Next';
   }
-  if (elPerf && res) {
-    const jobTxt = res.job && res.job !== '' ? ` | Job ${res.job}${res.textinfo ? `: ${res.textinfo}` : ''}` : '';
+  if (elPerf && res && !(res.completed && !elPerf.dataset.progress)) { // the summary of a finished run can arrive before its last poll: keep it
+    const jobTxt = !res.completed && res.job && res.job !== '' ? ` | Job ${res.job}${res.textinfo ? `: ${res.textinfo}` : ''}` : '';
     const batchTxt = res.batch > 0 ? ` | Batch ${res.batch}/${res.batches}` : '';
     const stepsTxt = res.step > 0 ? ` | Step ${res.step}/${res.steps}` : '';
     const progressTxt = res.progress > 0 ? ` | Progress ${Math.round(100.0 * res.progress)}%` : '';
@@ -86,6 +86,7 @@ export function setProgress(res?: any) {
     const startedTxt = res.job_time > 0 ? ` | Started ${new Date(res.job_time * 1000).toLocaleTimeString()}` : '';
     hint = `⏱ State ${stateTxt} ${jobTxt} ${startedTxt} ${elapsedTxt} ${batchTxt} ${progressTxt} ${stepsTxt} ${etaTxt} ${previewTxt}`.replaceAll('  ', ' ').trim();
     elPerf.innerHTML = `<p>${hint}`;
+    elPerf.dataset.progress = 'true'; // the summary comes in a new element
   }
   for (const elId of elements) {
     const el = document.getElementById(elId);
