@@ -279,8 +279,22 @@ def patch_gradio():
             log.error(f"Gradio queue: events={len(events)} batch={batch} reason=BaseException {e}")
             raise
 
+    def check_input_files(block, value): # gradio opens the file a client names here, or copies it to its temp folder, wherever it is
+        if getattr(type(block), 'preprocess', None) is gradio.components.Component.preprocess: # opens nothing: the value of a gallery goes to the handler as it is
+            return
+        for item in value if isinstance(value, (list, tuple)) else [value]:
+            if not isinstance(item, dict) or not item.get('is_file'):
+                continue
+            name = item.get('name')
+            if isinstance(block, (gradio.components.Video, gradio.components.Audio)) and str(name).startswith(('http://', 'https://')): # downloaded, not opened
+                continue
+            if not gr_tempdir.check_input_file(name):
+                raise PermissionError(f'file not allowed: {name}')
+
     def wrap_blocks_preprocess_data(self, fn_index: int, inputs: list, state: dict):
         try:
+            for input_id, value in zip(self.dependencies[fn_index]['inputs'], inputs):
+                check_input_files(self.blocks.get(input_id), value)
             return orig_blocks_preprocess_data(self, fn_index, inputs, state)
         except Exception as e:
             log.error(f"Gradio preprocess: {e}")

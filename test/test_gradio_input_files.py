@@ -1,0 +1,69 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import gradio as gr
+
+from modules import gr_hijack, shared
+
+
+class TestGradioInputFiles(unittest.TestCase):
+    """The client names the files of file, video and audio inputs: only its uploads and files in the allowed folders are opened"""
+    @classmethod
+    def setUpClass(cls):
+        gr_hijack.init()
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory(suffix='-inputs')
+        self.addCleanup(temp_dir.cleanup)
+        root = Path(temp_dir.name).resolve()
+        self.uploads, self.allowed, self.outside = root / 'uploads', root / 'allowed', root / 'outside'
+        for folder in (self.uploads / 'hash', self.allowed, self.outside):
+            folder.mkdir(parents=True)
+        self.secrets = self.allowed / 'secrets.json'
+        for patcher in (
+            patch.dict(os.environ, GRADIO_TEMP_DIR=str(self.uploads)),
+            patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])),
+            patch.object(shared.opts, 'secretsfn', str(self.secrets)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with gr.Blocks(analytics_enabled=False) as self.blocks:
+            button = gr.Button()
+            for component in (gr.File(type='binary'), gr.File(file_count='multiple'), gr.Video(), gr.UploadButton()):
+                button.click(fn=lambda x: x, inputs=[component], outputs=[])
+
+    def read(self, fn_index, path):
+        value = {'name': str(path), 'data': None, 'is_file': True}
+        value = self.blocks.preprocess_data(fn_index, [[value] if fn_index == 1 else value], {})[0]
+        value = value[0] if isinstance(value, list) else value
+        if not isinstance(value, bytes):
+            fn = value if isinstance(value, str) else value.name
+            self.assertIn(self.uploads, Path(fn).resolve().parents)
+            value = Path(fn).read_bytes()
+        return value
+
+    def test_uploads_and_allowed_files_are_opened(self):
+        for path in (self.uploads / 'hash' / 'clip.mp4', self.allowed / 'clip.mp4'):
+            path.write_bytes(b'media')
+            for fn_index in range(4):
+                with self.subTest(path=path.parent.name, fn_index=fn_index):
+                    self.assertEqual(self.read(fn_index, path), b'media')
+
+    def test_other_files_are_refused(self):
+        self.secrets.write_text(json.dumps({'example': 'value'}), encoding='utf-8')
+        (self.outside / 'clip.mp4').write_bytes(b'media')
+        for path in (self.secrets, self.outside / 'clip.mp4', self.outside / 'missing.mp4', self.uploads / '..' / 'outside' / 'clip.mp4'):
+            for fn_index in range(4):
+                with self.subTest(path=path, fn_index=fn_index):
+                    with self.assertRaisesRegex(PermissionError, 'file not allowed'):
+                        self.read(fn_index, path)
+        self.assertEqual([path.name for path in self.uploads.rglob('*') if path.is_file()], [], 'a refused file was copied to the folder of the uploads')
+
+
+if __name__ == '__main__':
+    unittest.main()

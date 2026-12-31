@@ -112,6 +112,14 @@ def check_tmp_file(gradio, filename):
     return ok
 
 
+def check_input_file(filename):
+    """The client may name this file as the value of a file, video or audio input: one in the folder of gradio's uploads and copies, or in the allowed folders, but never the secrets or auth file"""
+    from modules.api.helpers import is_credentials_file
+    from modules.ui_gallery import media_allowed
+    uploads = os.environ.get('GRADIO_TEMP_DIR') or os.path.join(tempfile.gettempdir(), 'gradio') # as gradio picks it, which does not read the temp_dir option
+    return not is_credentials_file(filename) and (Path(uploads).resolve() in Path(filename).resolve().parents or media_allowed(filename))
+
+
 def pil_to_temp_file(self, img: Image.Image, dir: str, format="png") -> str: # pylint: disable=redefined-builtin,unused-argument
     folder = dir
     already_saved_as = getattr(img, 'already_saved_as', None)
