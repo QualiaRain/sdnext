@@ -1,3 +1,4 @@
+import json
 import sys
 import time
 import tempfile
@@ -145,6 +146,19 @@ class TestImageSave(unittest.TestCase):
                         for name, text in expected.items():
                             if text is not None:
                                 self.assertEqual(archive.read(name).decode().strip(), text)
+
+    def test_save_button_reads_the_styles_of_the_infotext(self):
+        from modules import shared, ui_common
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source, target = Path(temp_dir) / 'image.png', Path(temp_dir) / 'save'
+            Image.new('RGB', (16, 16)).save(source)
+            options = {'outdir_samples': '', 'outdir_save': str(target), 'directories_filename_pattern': '[styles]', 'save_txt': False, 'samples_save_zip': False}
+            with patch.dict(shared.opts.data, options), patch.object(ui_common.paths, 'temp_dir', 'none'), patch('modules.gr_tempdir.check_tmp_file', return_value=True), \
+                    patch.object(shared.prompt_styles, 'styles', {'Warm, soft': None}):
+                for styles, folder in (('Warm, soft', 'Warm, soft'), ('Warm, soft; ink', 'Warm, soft,ink'), ('ink, oil', 'ink,oil'), ('ink', 'ink')):
+                    with self.subTest(styles=styles):
+                        ui_common.save_files(json.dumps({'Styles': styles}), [{'name': str(source)}], '', -1)
+                        self.assertTrue((target / folder / 'image.png').is_file(), [path.name for path in target.iterdir()])
 
 
 if __name__ == '__main__':

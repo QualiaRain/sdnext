@@ -192,7 +192,9 @@ def save_files(js_data, files, html_info, index):
             self.denoising_strength = getattr(self, 'denoising_strength', None) or getattr(self, 'Denoising', None) or 0
             self.index_of_first_image = getattr(self, 'index_of_first_image', 0)
             self.styles = getattr(self, 'styles', None) or getattr(self, 'Styles', None) or []
-            self.styles = [s.strip() for s in self.styles.split(',')] if isinstance(self.styles, str) else self.styles
+            if isinstance(self.styles, str): # as in the paste: the infotext joins styles with '; ', a style name may hold a comma
+                separator = ';' if ';' in self.styles or self.styles.strip() in shared.prompt_styles.styles else ','
+                self.styles = [s.strip() for s in self.styles.split(separator) if s.strip()]
 
             self.outpath_grids = paths.resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_txt2img_grids)
             self.infotexts = getattr(self, 'infotexts', [html_info])
