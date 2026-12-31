@@ -72,7 +72,7 @@ test('finishing an older task preserves newer progress and recovery id', () => {
   monitor.start('new');
   monitor.reply('new', false, { active: true, job: 'Story' });
   monitor.reply('old', false, { completed: true });
-  assert.equal(monitor.button.innerText, 'Story Start');
+  assert.equal(monitor.button.innerText, 'Story ...');
   assert.equal(monitor.storage.get('task'), 'new');
 });
 
