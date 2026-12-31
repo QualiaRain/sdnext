@@ -371,7 +371,7 @@ def apply_styles_to_extra(p, style: Style):
             if debug_enabled:
                 log.trace(f'Apply style param: {k}={v}')
             params.append(f'{k}={v}')
-        elif k in shared.restricted_opts or k == 'browser_folders' or getattr(shared.opts.data_labels.get(k, None), 'folder', False): # they name the folders the app reads and writes, the gallery ones become allowed folders, and the value would stay set
+        elif shared.is_restricted_override(k): # the value would stay set
             log.warning(f'Apply style: name="{style.name}" option={k} is restricted')
             skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:

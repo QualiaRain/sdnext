@@ -287,7 +287,7 @@ def validate_extra(extra: dict | None) -> dict:
         overrides = extra['override_settings'] or {}
         if not isinstance(overrides, dict):
             raise HTTPException(status_code=400, detail="override_settings must be an object")
-        extra['override_settings'] = {k: v for k, v in overrides.items() if k not in shared.restricted_opts}
+        extra['override_settings'] = {k: v for k, v in overrides.items() if not shared.is_restricted_override(k)}
     return extra
 
 

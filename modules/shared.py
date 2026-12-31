@@ -74,6 +74,9 @@ restricted_opts = {
     "outdir_init_images",
     "save_log_fn"
 }
+restricted_overrides = { # set only by the settings page and the options route, see is_restricted_override
+    "browser_folders",
+}
 resize_modes = ["None", "Fixed", "Crop", "Fill", "Outpaint", "Context aware"]
 max_workers = int(os.environ.get("SD_THREADS", 8))
 default_hfcache_dir = os.environ.get("SD_HFCACHEDIR", None) or os.path.join(paths.models_path, 'huggingface')
@@ -138,6 +141,11 @@ def get_folder(name: str):
     if getattr(cmd_args.parsed, name, None): # a settings change reaches cmd_opts through the onchange in cmd_args.settings_args
         return getattr(cmd_opts, name)
     return getattr(opts, name)
+
+
+def is_restricted_override(name: str) -> bool:
+    """whether a request override, a style or a grid axis has to leave the option out: it names files or folders the app uses or opens to its clients, and can stay set afterwards"""
+    return name in restricted_opts or name in restricted_overrides or getattr(opts.data_labels.get(name, None), 'folder', False) # looked up on each call: extensions add options of their own
 
 
 def refresh_checkpoints():

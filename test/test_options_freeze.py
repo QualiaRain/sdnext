@@ -58,6 +58,24 @@ class TestOptionsFreeze(unittest.TestCase):
         p = StableDiffusionProcessing(override_settings=overrides)
         self.assertEqual(p.override_settings, {'clip_skip': 2, 'samples_format': 'png'})
 
+    def test_request_override_cannot_name_a_folder(self):
+        from modules.api.helpers import validate_extra
+        from modules.processing_class import StableDiffusionProcessing
+        folders = {key: 'other' for key, info in shared.opts.data_labels.items() if info.folder}
+        self.assertLessEqual({'wildcards_dir', 'allowed_paths', 'lora_dir'}, set(folders))
+        overrides = {**folders, 'browser_folders': 'other', 'clip_skip': 2, 'samples_format': 'png'}
+        with patch.dict(shared.opts.data_labels, added_later=OptionInfo('', 'Folder of an extension', folder=True)):
+            overrides['added_later'] = 'other'
+            for kept in (StableDiffusionProcessing(override_settings=overrides).override_settings, validate_extra({'override_settings': overrides})['override_settings']):
+                self.assertEqual(kept, {'clip_skip': 2, 'samples_format': 'png'})
+        with patch.object(cmd_opts, 'hide_ui_dir_config', True), patch.dict(shared.opts.data, wildcards_dir='', browser_folders=''): # the settings page still sets them, as before
+            self.assertTrue(shared.opts.set('browser_folders', 'other'))
+            self.assertFalse(shared.opts.refused('wildcards_dir'))
+
+    def test_pasted_settings_are_not_restricted(self):
+        from modules.infotext import mapping
+        self.assertEqual([name for _, name in mapping if shared.is_restricted_override(name)], [])
+
     def test_forced_frozen_noop_is_rejected(self):
         with patch.object(cmd_opts, 'freeze', True):
             updated = self.opts.set('samples_format', 'jpg', force=True)

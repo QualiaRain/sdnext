@@ -81,7 +81,7 @@ class TestXYZRange(unittest.TestCase):
 
     def test_server_options_axis_leaves_out_the_restricted_options(self):
         with patch.object(xyz_grid_shared, 'set_option') as set_option:
-            xyz_grid_shared.apply_options(None, 'save_init_img=1;outdir_init_images=outside;outdir_samples=outside', [])
+            xyz_grid_shared.apply_options(None, 'save_init_img=1;outdir_init_images=outside;outdir_samples=outside;wildcards_dir=outside;browser_folders=outside', [])
         set_option.assert_called_once_with('save_init_img', 1)
 
     def test_range_with_count_and_short_range_are_unchanged(self):

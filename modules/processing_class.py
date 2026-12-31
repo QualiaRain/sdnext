@@ -466,7 +466,7 @@ class StableDiffusionProcessing:
         self.inpaint_full_res = inpaint_full_res if isinstance(inpaint_full_res, bool) else self.inpaint_full_res
         self.inpaint_full_res = inpaint_full_res != 0 if isinstance(inpaint_full_res, int) else self.inpaint_full_res
         try:
-            self.override_settings = {k: v for k, v in (override_settings or {}).items() if k not in shared.restricted_opts}
+            self.override_settings = {k: v for k, v in (override_settings or {}).items() if not shared.is_restricted_override(k)}
         except Exception as e:
             log.error(f'Override: {override_settings} {e}')
             self.override_settings = {}

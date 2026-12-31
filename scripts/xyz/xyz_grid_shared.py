@@ -80,7 +80,7 @@ def apply_options(p, x, xs):
         k, v = k.strip(), v.strip()
         if v.replace('.','',1).isdigit():
             v = float(v) if '.' in v else int(v)
-        if k in shared.restricted_opts: # left out as in a request override: they name the output folders
+        if shared.is_restricted_override(k): # left out as in a request override
             log.warning(f'XYZ grid apply options: {k} is restricted')
             continue
         found = 'existing' if v in shared.opts.data else 'new'
