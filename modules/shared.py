@@ -170,6 +170,7 @@ from modules.options_handler import Options
 config_filename = cmd_opts.config
 secrets_filename = cmd_opts.secrets
 opts = Options(options_templates, restricted=restricted_opts, filename=config_filename, secrets=secrets_filename)
+restricted_opts.update(name for name in dir(opts) if name not in opts.data_labels) # its own attributes, such as the path of the settings file: a request override is set as an attribute
 cmd_opts = cmd_args.settings_args(opts, cmd_opts)
 cmd_opts = cmd_args.override_args(opts, cmd_opts)
 if cmd_opts.locale is not None:

@@ -45,6 +45,12 @@ class TestOptionsFreeze(unittest.TestCase):
         self.assertIn('outdir_samples', folders)
         self.assertEqual(folders - shared.restricted_opts, set())
 
+    def test_request_override_cannot_replace_an_attribute_of_the_options(self):
+        from modules.processing_class import StableDiffusionProcessing
+        overrides = {'filename': 'other.json', 'secretsfn': 'other.json', 'data': {}, 'secrets': {}, 'save': None, 'clip_skip': 2, 'samples_format': 'png'}
+        p = StableDiffusionProcessing(override_settings=overrides)
+        self.assertEqual(p.override_settings, {'clip_skip': 2, 'samples_format': 'png'})
+
     def test_forced_frozen_noop_is_rejected(self):
         with patch.object(cmd_opts, 'freeze', True):
             updated = self.opts.set('samples_format', 'jpg', force=True)
