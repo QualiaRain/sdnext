@@ -409,8 +409,9 @@ function submit_video_wrapper(...args) {
 }
 
 function submit_video_schedule_wrapper(...args) {
+  const modernEl = gradioApp().querySelector('.video_output.fade-in'); // the value below follows only the tabs of the legacy layout
   const currentTabElement = gradioApp().getElementById('video_current_tab')?.querySelector('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null;
-  const currentTab = currentTabElement?.value || 'video';
+  const currentTab = modernEl ? modernEl.id.replace('video-selector-', '') : currentTabElement?.value || 'video';
   const btn = gradioApp().getElementById(`${currentTab}_schedule_btn`);
   log('submitVideoSchedule', { type: currentTab, found: !!btn });
   if (btn) btn.click();
