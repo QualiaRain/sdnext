@@ -3,6 +3,7 @@ import html
 import os
 import re
 import shutil
+import filecmp
 import inspect
 import platform
 import subprocess
@@ -229,15 +230,20 @@ def save_files(js_data, files, html_info, index):
             namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
             dirname = namegen.apply(shared.opts.directories_filename_pattern or "[prompt_words]").lstrip(' ').rstrip('\\ /')
             destination = os.path.join(base, dirname)
-            destination = namegen.sanitize(destination, base=base)
+            destination = namegen.sanitize(destination, base=base, unique=False) # an existing folder is used again, a new number is only for a file name
             os.makedirs(destination, exist_ok = True)
             tgt_filename = os.path.join(destination, os.path.basename(fullfn))
+            name, ext = os.path.splitext(os.path.basename(fullfn))
+            number = 0
+            while os.path.exists(tgt_filename) and not filecmp.cmp(fullfn, tgt_filename, shallow=False): # another image of the same name was saved here before: both are kept
+                number += 1
+                tgt_filename = os.path.join(destination, f'{name}-{number}{ext}')
             relfn = os.path.relpath(tgt_filename, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save))
             filenames.append(relfn)
             zip_entries.append((fullfn, relfn))
             if not os.path.exists(tgt_filename):
                 try:
-                    shutil.copy(fullfn, destination)
+                    shutil.copy(fullfn, tgt_filename)
                     log.info(f'Copying image: file="{fullfn}" folder="{destination}"')
                 except Exception as e:
                     log.error(f'Copying image: {fullfn} {e}')
