@@ -344,7 +344,7 @@ def _video_result_error(surface, result):
     else:
         values = [result]
     for value in values:
-        if isinstance(value, str) and any(marker in value.lower() for marker in ('error:', 'not loaded', 'not selected', 'not found', 'no frames', 'no output', 'not installed', 'load failed')):
+        if isinstance(value, str) and any(marker in value.lower() for marker in ('error:', 'not loaded', 'not selected', 'no framepack model', 'not found', 'no frames', 'no output', 'not installed', 'load failed')):
             return value
     return None
 
@@ -477,6 +477,8 @@ def _execute_video_task(task):
         if surface == 'framepack':
             paths.extend(streamed_paths)
             paths = list(dict.fromkeys(paths))
+        if surface != 'video' and not paths and named.get('mp4_video') and named.get('mp4_codec') != 'none': # these handlers log what stopped the job and may return without an error text
+            raise RuntimeError('No video written, see server log')
         summary = []
         if isinstance(result, tuple):
             summary = [value for value in result if isinstance(value, str) and value and value not in paths]

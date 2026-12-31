@@ -292,7 +292,32 @@ class TestSchedulerSerialization(unittest.TestCase):
 
         update_results.assert_called_once_with(20, ['/tmp/framepack.mp4'], process_stats={}, infotexts=['Generate finished'])
 
+    def test_execute_video_task_without_the_requested_video_fails(self):
+        from modules import timer
+        failed = {
+            'framepack': ({'__type__': 'update'}, {'__type__': 'update'}, 'Generate finished'),
+            'minimax': (None, 'Video | File None | Frames 0'),
+        }
+
+        def run(surface, **arguments):
+            task = {'id': 21, 'mode': 'video', 'image_blobs': [], 'parameters': {'video': {'surface': surface, 'arguments': arguments}}}
+            with patch.object(scheduler, '_video_handler', return_value=lambda task_id, mp4_video, mp4_codec: failed[surface]), \
+                    patch.object(timer.process, 'dct', return_value={}), \
+                    patch.object(scheduler.scheduler_db, 'update_results', return_value=True) as update_results:
+                try:
+                    scheduler._execute_task(task) # pylint: disable=protected-access
+                finally:
+                    self.assertEqual(update_results.called, not arguments['mp4_video'] or arguments['mp4_codec'] == 'none')
+
+        for surface in failed:
+            with self.subTest(surface=surface):
+                with self.assertRaisesRegex(RuntimeError, 'No video written'):
+                    run(surface, mp4_video=True, mp4_codec='libx264')
+                run(surface, mp4_video=False, mp4_codec='libx264') # frames only: no video is expected
+                run(surface, mp4_video=True, mp4_codec='none')
+
     def test_video_error_detection_uses_status_fields_only(self):
+        self.assertEqual(scheduler._video_result_error('framepack', ({}, {}, 'No FramePack model selected')), 'No FramePack model selected') # pylint: disable=protected-access
         self.assertIsNone(scheduler._video_result_error('video', ([], None, '{"prompt":"not found"}', '', ''))) # pylint: disable=protected-access
         self.assertEqual(scheduler._video_result_error('video', (None, 'Model not loaded', '', '', '')), 'Model not loaded') # pylint: disable=protected-access
         self.assertIsNone(scheduler._video_result_error('minimax', (None, 'Generate finished'))) # pylint: disable=protected-access
