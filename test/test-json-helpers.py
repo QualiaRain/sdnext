@@ -291,7 +291,7 @@ def test_mfsymlink_is_reported(folder):
     with open(target, 'wb') as f:
         f.write(b'XSym\n0052\n')
     assert jh.readfile(target, as_type='dict') == {}
-    assert len(jh.log.errors) == 1 and 'SMB mfsymlink (XSym)' in jh.log.errors[0], jh.log.errors
+    assert len(jh.log.errors) == 1 and 'type=mfsymlink/xsym' in jh.log.errors[0], jh.log.errors
 
 
 def test_hash_cache_saves_under_concurrent_adds(folder, adders=4, per_adder=200):

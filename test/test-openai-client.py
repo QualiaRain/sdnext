@@ -84,7 +84,7 @@ class OpenAIClientTests(unittest.TestCase):
         self.opts.openai_api_key = 'secret'
         self.opts.openai_model = 'local-vlm'
         response = Mock(is_error=False, status_code=200)
-        response.json.return_value = {'choices': [{'message': {'content': 'ok'}}]}
+        response.json.return_value = {'model': 'local-vlm', 'choices': [{'message': {'content': 'ok'}}]}
         with patch.object(httpx, 'post', return_value=response) as post:
             result = self.client['predict']('Hello', None, 'OpenAI client', 'system', '', False, {})
 
@@ -95,8 +95,8 @@ class OpenAIClientTests(unittest.TestCase):
         self.assertEqual(request['json']['reasoning_effort'], 'low')
         debug_message = self.logger.debug.call_args.args[0]
         self.assertIn('provider="http://localhost:1234/v1"', debug_message)
-        self.assertIn('model="local-vlm"', debug_message)
-        self.assertRegex(debug_message, r'time=\d+\.\d{2}s')
+        self.assertRegex(debug_message, r'time=\d+\.\d{2} ')
+        self.assertIn("data={'model': 'local-vlm'}", debug_message) # the response without its choices
 
     def test_predict_returns_and_logs_request_errors(self):
         with patch.object(httpx, 'post', side_effect=httpx.ConnectTimeout('connection failed')) as post, patch.object(time, 'sleep') as sleep:
