@@ -173,7 +173,7 @@ def run_hook(orig):
                 if hasattr(arg, 'dtype'):
                     key += (str(arg.dtype),)
             needs_benchmark = len(self.configs) > 1 and key not in self.cache
-            skip_autotune_te = shared.opts.triton_skip_autotune_te and shared.state.job.lower().startswith('te')
+            skip_autotune_te = shared.opts.triton_skip_autotune_te and not shared.state.ended and shared.state.job.lower().startswith('te') # the job keeps its name after it ended
             skip_autotune = (os.environ.get('SD_SKIP_AUTOTUNE', None) is not None) or shared.opts.triton_skip_autotune or skip_autotune_te
             if needs_benchmark and skip_autotune:
                 self.cache[key] = self.prune_configs(kwargs)[0] # pre-seed the cache so orig() takes its cache-hit path and skips the sweep; pruning drops configs the kernel cannot run for these args
