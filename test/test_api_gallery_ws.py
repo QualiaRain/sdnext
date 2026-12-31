@@ -115,6 +115,44 @@ class TestAPIGalleryWS(unittest.TestCase):
             with self.assertRaises(WebSocketDisconnect):
                 ws.receive_text()
 
+    def list_folder(self, name):
+        with self.client.websocket_connect(self.ws_path, headers={'origin': 'http://testserver'}) as ws:
+            ws.send_text(name)
+            return self.collect(ws)
+
+    def link(self, name, target):
+        try:
+            (self.working_dir / name).symlink_to(target, target_is_directory=True)
+        except OSError as e:
+            self.skipTest(f'links not available: {e}')
+
+    def test_ws_lists_link_by_the_name_sent(self):
+        # the page finds the thumbnails it caches by the folder name it sent
+        self.link('linked', self.gallery_dir)
+        self.assertEqual(self.list_folder('linked'), ['linked##F##image.png'])
+
+    def test_ws_link_name_lists_only_the_checked_folder(self):
+        # 'link/../../private' leads to working/a/private, but as text it names the private folder outside
+        deep = self.working_dir / 'a' / 'b' / 'c'
+        inside = self.working_dir / 'a' / 'private'
+        deep.mkdir(parents=True)
+        inside.mkdir()
+        (inside / 'inside.png').write_bytes(b'x')
+        (self.private_dir / 'outside.png').write_bytes(b'x')
+        self.link('link', deep)
+        for name in (f'{self.working_dir}/link/../../private', 'link/../../private'):
+            with self.subTest(name=name.replace(str(self.working_dir), '')):
+                self.assertEqual([message.split('##F##')[1] for message in self.list_folder(name)], ['inside.png'])
+
+    def test_ws_tilde_name_does_not_list_home(self):
+        tilde = self.working_dir / '~'
+        tilde.mkdir()
+        (tilde / 'tilde.png').write_bytes(b'x')
+        (self.private_dir / 'home.png').write_bytes(b'x')
+        with patch.dict(os.environ, HOME=str(self.private_dir), USERPROFILE=str(self.private_dir)):
+            messages = self.list_folder('~')
+        self.assertEqual([message.split('##F##')[1] for message in messages], ['tilde.png'])
+
 
 if __name__ == '__main__':
     unittest.main()
