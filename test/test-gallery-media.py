@@ -11,6 +11,7 @@ Covers:
 - ``ui_gallery.read_media`` taking the video branch for every container (only ts reached the image branch before)
 - ``ui_gallery.read_media`` refusing a file outside the allowed folders
 - ``ui_gallery.read_media`` opening a file through a link inside an allowed folder, but not with '..' after the link
+- ``ui_gallery.read_media`` opening a file whose name holds a literal %XX, also beside one with the decoded name
 - the frontend's extension list in ``ui/gallery.ts`` naming every container
 - ``gr_tempdir.cleanup_tmpdr`` removing preview copies of every container and nothing else
 - ``video_codecs.is_video_file`` on extensions, cases and paths
@@ -316,6 +317,20 @@ def test_read_media_through_link():
     return None
 
 
+def test_read_media_percent_name():
+    """The page sends plain names; an encoded one is still decoded when no file has it."""
+    from modules import ui_gallery
+    folder = os.path.join(work_dir, 'percent')
+    os.makedirs(folder)
+    for name in ('50%25.png', 'a%20b.png', 'a b.png'):
+        info = PngImagePlugin.PngInfo()
+        info.add_text('parameters', name)
+        Image.fromarray(textured(0)).save(os.path.join(folder, name), pnginfo=info)
+    with demo([folder]):
+        opened = {name: ui_gallery.read_media(os.path.join(folder, name))[2] for name in ('50%25.png', 'a%20b.png', 'a b.png', '%61%20b.png')}
+    assert opened == {'50%25.png': '50%25.png', 'a%20b.png': 'a%20b.png', 'a b.png': 'a b.png', '%61%20b.png': 'a b.png'}, f'wrong image opened: {opened}'
+
+
 # ============================================================
 # frontend list
 # ============================================================
@@ -403,6 +418,7 @@ def run_all():
     run_test(cat, test_read_media_every_container)
     run_test(cat, test_read_media_outside_allowed_folders)
     run_test(cat, test_read_media_through_link)
+    run_test(cat, test_read_media_percent_name)
     cat = category('frontend')
     run_test(cat, test_frontend_lists_every_container)
     cat = category('cleanup')
