@@ -87,7 +87,7 @@ function selected_gallery_files(tabname) {
   let allImages = [];
   let allThumbnails;
   if (tabname && tabname !== 'gallery') allThumbnails = gradioApp().querySelectorAll('div[id$=_gallery].gradio-gallery .thumbnail-item.thumbnail-small');
-  else allThumbnails = gradioApp().querySelectorAll('.gradio-gallery .thumbnails > .thumbnail-item.thumbnail-small');
+  else allThumbnails = gradioApp().querySelectorAll(`${tabname ? '#gallery_gallery' : '.gradio-gallery'} .thumbnails > .thumbnail-item.thumbnail-small`); // the gallery tab reads its own images only: the server shows the names it gets in that gallery, and the next delete removes those files
   try {
     allImages = Array.from<any>(allThumbnails).map((v) => v.querySelector('img'));
     if (tabname && tabname !== 'gallery') allImages = allImages.filter((img) => isVisible(img));

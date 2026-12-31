@@ -150,3 +150,38 @@ test('the info text of a task is shown as text', () => {
   assert.match(monitor.elements['control-performance'].innerHTML, /Job Process: &lt;img src=x>\.png/);
   assert.equal(monitor.button.title.includes('<img src=x>.png'), true);
 });
+
+// ui/ui.ts: the names the Delete button of a gallery reads from the page
+
+const uiCode = transformSync(readFileSync(new URL('../ui/ui.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code;
+
+function setupGalleries(galleries) {
+  const thumb = (src) => ({ parentElement: {}, querySelector: () => ({ src: new URL(src).href, getAttribute: () => src, getBoundingClientRect: () => ({ width: 8, height: 8, top: 0, left: 0, bottom: 8, right: 8 }) }) }); // src is the link as the browser resolves it
+  const root = {
+    getElementById: () => null,
+    querySelectorAll: (selector) => {
+      if (!selector.includes('.thumbnail-small') || selector.includes('.selected') || selector.includes('.tabitem')) return [];
+      const own = Object.keys(galleries).filter((id) => !selector.startsWith('#') || selector.startsWith(`#${id} `));
+      return own.flatMap((id) => galleries[id].map(thumb));
+    },
+  };
+  const noop = new Proxy({}, { get: () => () => undefined });
+  const context = {
+    module: { exports: {} },
+    window: { innerHeight: 100, innerWidth: 100 },
+    document: { documentElement: {} },
+    require: (name) => (name === './script' ? { gradioApp: () => root, onAfterUiUpdate() {} } : noop),
+  };
+  vm.runInNewContext(uiCode, context);
+  return (tabname) => JSON.parse(JSON.stringify(context.window.selected_gallery_files(tabname)));
+}
+
+test('the delete button reads the names as the links hold them', () => {
+  const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/100% art/a%20b.png', 'http://127.0.0.1:7860/file=/out/100% art/c d.png'] });
+  assert.deepEqual(read('txt2img'), [['/out/100% art/a%20b.png', '/out/100% art/c d.png'], -1]);
+});
+
+test('the gallery tab reads the images of its own gallery only', () => {
+  const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/result.png'], gallery_gallery: ['http://127.0.0.1:7860/file=/out/opened.png'] });
+  assert.deepEqual(read('gallery'), [['/out/opened.png'], -1]); // with the results of other tabs the server shows those in the gallery tab, and its next delete removes their files
+});
