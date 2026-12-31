@@ -1,9 +1,13 @@
 """Offline regression for ranges such as 1-5 in the XYZ grid axis values."""
 
+import os
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+from fastapi.exceptions import HTTPException
 
 import installer
 from modules import cmd_args
@@ -15,6 +19,7 @@ installer.add_args(cmd_args.parser)
 cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
 from scripts import xyz_grid
+from scripts.xyz import xyz_grid_shared
 
 
 class GridValues(Exception):
@@ -62,6 +67,22 @@ class TestXYZRange(unittest.TestCase):
         for axis_type, values, expected in cases:
             with self.subTest(type=axis_type.__name__, values=values):
                 self.assertEqual(self.axis_values(axis_type, values), expected)
+
+    def test_processing_args_axis_keeps_the_output_folders(self):
+        from modules import shared
+        with tempfile.TemporaryDirectory() as folder, patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[os.path.join(folder, 'allowed')])):
+            allowed, outside = os.path.join(folder, 'allowed', 'cats'), os.path.join(folder, 'outside')
+            p = SimpleNamespace(outpath_samples=None, steps=1)
+            xyz_grid_shared.apply_processing(p, f'steps=2;outpath_samples={allowed}', [])
+            self.assertEqual((p.steps, p.outpath_samples), (2, allowed))
+            with self.assertRaises(HTTPException):
+                xyz_grid_shared.apply_processing(p, f'outpath_samples={outside}', [])
+            self.assertEqual(p.outpath_samples, allowed)
+
+    def test_server_options_axis_leaves_out_the_restricted_options(self):
+        with patch.object(xyz_grid_shared, 'set_option') as set_option:
+            xyz_grid_shared.apply_options(None, 'save_init_img=1;outdir_init_images=outside;outdir_samples=outside', [])
+        set_option.assert_called_once_with('save_init_img', 1)
 
     def test_range_with_count_and_short_range_are_unchanged(self):
         cases = (

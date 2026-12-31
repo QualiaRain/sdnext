@@ -5,6 +5,7 @@ import gradio as gr
 from modules import sd_samplers, errors, scripts_manager
 from modules.processing import get_processed, process_images
 from modules.shared import state, log
+from modules.api.helpers import validate_extra
 
 
 def process_string_tag(tag):
@@ -128,6 +129,7 @@ class PromptsFromFileScript(scripts_manager.Script):
                     args = {"prompt": line}
             else:
                 args = {"prompt": line}
+            args = validate_extra(args) # before the first line runs: an api request can name any folder in a line
             job_count += args.get("n_iter", p.n_iter)
             jobs.append(args)
 

@@ -1,9 +1,13 @@
 """Offline regression for per-line options in the prompts-from-file script."""
 
+import os
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+from fastapi.exceptions import HTTPException
 
 import installer
 from modules import cmd_args
@@ -14,6 +18,7 @@ with patch.object(sys, 'argv', sys.argv[:1]):
 installer.add_args(cmd_args.parser)
 cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
+from modules import shared
 from scripts import prompts_from_file
 
 
@@ -58,6 +63,17 @@ class TestPromptsFromFile(unittest.TestCase):
         jobs = self.run_lines('cat <lora:ink:1>\ncat', extra_generation_params=params)
         self.assertEqual([job.extra_generation_params for job in jobs], [{'Mask blur': 4, 'LoRA networks': 'ink'}, {'Mask blur': 4}])
         self.assertEqual(params, {'Mask blur': 4})
+
+    def test_output_folder_outside_the_allowed_folders_runs_no_line(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[os.path.join(folder, 'allowed')])):
+            allowed = os.path.join(folder, 'allowed', 'cats')
+            for tag in ('outpath_samples', 'outpath_grids'):
+                with self.subTest(tag=tag):
+                    self.assertEqual(getattr(self.run_lines(f'--prompt cat --{tag} "{allowed}"')[0], tag), allowed)
+                    with patch.object(prompts_from_file, 'copy') as copy_line, self.assertRaises(HTTPException) as raised:
+                        self.run_lines(f'--prompt cat\n--prompt cat --{tag} "{os.path.join(folder, "outside")}"')
+                    self.assertEqual(raised.exception.status_code, 400)
+                    copy_line.copy.assert_not_called()
 
     def test_other_options_are_unchanged(self):
         job = self.run_lines('--prompt a cat --steps 30 --cfg_scale 7.5 --seed -1 --tiling true')[0]

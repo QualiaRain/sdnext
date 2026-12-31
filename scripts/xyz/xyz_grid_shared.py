@@ -3,6 +3,7 @@
 import os
 import re
 from modules import shared, processing, sd_samplers, sd_models, sd_vae, sd_unet
+from modules.api.helpers import validate_extra
 from modules.logger import log
 
 
@@ -49,7 +50,7 @@ def apply_processing(p, x, xs):
         if v.replace('.','',1).isdigit():
             v = float(v) if '.' in v else int(v)
         found = 'existing' if hasattr(p, k) else 'new'
-        setattr(p, k, v)
+        setattr(p, k, validate_extra({k: v})[k]) # an api request can name any attribute
         if k == 'prompt':
             p.all_prompts = None
         elif k == 'negative_prompt':
@@ -79,6 +80,9 @@ def apply_options(p, x, xs):
         k, v = k.strip(), v.strip()
         if v.replace('.','',1).isdigit():
             v = float(v) if '.' in v else int(v)
+        if k in shared.restricted_opts: # left out as in a request override: they name the output folders
+            log.warning(f'XYZ grid apply options: {k} is restricted')
+            continue
         found = 'existing' if v in shared.opts.data else 'new'
         set_option(k, v)
         log.debug(f'XYZ grid apply options: type={found} {k}={type(v)}:{v} ')
