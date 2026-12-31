@@ -354,6 +354,35 @@ class TestSchedulerSerialization(unittest.TestCase):
         self.assertEqual(task['parameters']['model'], 'new-model')
         update.assert_called_once_with(15, task['parameters'], db_path=None, image_blobs=[b'new-media'])
 
+    def test_update_rejects_media_field_naming_an_outside_file(self):
+        from modules import shared
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        outside, allowed = (os.path.join(folder.name, name, 'clip.mp4') for name in ('outside', 'allowed'))
+        uploaded = {'__sd_scheduler_type__': 'file', 'id': 0, 'filename': 'clip.mp4'}
+        unit = {'__sd_scheduler_type__': 'unit', 'fields': {'type': 'controlnet', 'name': outside}} # restored as an object with a name, as an upload has
+
+        def update(field, value, mode='video'):
+            arguments = {'prompt': 'p', 'styles': [], 'condition_video': None, 'condition_files': None, 'reference_media': None, 'init_image': None, 'condition_last': None, 'grading_lut_file': None}
+            parameters = {'video': {'surface': 'ltx', 'arguments': arguments}} if mode == 'video' else {'control': arguments}
+            task = {'mode': mode, 'parameters': {**parameters, 'model': 'm'}, 'image_blobs': []}
+            with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[os.path.dirname(allowed)]), create=True), \
+                    patch.object(scheduler.scheduler_db, 'get_task', return_value=task), \
+                    patch.object(scheduler.scheduler_db, 'update_parameters', return_value=True) as stored:
+                updated = scheduler.update_task_parameters(7, {field: value})
+            self.assertEqual([stored.called, arguments[field] == value], [updated, updated])
+            return updated
+
+        for field, value in (('condition_video', outside), ('condition_files', [allowed, outside]), ('reference_media', [{'name': outside}]), ('init_image', outside), ('condition_last', unit), ('styles', [unit])):
+            with self.subTest(refused=field):
+                self.assertFalse(update(field, value))
+        with self.subTest(refused='grading_lut_file'):
+            self.assertFalse(update('grading_lut_file', outside, mode='txt2img'))
+            self.assertTrue(update('grading_lut_file', allowed, mode='txt2img'))
+        for field, value in (('condition_video', allowed), ('condition_files', [allowed]), ('condition_video', uploaded), ('condition_video', ''), ('init_image', allowed), ('condition_last', 'aW1hZ2U='), ('prompt', outside)):
+            with self.subTest(kept=field, value=value):
+                self.assertTrue(update(field, value))
+
 
 class TestSchedulerPolicy(unittest.TestCase):
     def patch_options(self, options):

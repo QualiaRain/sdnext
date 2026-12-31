@@ -24,6 +24,7 @@ _task_max_attempts = 3
 _task_retry_delay = 3
 _model_option_keys = ('sd_model_checkpoint', 'sd_model_refiner', 'sd_unet', 'sd_unet_secondary', 'sd_vae', 'sd_text_encoder')
 _file_media_fields = {'condition_video', 'condition_files', 'reference_media', 'inputs', 'inits'}
+_path_update_fields = _file_media_fields | {'init_image', 'grading_lut_file'} # opened by the path a text gives: an init image by a workflow that conditions on references
 debug = os.environ.get('SD_SCHEDULER_DEBUG', None) is not None
 debug_log = log.trace if debug else lambda *args, **kwargs: None
 
@@ -700,14 +701,29 @@ def update_task_parameters(task_id, parameters, db_path=None):
     return update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=db_path)
 
 
-def _contains_media_marker(value):
+def _contains_marker(value, markers=('image', 'file', 'blob')):
     if isinstance(value, list):
-        return any(_contains_media_marker(item) for item in value)
+        return any(_contains_marker(item, markers) for item in value)
     if isinstance(value, dict):
-        if value.get('__sd_scheduler_type__') in ('image', 'file', 'blob'):
+        if value.get('__sd_scheduler_type__') in markers:
             return True
-        return any(_contains_media_marker(item) for item in value.values())
+        return any(_contains_marker(item, markers) for item in value.values())
     return False
+
+
+def _media_update_allowed(value):
+    """The client may only name a file it could name in a file input: one in the upload or allowed folders, never the secrets or auth file"""
+    from modules.gr_tempdir import check_input_file
+    if isinstance(value, list):
+        return all(_media_update_allowed(item) for item in value)
+    if isinstance(value, dict):
+        return value.get('__sd_scheduler_type__') in ('image', 'file', 'blob') or all(_media_update_allowed(item) for item in value.values()) # media stored with the task is no server path
+    if isinstance(value, str) and value.strip(): # an empty value clears the field and opens nothing
+        try:
+            return check_input_file(value)
+        except Exception:
+            return False
+    return True
 
 
 def update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=None, media_metadata=None):
@@ -739,12 +755,18 @@ def update_task_parameters_with_media(task_id, parameters, media_replacements=No
         updates = {key: value for key, value in parameters.items() if key in scoped}
         if len(updates) + len(model_updates) != len(parameters):
             return False
-        if any(key in ('task_id', '_ui_state') or _contains_media_marker(scoped[key]) for key in updates):
+        if any(key in ('task_id', '_ui_state') or _contains_marker(scoped[key]) for key in updates):
+            return False
+        if any(_contains_marker(value, ('unit',)) for value in updates.values()): # a video task has no units, and one made by the client could name any file as an upload does
             return False
         if any(type(value) is not type(scoped[key]) for key, value in updates.items() if scoped[key] is not None):
             return False
         if any(not isinstance(value, str) for value in model_updates.values()):
             return False
+
+    if any(key in _path_update_fields and not _media_update_allowed(value) for key, value in updates.items()): # the task opens the file the field names when it runs
+        log.warning(f'Scheduler update: id={task_id} rejected a media field naming a file outside the allowed folders')
+        return False
 
     replacements = media_replacements or {}
     if replacements:
