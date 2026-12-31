@@ -46,7 +46,7 @@ class SDUpscaleScript(scripts_manager.Script):
         initial_info = None
         seed = p.seed
         if upscaler.name != "None":
-            img = upscaler.scaler.upscale(init_img, scale_factor, upscaler.data_path)
+            img = upscaler.scaler.upscale(init_img, scale_factor, upscaler.name)
         else:
             img = init_img
         devices.torch_gc()

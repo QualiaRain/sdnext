@@ -1,3 +1,4 @@
+import importlib
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from modules.upscaler_algo import UpscalerHQX, UpscalerICBI
 from modules.upscaler_simple import UpscalerResize
 from modules.upscaler_vae import UpscalerWanUpscale
 from modules.video_models import video_upscale
+from scripts import sd_upscale
 from scripts.postprocessing_seedvr import ScriptSeedVR
 from scripts.postprocessing_upscale import ScriptPostprocessingUpscale
 
@@ -151,6 +153,23 @@ class TestUpscalerSize(unittest.TestCase):
 
         self.assertEqual(result.size, (16, 16))
         self.assertNotIn(('upscale', 'test-model'), scaler.calls)
+
+    def test_upscale_scripts_select_the_model_by_name(self):
+        ultimate = importlib.import_module('scripts.ultimate-upscale')
+        image = Image.effect_noise((8, 8), 64).convert('RGB')
+        expected = image.resize((16, 16), resample=Image.Resampling.NEAREST)
+        upscaler = next(x for x in UpscalerResize().scalers if x.name == 'Resize Nearest') # an upscaler without a model file: it has a name and no path
+
+        p = SimpleNamespace(init_images=[image], task_args={}, extra_generation_params={}, seed=1, all_seeds=None)
+        with patch.object(shared, 'sd_upscalers', [upscaler]), patch.object(sd_upscale.processing, 'fix_seed'), patch.object(sd_upscale, 'split_grid', side_effect=InterruptedError) as split_grid:
+            with self.assertRaises(InterruptedError): # the tiles are not processed
+                sd_upscale.SDUpscaleScript().run(p, None, 0, 'Resize Nearest', 2.0)
+        self.assertEqual(split_grid.call_args.args[0].tobytes(), expected.tobytes())
+
+        scaler = ultimate.USDUpscaler.__new__(ultimate.USDUpscaler)
+        scaler.p, scaler.image, scaler.scale_factor, scaler.scales, scaler.upscaler = SimpleNamespace(width=16, height=16), image, 2, [], upscaler
+        scaler.upscale()
+        self.assertEqual(scaler.image.tobytes(), expected.tobytes())
 
     def test_selected_model_stays_loaded_when_unload_is_disabled(self):
         scaler = LifecycleUpscaler()

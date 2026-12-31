@@ -81,7 +81,7 @@ class USDUpscaler():
         self.get_factors()
         # Upscaling image over all factors
         for _index, value in self.scales:
-            self.image = self.upscaler.scaler.upscale(self.image, value, self.upscaler.data_path)
+            self.image = self.upscaler.scaler.upscale(self.image, value, self.upscaler.name)
         # Resize image to set values
         self.image = self.image.resize((self.p.width, self.p.height), resample=Image.Resampling.LANCZOS)
 
