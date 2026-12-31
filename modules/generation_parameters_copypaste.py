@@ -23,11 +23,12 @@ param_aliases: dict[str, str] = {}
 
 
 class ParamBinding:
-    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False):
+    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False, source_image_js: str | None = None):
         self.paste_button = paste_button
         self.tabname = tabname
         self.source_text_component = source_text_component
-        self.source_image_component = source_image_component
+        self.source_image_component = source_image_component # or a list, from which source_image_js picks: a gallery, an image and what else it reads
+        self.source_image_js = source_image_js
         self.source_tabname = source_tabname
         self.override_settings_component = override_settings_component
         self.paste_field_names = paste_field_names or []
@@ -206,19 +207,21 @@ def connect_paste_params_buttons():
 
         destination_image_component = paste_fields[binding.tabname]["init_img"]
         if binding.source_image_component and not binding.skip_image:
+            image_js = binding.source_image_js
+            image_inputs = binding.source_image_component if image_js else [binding.source_image_component]
             if isinstance(destination_image_component, gr.Image):
                 binding.paste_button.click(
-                    _js="extract_image_from_gallery" if isinstance(binding.source_image_component, gr.Gallery) else None,
+                    _js=image_js or ("extract_image_from_gallery" if isinstance(binding.source_image_component, gr.Gallery) else None),
                     fn=send_image,
-                    inputs=[binding.source_image_component],
+                    inputs=image_inputs,
                     outputs=[destination_image_component],
                     show_progress='hidden',
                 )
             elif isinstance(destination_image_component, gr.HTML): # kanvas
                 binding.paste_button.click(
-                    _js="send_to_kanvas",
+                    _js=f"(...args) => {{ const [result, image] = {image_js}(...args); send_to_kanvas(result || image); }}" if image_js else "send_to_kanvas",
                     fn=None,
-                    inputs=[binding.source_image_component],
+                    inputs=image_inputs,
                     outputs=[],
                     show_progress='hidden',
                 )
@@ -250,7 +253,9 @@ def connect_paste_params_buttons():
         )
 
 
-def send_image(x):
+def send_image(x, *inputs):
+    if x is None: # a tab with results and an input image sends one of the two
+        return inputs[0] if inputs else None
     image = x if isinstance(x, Image.Image) else image_from_url_text(x)
     return image
 

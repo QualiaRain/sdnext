@@ -12,7 +12,7 @@ import gradio as gr
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from modules import gr_hijack, postprocessing, processing, shared, ui_common, ui_control_helpers, ui_postprocessing
+from modules import generation_parameters_copypaste, gr_hijack, postprocessing, processing, shared, ui_common, ui_control_helpers, ui_postprocessing
 from scripts.watermark import get_watermark_path
 
 
@@ -177,6 +177,17 @@ class TestGradioInputFiles(unittest.TestCase):
         self.assertEqual([shown(i) for i in range(2)], [100, 102])
         for info, gallery in ((images_info, []), ('', []), ('', [{'name': names[0]}])): # all deleted, a video, a failed run
             self.assertEqual(ui_common.update_shown_text(info, 'text', 0, gallery), ('text', gr.update()))
+
+    def test_sent_image_is_the_result_or_the_input(self):
+        # the page picks one of the two: after a batch the process tab had no input image, and sent none
+        name = str(self.outside / 'result.png')
+        Image.new('RGB', (16, 16)).save(name)
+        shared.demo.temp_file_sets = [{name}]
+        result, image = {'name': name, 'data': None, 'is_file': True}, Image.new('RGB', (8, 8))
+        for args, size in (((result,), (16, 16)), ((result, None, '{}', 'text'), (16, 16)), ((None, image, '', 'text'), (8, 8)), ((image,), (8, 8))):
+            self.assertEqual(generation_parameters_copypaste.send_image(*args).size, size)
+        self.assertIsNone(generation_parameters_copypaste.send_image(None))
+        self.assertIsNone(generation_parameters_copypaste.send_image(None, None, '', ''))
 
     def test_no_text_of_other_results_is_shown(self):
         names, _seeds, _info = self.generated(2, 0)

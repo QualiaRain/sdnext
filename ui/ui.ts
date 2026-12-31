@@ -111,6 +111,17 @@ function send_to_kanvas(source) {
   if (window.loadFromURL && data) window.loadFromURL(data);
 }
 
+// the image that the text of the process tab belongs to: the selected result, or the image that was uploaded after it
+function extract_image_from_process(results, image, infos, text) {
+  const index = Math.max(selected_gallery_index('extras'), 0);
+  let shown = !image;
+  try {
+    shown ||= JSON.parse(infos).infotexts[index] === text;
+  } catch { /* no results */ }
+  const result = shown && results?.[index];
+  return result ? [result, null, infos, text] : [null, image, infos, text];
+}
+
 export async function setTheme(val, old) {
   if (!old || val === old) return;
   old = old.replace('modern/', '');
@@ -917,6 +928,7 @@ window.updateInput = updateInput;
 window.notifyKanvasResize = notifyKanvasResize;
 window.clip_gallery_urls = clip_gallery_urls;
 window.extract_image_from_gallery = extract_image_from_gallery;
+window.extract_image_from_process = extract_image_from_process;
 window.getCaptionActiveTab = getCaptionActiveTab;
 window.get_img2img_tab_index = get_img2img_tab_index;
 window.modelmerger = modelmerger;
