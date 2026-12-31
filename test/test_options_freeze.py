@@ -45,6 +45,13 @@ class TestOptionsFreeze(unittest.TestCase):
         self.assertIn('outdir_samples', folders)
         self.assertEqual(folders - shared.restricted_opts, set())
 
+    def test_request_override_cannot_name_the_metadata_file(self):
+        from modules.processing_class import StableDiffusionProcessing
+        p = StableDiffusionProcessing(override_settings={'save_log_fn': 'other.json', 'save_txt': True})
+        self.assertEqual(p.override_settings, {'save_txt': True})
+        with patch.object(cmd_opts, 'hide_ui_dir_config', False), patch.dict(shared.opts.data, save_log_fn=''):
+            self.assertTrue(shared.opts.set('save_log_fn', 'other.json')) # the settings page still sets it
+
     def test_request_override_cannot_replace_an_attribute_of_the_options(self):
         from modules.processing_class import StableDiffusionProcessing
         overrides = {'filename': 'other.json', 'secretsfn': 'other.json', 'data': {}, 'secrets': {}, 'save': None, 'clip_skip': 2, 'samples_format': 'png'}

@@ -71,7 +71,8 @@ restricted_opts = {
     "outdir_img2img_grids",
     "outdir_control_grids",
     "outdir_save",
-    "outdir_init_images"
+    "outdir_init_images",
+    "save_log_fn"
 }
 resize_modes = ["None", "Fixed", "Crop", "Fill", "Outpaint", "Context aware"]
 max_workers = int(os.environ.get("SD_THREADS", 8))
