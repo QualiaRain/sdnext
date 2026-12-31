@@ -59,7 +59,7 @@ ADAPTER_PARAMS = [
     'condition_strength', 'ltx_init_image', 'condition_last', 'condition_files', 'condition_video',
     'condition_video_frames', 'condition_video_skip', 'decode_timestep', 'image_cond_noise_scale',
     'mp4_fps', 'mp4_interpolate', 'mp4_codec', 'mp4_ext', 'mp4_opt', 'mp4_video', 'mp4_frames',
-    'mp4_sf', 'mp4_thumb', 'audio_enable', '_overrides',
+    'mp4_sf', 'mp4_thumb', 'mp4_scale', 'mp4_upscaler', 'audio_enable', '_overrides',
 ]
 
 # The names the core answers to. Divergence from video_run.run is deliberate only where LTX has
@@ -71,8 +71,8 @@ CORE_PARAMS = [
     'init_image', 'condition_last', 'condition_files', 'condition_video', 'condition_video_frames',
     'condition_video_skip', 'decode_timestep', 'image_cond_noise_scale', 'audio',
     'mp4_fps', 'mp4_interpolate', 'mp4_codec', 'mp4_ext', 'mp4_opt', 'mp4_video', 'mp4_frames',
-    'mp4_sf', 'mp4_thumb', 'override_settings', 'ui_state', 'scripts', 'script_args',
-    'per_script_args', 'extra_p',
+    'mp4_sf', 'mp4_thumb', 'mp4_scale', 'mp4_upscaler', 'override_settings', 'ui_state', 'scripts',
+    'script_args', 'per_script_args', 'extra_p',
 ]
 
 
@@ -258,7 +258,7 @@ def drive_adapter(core):
             condition_video=None, condition_video_frames=-1, condition_video_skip=0,
             decode_timestep=0.05, image_cond_noise_scale=0.025, mp4_fps=24, mp4_interpolate=0,
             mp4_codec='libx264', mp4_ext='mp4', mp4_opt='crf=16', mp4_video=True, mp4_frames=False,
-            mp4_sf=False, mp4_thumb=True, audio_enable=False, _overrides={},
+            mp4_sf=False, mp4_thumb=True, mp4_scale=1.0, mp4_upscaler='', audio_enable=False, _overrides={},
         )
         return list(gen)
     finally:
