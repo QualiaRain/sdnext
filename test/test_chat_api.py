@@ -1790,3 +1790,7 @@ class TestChatApiRegistration(unittest.TestCase):
             [section['title'] for section in submission.assistant_message.metadata['sections']],
             expected_titles,
         )
+
+
+if __name__ == '__main__':
+    unittest.main()

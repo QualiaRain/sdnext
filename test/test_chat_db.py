@@ -185,3 +185,7 @@ class TestChatDatabase(unittest.TestCase):
         session = db.create_session(db_path=self.db_path)
         with self.assertRaisesRegex(ValueError, 'Invalid chat message role'):
             db.create_message(session['id'], 'tool', 'hello', db_path=self.db_path)
+
+
+if __name__ == '__main__':
+    unittest.main()

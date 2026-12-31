@@ -50,3 +50,7 @@ class TestImageHashToken(unittest.TestCase):
             with Image.open(saved) as written:
                 self.assertEqual(written.mode, 'RGBA')
                 self.assertEqual(written.getpixel((0, 0)), (20, 40, 60, 120))
+
+
+if __name__ == '__main__':
+    unittest.main()

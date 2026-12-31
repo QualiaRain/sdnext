@@ -38,3 +38,7 @@ class TestPromptComments(unittest.TestCase):
         comment = infotext.quote(p.extra_generation_params['Comment'])
         params = infotext.parse(f'{p.prompt}\nSteps: 20, Comment: {comment}, Seed: 7')
         self.assertEqual((params['Prompt'], params['Comment'], params['Seed']), ('ab', r'one\, two', 7))
+
+
+if __name__ == '__main__':
+    unittest.main()

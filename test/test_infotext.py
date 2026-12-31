@@ -152,3 +152,7 @@ class TestInfotext(unittest.TestCase):
                         parsed = infotext.parse(f'{generated[0][0]}\nNegative prompt: \nTemplate: {template}\nSteps: 20, Seed: 7, Styles: {"; ".join(names)}')
                         copypaste.paste_styles_once(parsed, ['Styles', 'Template'])
                         self.assertEqual(generate(parsed['Template'], names)[0], generated)
+
+
+if __name__ == '__main__':
+    unittest.main()

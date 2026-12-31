@@ -126,3 +126,7 @@ class TestStyleTemplates(unittest.TestCase):
             with self.subTest(style=style):
                 _, generated = self.apply_style('a cat', 'ugly', style)
                 self.assertEqual(generated, ([positive], [negative]))
+
+
+if __name__ == '__main__':
+    unittest.main()

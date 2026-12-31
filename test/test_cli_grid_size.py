@@ -34,3 +34,7 @@ class TestImageGridSize(unittest.TestCase):
     def test_border_must_leave_room_for_the_image(self):
         with self.assertRaisesRegex(ValueError, 'border'):
             grid([Image.new('RGB', (10, 10))], width=4, border=4)
+
+
+if __name__ == '__main__':
+    unittest.main()
