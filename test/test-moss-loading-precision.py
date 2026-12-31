@@ -113,20 +113,30 @@ class TestVaePrecision(unittest.TestCase):
                         self.assertEqual(vae.dtype, dtype)
 
     def test_shared_encode_decode(self):
+        """An upcast is kept for the rest of the job and undone by restore_vae_dtype at its end; a live preview decode undoes it at once."""
         for dtype in (torch.float16, torch.bfloat16, torch.float32):
             for force, no_half in ((False, False), (True, False), (False, True)):
-                for operation in ('encode', 'decode'):
+                for operation in ('encode', 'decode', 'preview'):
                     with self.subTest(dtype=dtype, force=force, no_half=no_half, operation=operation):
                         opts = SimpleNamespace(diffusers_offload_mode='none', no_half_vae=no_half, cuda_compile=[])
                         namespace = dict(torch=torch, time=SimpleNamespace(time=lambda: 0), debug=False,
                                          shared=SimpleNamespace(opts=opts), devices=SimpleNamespace(device=torch.device('cpu'), inference_context=contextlib.nullcontext),
                                          sd_models=Mock(), sd_vae=SimpleNamespace(loaded_vae_file=None, get_vae_scale_factor=lambda *a, **kw: 8),
                                          log=Mock(), log_debug=Mock(), errors=Mock())
-                        fn = load_function('modules/processing_vae.py', f'full_vae_{operation}', namespace)
+                        restore = load_function('modules/processing_vae.py', 'restore_vae_dtype', namespace)
+                        fn = load_function('modules/processing_vae.py', 'full_vae_encode' if operation == 'encode' else 'full_vae_decode', namespace)
                         vae = RecordingVae(dtype, force)
-                        fn(torch.zeros(1, 32 if operation == 'decode' else 3, 2, 2), SimpleNamespace(vae=vae))
+                        model = SimpleNamespace(vae=vae)
                         expected = torch.float32 if force or no_half else dtype
-                        self.assertEqual(vae.seen, [(expected, expected)])
+                        if operation == 'preview':
+                            fn(torch.zeros(1, 32, 2, 2), model, use_job=False)
+                            self.assertEqual(vae.seen, [(expected, expected)])
+                        else:
+                            for _ in range(2): # the second call of a job finds the vae as the first one left it
+                                fn(torch.zeros(1, 32 if operation == 'decode' else 3, 2, 2), model)
+                                self.assertEqual(vae.dtype, expected)
+                            self.assertEqual(vae.seen, [(expected, expected)] * 2)
+                            restore(model)
                         self.assertEqual(vae.dtype, dtype)
                         self.assertFalse(hasattr(vae, 'orig_dtype'))
 
