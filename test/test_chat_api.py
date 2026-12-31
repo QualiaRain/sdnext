@@ -73,6 +73,17 @@ class TestChatArtifactService(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unavailable or not allowed'):
                 artifacts.copy_allowed_file(str(Path(self.temp_dir) / 'outside.png'))
 
+    def test_import_refuses_the_auth_file(self):
+        auth_file, text_file = self.allowed_dir / 'auth.txt', self.allowed_dir / 'commands.txt'
+        for path in (auth_file, text_file):
+            path.write_text('user:example\n', encoding='utf-8')
+        with patch.object(artifacts.shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed_dir)])), \
+                patch.object(artifacts.shared.cmd_opts, 'auth_file', str(auth_file)):
+            self.assertEqual(artifacts.resolve_allowed_path('commands.txt'), text_file.resolve())
+            for value in ('auth.txt', str(auth_file)):
+                with self.assertRaisesRegex(ValueError, 'unavailable or not allowed'):
+                    artifacts.resolve_allowed_path(value)
+
     def test_relative_server_path_rejects_ambiguous_matches(self):
         first = self.allowed_dir / 'first'
         second = self.allowed_dir / 'second'

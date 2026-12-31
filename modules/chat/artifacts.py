@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from PIL import Image
 
 from modules import images, infotext, paths, shared
+from modules.api.helpers import is_credentials_file
 from modules.chat import db
 from modules.logger import log
 
@@ -120,7 +121,7 @@ def resolve_allowed_path(value: str) -> Path:
             resolved = candidate.resolve(strict=True)
             if not stat.S_ISREG(resolved.stat().st_mode):
                 continue
-            if any(_inside(resolved, root) for root in roots) and os.access(resolved, os.R_OK):
+            if any(_inside(resolved, root) for root in roots) and os.access(resolved, os.R_OK) and not is_credentials_file(str(resolved)): # an import answers with the first line of a text file
                 matches.add(resolved)
         except (OSError, RuntimeError):
             continue
