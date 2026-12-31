@@ -185,7 +185,7 @@ def run(selected: models_def.Model, *,
         video_output_fps=float(mp4_fps),
         override_settings=override_settings,
     )
-    if p.vae_type == 'Remote' and not selected.vae_remote:
+    if p.vae_type == 'Remote': # the remote decoder was removed: a request that still names it decodes locally
         log.warning(f'Video: model={selected.name} remote vae not supported')
         p.vae_type = 'Default'
 
@@ -273,7 +273,7 @@ def run(selected: models_def.Model, *,
     p.task_args['num_inference_steps'] = p.steps
     p.task_args['width'] = p.width
     p.task_args['height'] = p.height
-    p.task_args['output_type'] = 'latent' if (p.vae_type == 'Remote') else 'pil'
+    p.task_args['output_type'] = 'pil'
     p.ops.append('video')
 
     # set scheduler params

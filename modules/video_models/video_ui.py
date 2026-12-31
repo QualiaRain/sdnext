@@ -154,7 +154,7 @@ def create_ui(prompt, negative, styles, overrides, script_inputs, mp4_fps, mp4_i
                 last_image = gr.Image(elem_id="video_last", show_label=False, type="pil", image_mode="RGB", width=256, height=256)
             with gr.Accordion(open=False, label="Decode", elem_id='video_decode_accordion'):
                 with gr.Row():
-                    vae_type = gr.Dropdown(label='VAE decode', choices=['Default', 'Tiny', 'Remote', 'Upscale'], value='Default', elem_id="video_vae_type")
+                    vae_type = gr.Dropdown(label='VAE decode', choices=['Default', 'Tiny', 'Upscale'], value='Default', elem_id="video_vae_type")
                     vae_tile_frames = gr.Slider(label='Tile frames', minimum=1, maximum=64, step=1, value=16, elem_id="video_vae_tile_frames")
 
         # output panel with gallery and video tabs
