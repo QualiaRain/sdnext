@@ -81,6 +81,19 @@ def read_isobmff_boxes(data: bytes, start: int = 0, end: int | None = None) -> l
     return boxes
 
 
+def jp2_add_comment(encoded: bytes, comment: bytes) -> bytes:
+    """Put the comment in the header of the codestream, right after its size segment: readers return the first comment, and the encoder adds its own further on."""
+    segment = struct.pack('>HHH', 0xFF64, len(comment) + 4, 1) + comment # marker, length of the segment without the marker, text
+    boxes = []
+    for box_type, box, header_size in read_isobmff_boxes(encoded):
+        if box_type == b'jp2c':
+            stream = box[header_size:]
+            pos = 4 + struct.unpack_from('>H', stream, 4)[0] # start marker, size marker, size segment
+            box = make_isobmff_box(box_type, stream[:pos] + segment + stream[pos:])
+        boxes.append(box)
+    return b''.join(boxes)
+
+
 def avif_iloc_add_exif(iloc: bytes, item_id: int, offset: int, length: int, offset_delta: int) -> bytes:
     if len(iloc) < 8 or iloc[0] != 0:
         raise ValueError('unsupported AVIF item location box')

@@ -4,7 +4,7 @@ from functools import lru_cache
 import numpy as np
 from modules.shared import opts
 from modules.logger import log
-from modules.image.save_max_meta import build_exif_bytes, png_inject_metadata, jxl_build_container, avif_build_container
+from modules.image.save_max_meta import build_exif_bytes, png_inject_metadata, jp2_add_comment, jxl_build_container, avif_build_container
 from modules.image.save_helpers import image_to_float, scale_uint, sdr_to_hdr_linear, linear_srgb_to_bt2020_pq, analyze_sdr_quality, auto_tune_hdr_params, auto_tune_sdr_image, codec_effort
 
 
@@ -169,6 +169,11 @@ def save_image_max(image, fn, fmt, exifinfo='', pnginfo=None, metadata=True, raw
             encoded = imagecodecs.jpeg2k_encode(scale_uint(pixels, 16), level=0 if lossless else opts.image_quality, reversible=lossless)
         else:
             encoded = imagecodecs.jpeg2k_encode(scale_uint(pixels, 8), level=0 if lossless else opts.image_quality, reversible=lossless)
+        comment = str(exifinfo).encode('utf-8', errors='replace') if metadata and exifinfo else b'' # imagecodecs takes no comment: added to the encoded image, as the pillow save stores it
+        if len(comment) > 65531:
+            log.warning(f'Save: format=JP2 comment={len(comment)} max=65531 metadata too long for jp2, saved without it')
+        elif comment:
+            encoded = jp2_add_comment(encoded, comment)
     elif fmt == 'HEIF':
         if opts.image_max_depth:
             encoded = imagecodecs.heif_encode(scale_uint(pixels, 16), level=None if lossless else opts.image_quality, bitspersample=16)

@@ -106,6 +106,26 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
             info, _items = metadata.read_info_from_image(str(path))
         self.assertEqual(info, text)
 
+    def test_imagecodecs_jp2_stores_generation_text_as_comment(self):
+        try:
+            import imagecodecs
+        except ImportError:
+            self.skipTest('imagecodecs is not installed')
+        from unittest.mock import patch
+        from modules.image import save
+
+        if not getattr(imagecodecs.JPEG2K, 'available', False):
+            self.skipTest('imagecodecs JPEG 2000 encoder is unavailable')
+        source = Image.fromarray(np.arange(16 * 16 * 3, dtype=np.uint8).reshape(16, 16, 3))
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(save.shared.opts.data, image_advanced=True, image_lossless=True, image_max_depth=False, image_optimize=False):
+            path = Path(temp_dir) / 'comment.jp2'
+            for text, expected in (('café 你好\nSteps: 20, Sampler: test', None), ('x' * 65531, None), ('x' * 65532, ''), ('', '')): # a comment holds at most 65531 bytes
+                with self.subTest(length=len(text)):
+                    save.save_image_to_file(source, str(path), 'JP2', exifinfo=text)
+                    with Image.open(path) as image:
+                        self.assertEqual(images.read_info_from_image(image)[0], text if expected is None else expected)
+                        np.testing.assert_array_equal(np.asarray(image), np.asarray(source))
+
     def test_exif_infotext_preserves_internal_whitespace(self):
         from unittest.mock import patch
         from modules.image import save
