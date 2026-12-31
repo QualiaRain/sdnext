@@ -944,7 +944,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                         btn_save_desc = gr.Button('Save', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_save_desc')
                         btn_delete_desc = gr.Button('Delete', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_delete_desc')
                         btn_close_desc = gr.Button('Close', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_close_desc')
-                        btn_close_desc.click(fn=lambda: gr.update(visible=False), _js='refeshDetailsEN', inputs=[], outputs=[ui.details])
+                        btn_close_desc.click(fn=lambda: gr.update(visible=False), inputs=[], outputs=[ui.details])
                 with gr.Tab('Model metadata', elem_classes=['extra-details-tabs']):
                     info = gr.JSON({}, show_label=False)
                     ui.details_components.append(info)
@@ -952,7 +952,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                         btn_save_info = gr.Button('Save', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_save_info')
                         btn_delete_info = gr.Button('Delete', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_delete_info')
                         btn_close_info = gr.Button('Close', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_close_info')
-                        btn_close_info.click(fn=lambda: gr.update(visible=False), _js='refeshDetailsEN', inputs=[], outputs=[ui.details])
+                        btn_close_info.click(fn=lambda: gr.update(visible=False), inputs=[], outputs=[ui.details])
                 with gr.Tab('Embedded metadata', elem_classes=['extra-details-tabs']):
                     meta = gr.JSON({}, show_label=False)
                     ui.details_components.append(meta)
@@ -970,7 +970,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 btn_save_style = gr.Button('Save', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_save_style')
                 btn_delete_style = gr.Button('Delete', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_delete_style')
                 btn_close_style = gr.Button('Close', elem_classes=['small-button'], elem_id=f'{tabname}_extra_details_close_style')
-                btn_close_style.click(fn=lambda: gr.update(visible=False), _js='refeshDetailsEN', inputs=[], outputs=[ui.details])
+                btn_close_style.click(fn=lambda: gr.update(visible=False), inputs=[], outputs=[ui.details])
 
     with ui.tabs:
         def ui_tab_change(page):
@@ -1144,14 +1144,17 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         except Exception as e:
             log.error(f'Network delete style: item="{item.name}" filename="{item.filename}" {e}')
 
-    btn_save_img.click(fn=fn_save_img, _js='closeDetailsEN', inputs=[ui.item], outputs=[img])
-    btn_delete_img.click(fn=fn_delete_img, _js='closeDetailsEN', inputs=[ui.item], outputs=[img])
-    btn_save_desc.click(fn=fn_save_desc, _js='closeDetailsEN', inputs=[ui.item, desc], outputs=[desc])
-    btn_delete_desc.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[ui.item, desc], outputs=[desc])
-    btn_save_info.click(fn=fn_save_info, _js='closeDetailsEN', inputs=[ui.item, info], outputs=[info])
-    btn_delete_info.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[ui.item, info], outputs=[desc])
-    btn_save_style.click(fn=fn_save_style, _js='closeDetailsEN', inputs=[ui.item, description, prompt, negative, extra, wildcards], outputs=[])
-    btn_delete_style.click(fn=fn_delete_style, _js='closeDetailsEN', inputs=[ui.item], outputs=[])
+    for button, fn, inputs, outputs in [
+        (btn_save_img, fn_save_img, [ui.item], [img]),
+        (btn_delete_img, fn_delete_img, [ui.item], [img]),
+        (btn_save_desc, fn_save_desc, [ui.item, desc], [desc]),
+        (btn_delete_desc, fn_delete_network, [ui.item, desc], [desc]),
+        (btn_save_info, fn_save_info, [ui.item, info], [info]),
+        (btn_delete_info, fn_delete_network, [ui.item, info], [desc]),
+        (btn_save_style, fn_save_style, [ui.item, description, prompt, negative, extra, wildcards], []),
+        (btn_delete_style, fn_delete_style, [ui.item], []),
+    ]:
+        button.click(fn=fn, inputs=inputs, outputs=outputs).then(fn=None, _js=f"() => closeDetailsEN('{tabname}')") # lists the networks again: not before the change is done
 
     def show_details(state_text):
         page, item = get_item(state_text)
@@ -1284,7 +1287,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         name = (name or '').strip()
         if len(name) < 1:
             log.warning("Network quick save style: no name provided")
-            return
+            return [gr.update()] * len(ui.pages)
         prompt, negative = get_last_prompt()
         style = shared.prompt_styles.styles.get(name, None) # a style with this name is replaced
         fn = style.filename if style is not None else os.path.join(shared.opts.styles_dir, name if name.lower().endswith('.json') else f'{name}.json')
@@ -1295,6 +1298,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             log.debug(f'Networks type=style quicksave style: item="{name}" filename="{fn}" prompt="{prompt}"')
         else:
             log.warning(f'Networks type=style quicksave model: item="{name}" filename="{fn}" prompt is empty')
+        return ui_refresh_click('Style')
 
     def ui_sort_cards(sort_order):
         if shared.opts.extra_networks_sort != sort_order:
@@ -1310,7 +1314,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     ui.button_refresh.click(fn=ui_refresh_click, _js='getENActivePage', inputs=[ui.search], outputs=ui.pages)
     ui.button_scan.click(fn=ui_scan_click, _js='getENActivePage', inputs=[ui.search], outputs=ui.pages)
     ui.button_save.click(fn=ui_save_click, inputs=[], outputs=details_outputs)
-    ui.button_quicksave.click(fn=ui_quicksave_click, _js="() => prompt('Prompt name', '')", inputs=[ui.search], outputs=[])
+    ui.button_quicksave.click(fn=ui_quicksave_click, _js="() => prompt('Prompt name', '')", inputs=[ui.search], outputs=ui.pages)
     ui.button_details.click(show_details, _js="getCardDetails", inputs=[ui.state], outputs=details_outputs)
     return ui
 

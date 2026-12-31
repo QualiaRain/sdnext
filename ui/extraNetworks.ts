@@ -507,12 +507,7 @@ export function quickApplyStyle() {
 export function quickSaveStyle() {
   const tabName = getENActiveTab();
   const btnSave = gradioApp().getElementById(`${tabName}_extra_quicksave`);
-  if (btnSave) btnSave.click();
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh) {
-    setTimeout(() => btnRefresh.click(), 100);
-    // setTimeout(() => sortExtraNetworks('fixed'), 500);
-  }
+  if (btnSave) btnSave.click(); // the list of styles comes back with it
 }
 window.quickSaveStyle = quickSaveStyle;
 
@@ -523,25 +518,10 @@ function selectHistory(id) {
   authFetch(`${window.api}/latents`, { method: 'POST', body: JSON.stringify({ name: id }), headers }); // selects the entry the next reprocess uses
 }
 
-let enDirty = false;
-function closeDetailsEN(...args) {
-  // log('closeDetailsEN');
-  enDirty = true;
-  const tabName = getENActiveTab();
-  const btnClose = gradioApp().getElementById(`${tabName}_extra_details_close`);
-  if (btnClose) setTimeout(() => btnClose.click(), 100);
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh && enDirty) setTimeout(() => btnRefresh.click(), 100);
-  return [...args];
-}
-
-function refeshDetailsEN(args) {
-  // log(`refeshDetailsEN: ${enDirty}`);
-  const tabName = getENActiveTab();
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh && enDirty) setTimeout(() => btnRefresh.click(), 100);
-  enDirty = false;
-  return args;
+// a button of the details has done its change
+function closeDetailsEN(tabName: string) {
+  gradioApp().getElementById(`${tabName}_extra_details_close`)?.click();
+  gradioApp().getElementById(`${tabName}_extra_refresh`)?.click();
 }
 
 // refresh on en show
@@ -806,7 +786,6 @@ window.getENActivePage = getENActivePage;
 window.getCardDetails = getCardDetails;
 window.getSelectedNetworks = getSelectedNetworks;
 window.sortExtraNetworks = sortExtraNetworks;
-window.refeshDetailsEN = refeshDetailsEN;
 window.extraNetworksSearchButton = extraNetworksSearchButton;
 window.extraNetworksFilterVersion = extraNetworksFilterVersion;
 window.selectStyle = selectStyle;

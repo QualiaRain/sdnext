@@ -54,7 +54,7 @@ class ExtraNetworksPageStyles(ui_extra_networks.ExtraNetworksPage):
         if len(words) == 0:
             return None
         for name, style in list(shared.prompt_styles.styles.items()):
-            if (style.prompt, style.negative_prompt) == (prompt, negative):
+            if (style.prompt, style.negative_prompt) == (prompt, negative) and os.path.exists(style.filename):
                 return self.create_item(name)
         name, fn = shared.prompt_styles.new_style(words)
         return {

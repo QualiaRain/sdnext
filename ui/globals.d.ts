@@ -139,14 +139,13 @@ declare global {
     getGuidanceDocs?: (guider: string | { label?: string }) => void; // ui/guidance.ts
     applyStyles?: (styles?: string | string[] | ArrayLike<{ textContent: string | null }>) => string; // ui/extraNetworks.ts
     cardClicked?: (textToAdd: string) => void; // ui/extraNetworks.ts
-    closeDetailsEN?: (...args: unknown[]) => unknown[]; // ui/extraNetworks.ts
+    closeDetailsEN?: (tabName: string) => void; // ui/extraNetworks.ts
     extraNetworksFilterVersion?: (event: Event) => void; // ui/extraNetworks.ts
     extraNetworksSearchButton?: (event: Event) => void; // ui/extraNetworks.ts
     getSelectedNetworks?: () => Record<string, string[]>; // ui/extraNetworks.ts
     getCardDetails?: (...args: unknown[]) => unknown[]; // ui/extraNetworks.ts
     quickSaveStyle?: () => void; // ui/extraNetworks.ts
     getENActivePage?: () => string; // ui/extraNetworks.ts
-    refeshDetailsEN?: (args?: unknown) => void; // ui/extraNetworks.ts
     showCardDetails?: (event: Event) => void; // ui/extraNetworks.ts
     sortExtraNetworks?: (fixed?: string) => string; // ui/extraNetworks.ts
     selectStyle?: (name: string) => void; // ui/extraNetworks.ts
