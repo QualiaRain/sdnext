@@ -17,6 +17,7 @@ def submit_info(image):
 def submit_video(video):
     if not video or not isinstance(video, str) or not os.path.isfile(video):
         return '', '', ''
+    from html import escape
     from modules.video import get_video_info, get_video_metadata
     info = get_video_info(video)
     metadata = get_video_metadata(video)
@@ -24,7 +25,7 @@ def submit_video(video):
         info['metadata'] = metadata
     text = ''
     html = ''
-    html = [f'<b>{k}</b>: {v}' for k, v in info.items()]
+    html = [f'<b>{k}</b>: {escape(str(v))}' for k, v in info.items()] # the metadata is whatever the maker of the file wrote
     html = '<br>'.join(html)
     text = [f'{k}: {v}' for k, v in info.items()]
     text = ', '.join(text)

@@ -1293,6 +1293,23 @@ def test_process_tab_shows_failure_text_whole():
     return True
 
 
+def test_process_tab_shows_metadata_as_text():
+    """The info of an input video goes into the page: a title with markup in a file of someone else ran as part of it."""
+    if need_av():
+        return need_av()
+    from modules import ui_postprocessing
+    title = 'my <img src=x onerror="a()"> title & more'
+    with opts(image_metadata=True):
+        fn, err = call_and_catch(legacy_save, small_frames(4), 'metadata_markup.mp4', mp4_codec='libx264', metadata={'title': title})
+    assert err is None and fn, f'save returned {fn!r} raised {err!r}'
+    (shown, _exif, text), err = call_and_catch(ui_postprocessing.submit_video, fn)
+    verdict('test_process_tab_shows_metadata_as_text', 'PASS', raised=repr(err) if err else None, escaped='&lt;img src=x' in shown, text=title in text)
+    assert err is None, f'submit_video raised {err!r}'
+    assert '<img' not in shown and '&lt;img src=x' in shown and '&amp; more' in shown, f'shown {shown!r}'
+    assert title in text, f'text {text!r}'
+    return True
+
+
 def test_output_equal_to_source_refused():
     if need_av():
         return need_av()
@@ -3311,7 +3328,7 @@ GROUPS = [
     ('metadata', [test_metadata_roundtrip]),
     ('gradio', [test_option_off_does_not_probe_or_convert, test_option_on_converts_without_binaries, test_option_on_serves_playable_as_is, test_option_on_converts_unplayable_h264, test_preview_preserves_display_rotation,
                 test_preview_audio_passthrough_and_drop, test_preview_unopenable_file_served_as_is, test_preview_av_import_failure_does_not_raise, test_cli_fallback_leaves_no_copy, test_cleanup_tmpdr_removes_all_video_extensions]),
-    ('process', [test_process_missing_video_reports_reason, test_process_tab_shows_failure_text_whole]),
+    ('process', [test_process_missing_video_reports_reason, test_process_tab_shows_failure_text_whole, test_process_tab_shows_metadata_as_text]),
     ('paths', [test_non_ascii_output_path, test_long_path_truncation, test_output_folder_kept_as_configured, test_video_tab_numbers_in_the_sanitized_folder, test_legacy_numbers_in_the_sanitized_folder, test_frame_export_to_non_ascii_folder, test_unprocessed_job_names_its_video]),
     ('clips', [test_clips_written]),
 ]
