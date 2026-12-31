@@ -139,6 +139,20 @@ class TestGradioInputFiles(unittest.TestCase):
                     _files, info, _html = ui_common.delete_files(info, [{'name': name} for name in names], names, -1)
                     self.assertEqual(ui_common.update_generation_info(info, 'text', -1, []), ('', ''))
 
+    def test_info_after_a_run_is_of_the_selected_image(self):
+        # a new run fills the gallery and keeps the selected position, its result text holds the info of the first image
+        names, seeds, info = self.generated(3, 1)
+        gallery, first = [{'name': name} for name in names], ui_common.infotext_to_html(json.loads(info)['infotexts'][0])
+        for page_info in (info, ''): # the control tab holds no generation info: the text is read from the file
+            for message in ('', '<p>Ready | Frames 3</p>'):
+                for index in range(-1, 4):
+                    with self.subTest(page_info=bool(page_info), message=message, index=index):
+                        html = ui_common.update_result_info(message + first, page_info, gallery, index)
+                        self.assertEqual(html.partition('<p><b>')[0], message)
+                        self.assertEqual(re.findall(r'Seed: (\d+)', html), [str(seeds[names[max(index, 0)]])])
+        for shown in (None, []): # a failed run
+            self.assertEqual(ui_common.update_result_info('<p>Error: failed</p>', '', shown, 2), '<p>Error: failed</p>')
+
     def test_no_text_of_other_results_is_shown(self):
         names, _seeds, _info = self.generated(2, 0)
         for name in names:

@@ -64,7 +64,8 @@ export function selected_gallery_button() {
   return visibleCurrentButton;
 }
 
-function selected_gallery_index() {
+function selected_gallery_index(tabname = '') {
+  if (tabname) return Array.from<any>(gradioApp().querySelectorAll(`[id="${tabname}_gallery"] .thumbnails > .thumbnail-item.thumbnail-small`)).findIndex((v) => v.classList.contains('selected')); // of this tab, also while another one is open
   const buttons = all_gallery_buttons();
   const button = selected_gallery_button();
   let result = -1;

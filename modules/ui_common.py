@@ -73,6 +73,16 @@ def update_generation_info(generation_info, html_info, img_index, gallery=None):
     return html_info, html_info
 
 
+def update_result_info(result, generation_info, gallery, img_index):
+    """The html below a new result, which holds a message, if any, and the info of the first image: the gallery keeps the selected position, so the info is the one of that image"""
+    try:
+        text = get_image_info(generation_info, gallery, img_index)[0] if gallery and img_index > 0 else ''
+    except Exception as e:
+        log.trace(f'Update info: info="{generation_info}" {e}')
+        text = ''
+    return result.partition('<p><b>')[0] + infotext_to_html(text) if text else result
+
+
 def plaintext_to_html(text, elem_classes=None):
     if elem_classes is None:
         elem_classes = []
@@ -438,10 +448,14 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
             with gr.Group():
                 html_info = gr.HTML(elem_id=f'html_info_{tabname}', elem_classes="infotext", visible=False) # contains raw infotext as returned by wrapped call
                 html_info_formatted = gr.HTML(elem_id=f'html_info_formatted_{tabname}', elem_classes="infotext", visible=True) # contains html formatted infotext
-                html_info.change(fn=infotext_to_html, inputs=[html_info], outputs=[html_info_formatted], show_progress='hidden')
                 html_log = gr.HTML(elem_id=f'html_log_{tabname}', elem_classes=["hint"], value=html_log_val)
                 generation_info = gr.Textbox(visible=False, elem_id=f'generation_info_{tabname}')
                 generation_info_button = gr.Button(visible=False, elem_id=f"{tabname}_generation_info_button")
+                html_info.change(fn=lambda info, *args: update_result_info(infotext_to_html(info), *args), show_progress='hidden',
+                    _js=f'(x, y, z) => [x, y, z, selected_gallery_index("{tabname}")]',
+                    inputs=[html_info, generation_info, result_gallery, html_info],
+                    outputs=[html_info_formatted],
+                )
 
                 result_field = result_info or html_info_formatted
                 generation_info_dict = dict(fn=update_generation_info, show_progress='hidden',

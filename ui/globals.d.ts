@@ -79,7 +79,7 @@ declare global {
     modelmerger?: (...args: unknown[]) => unknown[]; // ui/ui.ts
     restartReload?: (initial?: boolean) => void; // ui/ui.ts
     set_theme?: (theme: string) => void; // ui/ui.ts
-    selected_gallery_index?: () => number; // ui/ui.ts
+    selected_gallery_index?: (tabname?: string) => number; // ui/ui.ts
     selected_gallery_files?: (...args: unknown[]) => unknown[]; // ui/ui.ts
     send_to_kanvas?: (gallery: { data?: string }[]) => void; // ui/ui.ts
     submit?: (...args: unknown[]) => unknown[]; // ui/ui.ts

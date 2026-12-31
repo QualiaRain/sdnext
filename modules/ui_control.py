@@ -459,9 +459,16 @@ def create_ui(_blocks: gr.Blocks=None):
                 outputs=output_fields,
                 show_progress='hidden',
             )
-            prompt.submit(**control_dict)
-            negative.submit(**control_dict)
-            btn_generate.click(**control_dict)
+            result_info_dict = dict( # after a run: its result text holds the info of the first image, the gallery keeps the selected one
+                fn=ui_common.update_result_info,
+                _js='(x, y, z) => [x, y, z, selected_gallery_index("control")]',
+                inputs=[result_txt, output_gen_info, output_gallery, result_txt],
+                outputs=[result_txt],
+                show_progress='hidden',
+            )
+            prompt.submit(**control_dict).then(**result_info_dict)
+            negative.submit(**control_dict).then(**result_info_dict)
+            btn_generate.click(**control_dict).then(**result_info_dict)
 
             scheduler_dict = dict(
                 fn=generate_fn,
@@ -473,8 +480,8 @@ def create_ui(_blocks: gr.Blocks=None):
             btn_scheduler.click(**scheduler_dict)
 
             btn_reprocess[1].click(fn=processing_vae.reprocess, inputs=[output_gallery], outputs=[output_gallery]) # full-decode
-            btn_reprocess[2].click(**control_dict) # hires-refine
-            btn_reprocess[3].click(**control_dict) # face-restore
+            btn_reprocess[2].click(**control_dict).then(**result_info_dict) # hires-refine
+            btn_reprocess[3].click(**control_dict).then(**result_info_dict) # face-restore
 
             paste_fields = [
                 # prompt
