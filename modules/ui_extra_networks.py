@@ -1175,7 +1175,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                     desc = f.read()
             except Exception as e:
                 log.error(f'Network wildcard: item="{item.name}" filename="{item.filename}" {e}')
-        info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict")
+        info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict") if not is_style else {} # the file of a style is no metadata
         if 'modelVersions' in info: # sanitize massive objects
             info['modelVersions'] = []
 
@@ -1198,7 +1198,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         _geninfo, thumb = images.read_info_from_image(img)
 
         if is_style:
-            description = item.description
+            description = getattr(shared.prompt_styles.styles.get(item.name, None), 'description', None) or '' # the card of a style without one shows its prompt
             prompt = item.prompt
             negative = item.negative
             parameters = item.extra

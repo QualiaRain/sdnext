@@ -193,6 +193,17 @@ class TestDetailsPanel(unittest.TestCase):
         page.press('details_save_style')
         self.assertEqual(self.read('styles/two.json'), {'name': 'two', 'description': 'about two', 'prompt': 'prompt two', 'negative': 'negative two', 'extra': 'extra two', 'wildcards': 'wildcards two'})
 
+    def test_style_without_a_description_gets_none(self):
+        self.write('styles/one.json', {'name': 'one', 'description': '', 'prompt': 'a fox', 'negative': 'blurry'}) # as quick save writes it
+        page = self.browser()
+        for prompt in ('a fox', 'an owl'):
+            page.open('Style', 'one')
+            self.assertEqual(page.values[page.text('Description')], '')
+            page.values[page.text('Network prompt')] = prompt
+            page.press('details_save_style')
+        shared.prompt_styles.reload()
+        self.assertEqual(ui_extra_networks.get_pages('Style')[0].create_item('one')['description'], 'Prompt: an owl\nNegative: blurry')
+
     def test_text_of_files_is_no_markup(self):
         class Tags(HTMLParser):
             def __init__(self, text):
