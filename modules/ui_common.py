@@ -114,7 +114,7 @@ def infotext_to_html(text):
 
 def delete_files(js_data, files, all_files, index):
     from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
-    from modules.gr_tempdir import check_tmp_file # a file this server put in a gallery, or one in the output folders: the names come from the client
+    from modules.gr_tempdir import check_tmp_file, check_input_file # a file this server put in a gallery, or one in the output folders: the names come from the client
     try:
         data = json.loads(js_data)
     except Exception:
@@ -131,6 +131,7 @@ def delete_files(js_data, files, all_files, index):
     deleted = []
     all_files = [f.split('/file=')[1] if 'file=' in f else f for f in all_files] if isinstance(all_files, list) else []
     all_files = [os.path.normpath(f) for f in all_files]
+    all_files = [f for f in all_files if check_input_file(f) or (check_tmp_file(shared.demo, f) and not is_credentials_file(f))] # the gallery copies these to the temp folder and serves the copies
     reference_dir = os.path.join('models', 'Reference')
     for _image_index, filedata in enumerate(files, start_index):
         try:

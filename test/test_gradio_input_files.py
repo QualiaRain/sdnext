@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import gradio as gr
 
-from modules import gr_hijack, shared
+from modules import gr_hijack, shared, ui_common
 
 
 class TestGradioInputFiles(unittest.TestCase):
@@ -63,6 +63,13 @@ class TestGradioInputFiles(unittest.TestCase):
                     with self.assertRaisesRegex(PermissionError, 'file not allowed'):
                         self.read(fn_index, path)
         self.assertEqual([path.name for path in self.uploads.rglob('*') if path.is_file()], [], 'a refused file was copied to the folder of the uploads')
+
+    def test_delete_returns_no_other_files_to_the_gallery(self):
+        upload, outside = self.uploads / 'hash' / 'image.png', self.outside / 'image.png'
+        for path in (upload, outside, self.secrets):
+            path.write_bytes(b'image')
+        files, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
+        self.assertEqual(files, [str(upload)])
 
 
 if __name__ == '__main__':
