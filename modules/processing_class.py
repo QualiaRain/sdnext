@@ -668,6 +668,7 @@ class StableDiffusionProcessing:
         self.hr_negative_prompt = ''
         self.all_hr_prompts = []
         self.all_hr_negative_prompts = []
+        self.network_data = defaultdict(list) # filled from the network tags of each item's own prompt
         self.comments = {}
         self.prompt = prompt
         self.width = width

@@ -79,6 +79,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
         btcrept = p.batch_size
         log.info(f"Process batch: inputs={len(image_files)} outputs={p.n_iter*p.batch_size}x{len(image_files)}")
     error = '' # first error a file ended with
+    generation_params = dict(p.extra_generation_params)
     for i in range(0, len(image_files), window_size):
         if shared.state.skipped:
             shared.state.skipped = False
@@ -134,6 +135,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             init_images=batch_images * btcrept, # Standard mode sends the same image per batchsize.
             image_mask=batch_masks
         )
+        p.extra_generation_params = dict(generation_params) # without the networks, wildcards and comments the file before recorded
         if parallel: # SBM monkeypatch: processing expects a list of seeds, duplicate the fixed one to cover the parallel window
             p.seed = [seed] * p.batch_size
 
