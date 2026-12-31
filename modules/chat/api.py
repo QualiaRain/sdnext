@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from modules import progress, shared
-from modules.api import control as api_control
+from modules.api import control as api_control, helpers
 from modules.chat import artifacts, commands, db
 from modules.concurrency import get_executor
 from modules.logger import log
@@ -655,6 +655,18 @@ def _execute_chat_operation(session_id: str, user_message: dict[str, Any], resul
     return result
 
 
+def _decode_images(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The images of a request as the control and video endpoints decode them: the scheduler stores the file that a text names, and its task cannot run with encoded text"""
+    decoded = dict(arguments)
+    for name in ('inputs', 'inits', 'references', 'mask', 'init_image', 'last_image'):
+        value = decoded.get(name)
+        if isinstance(value, list):
+            decoded[name] = [helpers.decode_base64_to_image(image) for image in value]
+        elif value:
+            decoded[name] = helpers.decode_base64_to_image(value)
+    return decoded
+
+
 def _schedule_chat_operation(result: dict[str, Any]):
     from modules import scheduler
     descriptors = (result.get('data') or {}).get('endpoints')
@@ -666,13 +678,13 @@ def _schedule_chat_operation(result: dict[str, Any]):
         raise ValueError('Invalid chat schedule arguments')
     if descriptor.get('path') == '/sdapi/v1/control':
         scheduler_arguments = {
-            name: value for name, value in arguments.items()
+            name: value for name, value in _decode_images(arguments).items()
             if name not in {'send_images', 'save_images'}
         }
         response = next(scheduler.enqueue_control_request(**scheduler_arguments))
         text = response[2]
     elif descriptor.get('path') == '/sdapi/v1/video':
-        response = scheduler.enqueue_video_request('video', **arguments)
+        response = scheduler.enqueue_video_request('video', **_decode_images(arguments))
         text = response[4]
     else:
         raise ValueError('Scheduling is not available for this chat context')

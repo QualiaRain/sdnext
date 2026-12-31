@@ -1593,6 +1593,11 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(submission.result.data['caption'], 'A blue bird')
         self.assertEqual(submission.assistant_message.content, 'A blue bird')
 
+    def encoded_image(self):
+        buffer = io.BytesIO()
+        Image.new('RGB', (4, 3), 'red').save(buffer, format='PNG')
+        return base64.b64encode(buffer.getvalue()).decode('ascii')
+
     def test_schedule_dispatches_image_request_to_scheduler(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = os.path.join(temp_dir, 'chat.db')
@@ -1604,7 +1609,7 @@ class TestChatApiRegistration(unittest.TestCase):
                 chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
                 submission = chat_api.post_message(
                     session['id'],
-                    chat_api.ReqChatMessage(content='schedule', image='schedule-image-base64'),
+                    chat_api.ReqChatMessage(content='schedule', image=self.encoded_image()),
                 )
 
         self.assertEqual(submission.result.kind, 'schedule')
@@ -1612,6 +1617,21 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(enqueue.call_args.kwargs['prompt'], 'a landscape')
         self.assertNotIn('send_images', enqueue.call_args.kwargs)
         self.assertNotIn('save_images', enqueue.call_args.kwargs)
+        self.assertEqual([image.size for image in enqueue.call_args.kwargs['inputs']], [(4, 3)]) # decoded, as the control endpoint does
+
+    def test_schedule_never_reads_the_file_an_image_names(self):
+        for context in ('image', 'video'):
+            with self.subTest(context=context), tempfile.TemporaryDirectory() as temp_dir:
+                private = os.path.join(temp_dir, 'private.txt')
+                Path(private).write_text('private', encoding='utf8')
+                with patch.object(db, '_db_path', return_value=os.path.join(temp_dir, 'chat.db')), \
+                        patch('modules.scheduler.scheduler_stopped', return_value=False), \
+                        patch('modules.scheduler_db.create_task', return_value=1) as create_task:
+                    session = chat_api.create_session(chat_api.ReqSessionCreate(context=context))
+                    chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
+                    submission = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='schedule', image=private))
+                self.assertEqual(submission.result.kind, 'error')
+                create_task.assert_not_called()
 
     def test_schedule_dispatches_video_request_to_scheduler(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1624,14 +1644,14 @@ class TestChatApiRegistration(unittest.TestCase):
                 chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a test clip'))
                 submission = chat_api.post_message(
                     session['id'],
-                    chat_api.ReqChatMessage(content='schedule', image='schedule-image-base64'),
+                    chat_api.ReqChatMessage(content='schedule', image=self.encoded_image()),
                 )
 
         self.assertEqual(submission.result.kind, 'schedule')
         self.assertEqual(submission.assistant_message.content, 'Queued scheduler task task-2')
         self.assertEqual(enqueue.call_args.args[0], 'video')
         self.assertEqual(enqueue.call_args.kwargs['prompt'], 'a test clip')
-        self.assertEqual(enqueue.call_args.kwargs['init_image'], 'schedule-image-base64')
+        self.assertEqual(enqueue.call_args.kwargs['init_image'].size, (4, 3))
 
     def test_version_two_database_migrates_operation_contexts(self):
         with tempfile.TemporaryDirectory() as temp_dir:
