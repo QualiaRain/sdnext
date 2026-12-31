@@ -112,18 +112,6 @@ const getENActivePage = () => {
   return pageName;
 };
 
-const setENState = (state) => {
-  if (!state) return;
-  state.tab = getENActiveTab();
-  state.page = getENActivePage();
-  // log('setENState', state);
-  const el = gradioApp().querySelector(`#${state.tab}_extra_state  > label > textarea`);
-  if (el) {
-    el.value = JSON.stringify(state);
-    updateInput(el);
-  }
-};
-
 // methods
 
 export function showCardDetails(event) {
@@ -136,12 +124,9 @@ export function showCardDetails(event) {
 }
 window.showCardDetails = showCardDetails;
 
-function getCardDetails(...args) {
-  // log('getCardDetails', args);
-  const el = (event?.target as any)?.parentElement?.parentElement;
-  if (el?.classList?.contains('card')) setENState({ op: 'getCardDetails', item: el.dataset.name });
-  else setENState({ op: 'getCardDetails', item: null });
-  return [...args];
+function getCardDetails() {
+  const card = (event?.target as any)?.closest('.card'); // sent with the click itself, so the details are always of this card
+  return [JSON.stringify({ page: getENActivePage(), item: card?.dataset.name ?? null })];
 }
 
 function readCardTags(el, tags) {
@@ -186,7 +171,6 @@ function readCardDescription(page, item) {
       description.value = (data as any)?.description?.trim() || '';
       (window as any).updateInput(description);
     }
-    setENState({ op: 'readCardDescription', page, item });
   });
 }
 

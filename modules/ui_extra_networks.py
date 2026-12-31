@@ -800,9 +800,7 @@ class ExtraNetworksUi:
         self.button_close: gr.Button = None
         self.button_model: gr.Checkbox = None
         self.details_components: list = []
-        self.last_item: dict = None
-        self.last_page: ExtraNetworksPage = None
-        self.state: gr.State = None
+        self.item: gr.State = None
 
 
 def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing = False):
@@ -812,41 +810,24 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     ui = ExtraNetworksUi()
     ui.tabname = tabname
     ui.pages = []
-    ui.state = gr.Textbox('{}', elem_id=f"{tabname}_extra_state", visible=False)
+    ui.state = gr.Textbox('{}', elem_id=f"{tabname}_extra_state", visible=False) # page and name of the card whose details are opened, as json from the browser
+    ui.item = gr.State(None) # the network the details show, kept for each browser page: the buttons of the details act on it # pylint: disable=abstract-class-instantiated
     ui.visible = gr.State(value=False) # pylint: disable=abstract-class-instantiated
     ui.details = gr.Group(elem_id=f"{tabname}_extra_details", elem_classes=["extra-details"], visible=False)
     ui.tabs = gr.Tabs(elem_id=f"{tabname}_extra_tabs")
     ui.button_details = gr.Button('Details', elem_id=f"{tabname}_extra_details_btn", visible=False)
-    state = {}
 
-    def get_item(state, params = None):
-        if params is not None and type(params) == dict:
-            page = next(iter([x for x in get_pages() if x.title == 'Style']), None)
-            item = page.create_style(params)
-        else:
-            if state is None or not hasattr(state, 'page') or not hasattr(state, 'item'):
-                return None, None
-            page = next(iter([x for x in get_pages() if x.title == state.page]), None)
-            if page is None:
-                return None, None
-            item = next(iter([x for x in page.items if x["name"] == state.item]), None)
-            if item is None:
-                return page, None
-        item = SimpleNamespace(**item)
-        ui.last_item = item
-        ui.last_page = page
-        return page, item
-
-    # main event that is triggered when js updates state text field with json values, used to communicate js -> python
-    def state_change(state_text):
+    def get_item(state_text):
         try:
-            nonlocal state
-            state = SimpleNamespace(**json.loads(state_text))
+            state = json.loads(state_text)
+            page = next(iter([x for x in get_pages() if x.title == state['page']]), None)
+            item = next(iter([x for x in page.items if x['name'] == state['item']]), None) if page is not None else None
         except Exception as e:
-            log.error(f'Networks: state error: {e}')
-            return
-        _page, _item = get_item(state)
-        # log.debug(f'Extra network: op={state.op} page={page.title if page is not None else None} item={item.filename if item is not None else None}')
+            log.error(f'Networks: state="{state_text}" {e}')
+            return None, None
+        if item is None or item.get('action', False): # a card that is a button is no network
+            return page, None
+        return page, SimpleNamespace(**item)
 
     def toggle_visibility(is_visible):
         is_visible = not is_visible
@@ -954,235 +935,233 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             except Exception as e:
                 log.debug(f'Networks: clone pages tab={tabname} {e}')
 
-    def fn_save_img(image):
-        if ui.last_item is None or ui.last_item.local_preview is None:
+    def fn_save_img(item):
+        if getattr(item, 'local_preview', None) is None:
             return 'ui/assets/missing.png'
         images = []
         if ui.gallery is not None:
             images = list(ui.gallery.temp_files) # gallery cannot be used as input component so looking at most recently registered temp files
         if len(images) < 1:
-            log.warning(f'Network no image: item="{ui.last_item.name}"')
+            log.warning(f'Network no image: item="{item.name}"')
             return 'ui/assets/missing.png'
         try:
             images.sort(key=lambda f: os.path.getmtime(f), reverse=True)
             image = Image.open(images[0])
         except Exception as e:
-            log.error(f'Network error opening image: item="{ui.last_item.name}" {e}')
+            log.error(f'Network error opening image: item="{item.name}" {e}')
             return 'ui/assets/missing.png'
-        fn_delete_img(image)
+        fn_delete_img(item)
         if image.width > 512 or image.height > 512:
             image = image.convert('RGB')
             image.thumbnail((512, 512), Image.Resampling.HAMMING)
         try:
-            image.save(ui.last_item.local_preview, quality=50)
-            log.debug(f'Networks save image: item="{ui.last_item.name}" filename="{ui.last_item.local_preview}"')
+            image.save(item.local_preview, quality=50)
+            log.debug(f'Networks save image: item="{item.name}" filename="{item.local_preview}"')
         except Exception as e:
-            log.error(f'Network save image: item="{ui.last_item.name}" filename="{ui.last_item.local_preview}" {e}')
+            log.error(f'Network save image: item="{item.name}" filename="{item.local_preview}" {e}')
         return image
 
-    def fn_delete_img(_image):
+    def fn_delete_img(item):
+        if item is None:
+            return 'ui/assets/missing.png'
         preview_extensions = [ext.lstrip('.') for ext in IMAGE_EXTENSIONS]
-        fn = os.path.splitext(ui.last_item.filename)[0]
+        fn = os.path.splitext(item.filename)[0]
         for file in [f'{fn}{mid}{ext}' for ext in preview_extensions for mid in ['.thumb.', '.preview.', '.']]:
             if os.path.exists(file):
                 os.remove(file)
-                log.debug(f'Network delete image: item="{ui.last_item.name}" filename="{file}"')
+                log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
         return 'ui/assets/missing.png'
 
-    def fn_save_desc(desc):
-        if hasattr(ui.last_item, 'type') and ui.last_item.type == 'Style':
-            params = ui.last_page.parse_desc(desc)
+    def fn_save_desc(item, desc):
+        if item is None:
+            return desc
+        if getattr(item, 'type', None) == 'Style':
+            params = get_pages('Style')[0].parse_desc(desc)
             if params is not None:
-                shared.prompt_styles.save_style(ui.last_item.name, ui.last_item.filename, params)
+                shared.prompt_styles.save_style(item.name, item.filename, params)
                 clear_extra_network_caches()
         else:
-            fn = os.path.splitext(ui.last_item.filename)[0] + '.txt'
+            fn = os.path.splitext(item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
                 f.write(desc)
             clear_extra_network_caches()
-            log.debug(f'Network save desc: item="{ui.last_item.name}" filename="{fn}"')
+            log.debug(f'Network save desc: item="{item.name}" filename="{fn}"')
         return desc
 
-    def fn_delete_network(desc):
-        if ui.last_item is None:
+    def fn_delete_network(item, desc):
+        if item is None:
             return desc
-        basename = os.path.splitext(ui.last_item.filename)[0]
+        basename = os.path.splitext(item.filename)[0]
         extensions = ['.safetensors', '.ckpt', '.txt', '.json', '.thumb.jpg', *IMAGE_EXTENSIONS]
         candidates = []
         for ext in extensions:
             fn = basename + ext
             if os.path.exists(fn) and os.path.isfile(fn):
                 candidates.append(fn)
-        msg = f'Network delete: item="{ui.last_item.name}" files={candidates}'
+        msg = f'Network delete: item="{item.name}" files={candidates}'
         log.debug(msg)
         for fn in candidates:
             os.remove(fn)
         clear_extra_network_caches()
         return msg
 
-    def fn_save_info(info):
-        fn = os.path.splitext(ui.last_item.filename)[0] + '.json'
+    def fn_save_info(item, info):
+        if item is None:
+            return info
+        fn = os.path.splitext(item.filename)[0] + '.json'
         writefile(info, fn, silent=True)
         clear_extra_network_caches()
-        log.debug(f'Network save info: item="{ui.last_item.name}" filename="{fn}"')
+        log.debug(f'Network save info: item="{item.name}" filename="{fn}"')
         return info
 
-    def fn_save_style(info, description, prompt, negative, extra, wildcards):
-        if ui.last_item is None or getattr(ui.last_item, 'type', None) != 'Style':
-            return info
+    def fn_save_style(item, description, prompt, negative, extra, wildcards):
+        if getattr(item, 'type', None) != 'Style':
+            return
         try:
-            fn = shared.prompt_styles.save_style(ui.last_item.name, ui.last_item.filename, { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
+            fn = shared.prompt_styles.save_style(item.name, item.filename, { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
             clear_extra_network_caches()
-            log.debug(f'Network save style: item="{ui.last_item.name}" filename="{fn}"')
+            log.debug(f'Network save style: item="{item.name}" filename="{fn}"')
         except Exception as e:
-            log.error(f'Network save style: item="{ui.last_item.name}" filename="{ui.last_item.filename}" {e}')
-        return info
+            log.error(f'Network save style: item="{item.name}" filename="{item.filename}" {e}')
 
-    def fn_delete_style(info):
-        if ui.last_item is None or getattr(ui.last_item, 'type', None) != 'Style':
-            return info
+    def fn_delete_style(item):
+        if getattr(item, 'type', None) != 'Style':
+            return
         try:
-            if shared.prompt_styles.delete_style(ui.last_item.name, ui.last_item.filename):
+            if shared.prompt_styles.delete_style(item.name, item.filename):
                 clear_extra_network_caches()
-                log.debug(f'Network delete style: item="{ui.last_item.name}" filename="{ui.last_item.filename}"')
+                log.debug(f'Network delete style: item="{item.name}" filename="{item.filename}"')
         except Exception as e:
-            log.error(f'Network delete style: item="{ui.last_item.name}" filename="{ui.last_item.filename}" {e}')
-        return info
+            log.error(f'Network delete style: item="{item.name}" filename="{item.filename}" {e}')
 
-    btn_save_img.click(fn=fn_save_img, _js='closeDetailsEN', inputs=[img], outputs=[img])
-    btn_delete_img.click(fn=fn_delete_img, _js='closeDetailsEN', inputs=[img], outputs=[img])
-    btn_save_desc.click(fn=fn_save_desc, _js='closeDetailsEN', inputs=[desc], outputs=[desc])
-    btn_delete_desc.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[desc], outputs=[desc])
-    btn_save_info.click(fn=fn_save_info, _js='closeDetailsEN', inputs=[info], outputs=[info])
-    btn_delete_info.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[info], outputs=[desc])
-    btn_save_style.click(fn=fn_save_style, _js='closeDetailsEN', inputs=[info, description, prompt, negative, extra, wildcards], outputs=[info])
-    btn_delete_style.click(fn=fn_delete_style, _js='closeDetailsEN', inputs=[info], outputs=[info])
+    btn_save_img.click(fn=fn_save_img, _js='closeDetailsEN', inputs=[ui.item], outputs=[img])
+    btn_delete_img.click(fn=fn_delete_img, _js='closeDetailsEN', inputs=[ui.item], outputs=[img])
+    btn_save_desc.click(fn=fn_save_desc, _js='closeDetailsEN', inputs=[ui.item, desc], outputs=[desc])
+    btn_delete_desc.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[ui.item, desc], outputs=[desc])
+    btn_save_info.click(fn=fn_save_info, _js='closeDetailsEN', inputs=[ui.item, info], outputs=[info])
+    btn_delete_info.click(fn=fn_delete_network, _js='closeDetailsEN', inputs=[ui.item, info], outputs=[desc])
+    btn_save_style.click(fn=fn_save_style, _js='closeDetailsEN', inputs=[ui.item, description, prompt, negative, extra, wildcards], outputs=[])
+    btn_delete_style.click(fn=fn_delete_style, _js='closeDetailsEN', inputs=[ui.item], outputs=[])
 
-    def show_details(text, img, desc, info, meta, thumb, description, prompt, negative, parameters, wildcards, params, _dummy1=None, _dummy2=None):
+    def show_details(state_text):
+        page, item = get_item(state_text)
+        return get_details(page, item)
+
+    def get_details(page, item):
         from modules import images
-        page, item = get_item(state, params)
-        is_style = (page is not None) and (page.title == 'Style')
-        is_valid = False
+        if item is None or not hasattr(item, 'filename'):
+            return [gr.update()] * len(ui.details_components) + [None, gr.update(visible=False), gr.update(), gr.update()]
+        is_style = page.title == 'Style'
+        description, prompt, negative, parameters, wildcards = '', '', '', '', ''
+        stat_size = getattr(item, 'size', 0)
+        stat_mtime = getattr(item, 'mtime', None)
+        if not stat_size or stat_mtime is None:
+            stat_size, stat_mtime = modelstats.stat_cached(item.filename)
+        if hasattr(item, 'size') and item.size > 0:
+            stat_size = item.size
+        if hasattr(item, 'mtime') and item.mtime is not None:
+            stat_mtime = item.mtime
+        desc = item.description
+        info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict")
+        if 'modelVersions' in info: # sanitize massive objects
+            info['modelVersions'] = []
 
-        if (item is not None) and hasattr(item, 'name') and hasattr(item, 'filename'):
-            is_valid = True
-            stat_size = getattr(item, 'size', 0)
-            stat_mtime = getattr(item, 'mtime', None)
-            if not stat_size or stat_mtime is None:
-                stat_size, stat_mtime = modelstats.stat_cached(item.filename)
-            if hasattr(item, 'size') and item.size > 0:
-                stat_size = item.size
-            if hasattr(item, 'mtime') and item.mtime is not None:
-                stat_mtime = item.mtime
-            desc = item.description
-            info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict")
-            if 'modelVersions' in info: # sanitize massive objects
-                info['modelVersions'] = []
-            if prompt is not None and len(prompt) > 0:
-                item.prompt = prompt
-            if negative is not None and len(negative) > 0:
-                item.negative = negative
-            if description is not None and len(description) > 0:
-                item.description = description
-            if wildcards is not None and len(wildcards) > 0:
-                item.wildcards = wildcards
+        meta = page.metadata.get(item.name, {}) or {}
+        if type(meta) is str:
+            try:
+                meta = json.loads(meta)
+            except Exception:
+                meta = {}
 
-            meta = page.metadata.get(item.name, {}) or {}
-            if type(meta) is str:
-                try:
-                    meta = json.loads(meta)
-                except Exception:
-                    meta = {}
-
-            if ui.last_item.preview.startswith('data:'):
-                b64str = ui.last_item.preview.split(',',1)[1]
-                img = Image.open(io.BytesIO(base64.b64decode(b64str)))
-            elif hasattr(item, 'local_preview') and os.path.exists(item.local_preview):
-                if os.path.getsize(item.local_preview) < 1024: # sanity check
-                    img = page.find_preview_file(item.filename)
-                else:
-                    img = item.local_preview
-            else:
+        if item.preview.startswith('data:'):
+            b64str = item.preview.split(',',1)[1]
+            img = Image.open(io.BytesIO(base64.b64decode(b64str)))
+        elif hasattr(item, 'local_preview') and os.path.exists(item.local_preview):
+            if os.path.getsize(item.local_preview) < 1024: # sanity check
                 img = page.find_preview_file(item.filename)
-
-            _geninfo, thumb = images.read_info_from_image(img)
-
-            lora = ''
-            model = ''
-            style = ''
-            note = ''
-            if item.filename is not None and not os.path.exists(item.filename):
-                note = f'<br>Target filename: {item.filename}'
-            if page.title == 'Model':
-                merge = len(list(meta.get('sd_merge_models', {})))
-                if merge > 0:
-                    model += f'<tr><td>Merge models</td><td>{merge} recipes</td></tr>'
-                if meta.get('modelspec.architecture', None) is not None:
-                    model += f'''
-                        <tr><td>Architecture</td><td>{meta.get('modelspec.architecture', 'N/A')}</td></tr>
-                        <tr><td>Title</td><td>{meta.get('modelspec.title', 'N/A')}</td></tr>
-                        <tr><td>Resolution</td><td>{meta.get('modelspec.resolution', 'N/A')}</td></tr>
-                    '''
-            tags = None
-            if page.title == 'Lora':
-                try:
-                    tags = getattr(item, 'tags', {})
-                    tags = [f'{name}:{tags[name]}' for i, name in enumerate(tags)]
-                    tags = ' '.join(tags)
-                except Exception:
-                    tags = ''
-                try:
-                    triggers = ' '.join(info.get('tags', []))
-                except Exception:
-                    triggers = ''
-                lora = f'''
-                    <tr><td>Model tags</td><td>{tags}</td></tr>
-                    <tr><td>User tags</td><td>{triggers}</td></tr>
-                    <tr><td>Base model</td><td>{meta.get('ss_sd_model_name', 'N/A')}</td></tr>
-                    <tr><td>Resolution</td><td>{meta.get('ss_resolution', 'N/A')}</td></tr>
-                    <tr><td>Training images</td><td>{meta.get('ss_num_train_images', 'N/A')}</td></tr>
-                    <tr><td>Comment</td><td>{meta.get('ss_training_comment', 'N/A')}</td></tr>
-                '''
-            if page.title == 'Style':
-                description = item.description
-                prompt = item.prompt
-                negative = item.negative
-                parameters = item.extra
-                wildcards = item.wildcards
-                style = f'''
-                    <tr><td>Name</td><td>{item.name}</td></tr>
-                    <tr><td>Description</td><td>{item.description}</td></tr>
-                    <tr><td>Preview Embedded</td><td>{item.preview.startswith('data:')}</td></tr>
-                '''
-            if tags is None:
-                tags = getattr(item, 'tags', [])
-                tags = ' '.join(tags) if isinstance(tags, list) else tags
-            if item.name.startswith('Diffusers'):
-                url = item.name.replace('Diffusers/', '')
-                url = f'<a href="https://huggingface.co/{url}" target="_blank">https://huggingface.co/models/{url}</a>'
             else:
-                info_id = info.get('id', None)
-                nsfw = info.get('nsfw', False) if info_id is not None else False
-                tld = "red" if nsfw else "com"
-                url = f'<a href="https://civitai.{tld}/models/{info_id}" target="_blank">civitai.{tld}/models/{info_id}</a>' if info_id is not None else 'N/A'
-            text = f'''
-                <h2 style="border-bottom: 1px solid var(--button-primary-border-color); margin: 0em 0px 1em 0 !important">{item.name}</h2>
-                <table style="width: 100%; line-height: 1.5em;"><tbody>
-                    <tr><td>Type</td><td>{page.title}</td></tr>
-                    <tr><td>Alias</td><td>{getattr(item, 'alias', 'N/A')}</td></tr>
-                    <tr><td>Filename</td><td>{item.filename}</td></tr>
-                    <tr><td>Hash</td><td>{getattr(item, 'hash', 'N/A')}</td></tr>
-                    <tr><td>Size</td><td>{round(stat_size/1024/1024, 2)} MB</td></tr>
-                    <tr><td>Last modified</td><td>{stat_mtime}</td></tr>
-                    <tr><td>Source URL</td><td>{url}</td></tr>
-                    <tr><td>Tags</td><td>{tags}</td></tr>
-                    <tr><td style="border-top: 1px solid var(--button-primary-border-color);"></td><td></td></tr>
-                    {lora}
-                    {model}
-                    {style}
-                </tbody></table>
-                {note}
+                img = item.local_preview
+        else:
+            img = page.find_preview_file(item.filename)
+
+        _geninfo, thumb = images.read_info_from_image(img)
+
+        lora = ''
+        model = ''
+        style = ''
+        note = ''
+        if item.filename is not None and not os.path.exists(item.filename):
+            note = f'<br>Target filename: {item.filename}'
+        if page.title == 'Model':
+            merge = len(list(meta.get('sd_merge_models', {})))
+            if merge > 0:
+                model += f'<tr><td>Merge models</td><td>{merge} recipes</td></tr>'
+            if meta.get('modelspec.architecture', None) is not None:
+                model += f'''
+                    <tr><td>Architecture</td><td>{meta.get('modelspec.architecture', 'N/A')}</td></tr>
+                    <tr><td>Title</td><td>{meta.get('modelspec.title', 'N/A')}</td></tr>
+                    <tr><td>Resolution</td><td>{meta.get('modelspec.resolution', 'N/A')}</td></tr>
+                '''
+        tags = None
+        if page.title == 'Lora':
+            try:
+                tags = getattr(item, 'tags', {})
+                tags = [f'{name}:{tags[name]}' for i, name in enumerate(tags)]
+                tags = ' '.join(tags)
+            except Exception:
+                tags = ''
+            try:
+                triggers = ' '.join(info.get('tags', []))
+            except Exception:
+                triggers = ''
+            lora = f'''
+                <tr><td>Model tags</td><td>{tags}</td></tr>
+                <tr><td>User tags</td><td>{triggers}</td></tr>
+                <tr><td>Base model</td><td>{meta.get('ss_sd_model_name', 'N/A')}</td></tr>
+                <tr><td>Resolution</td><td>{meta.get('ss_resolution', 'N/A')}</td></tr>
+                <tr><td>Training images</td><td>{meta.get('ss_num_train_images', 'N/A')}</td></tr>
+                <tr><td>Comment</td><td>{meta.get('ss_training_comment', 'N/A')}</td></tr>
             '''
+        if page.title == 'Style':
+            description = item.description
+            prompt = item.prompt
+            negative = item.negative
+            parameters = item.extra
+            wildcards = item.wildcards
+            style = f'''
+                <tr><td>Name</td><td>{item.name}</td></tr>
+                <tr><td>Description</td><td>{item.description}</td></tr>
+                <tr><td>Preview Embedded</td><td>{item.preview.startswith('data:')}</td></tr>
+            '''
+        if tags is None:
+            tags = getattr(item, 'tags', [])
+            tags = ' '.join(tags) if isinstance(tags, list) else tags
+        if item.name.startswith('Diffusers'):
+            url = item.name.replace('Diffusers/', '')
+            url = f'<a href="https://huggingface.co/{url}" target="_blank">https://huggingface.co/models/{url}</a>'
+        else:
+            info_id = info.get('id', None)
+            nsfw = info.get('nsfw', False) if info_id is not None else False
+            tld = "red" if nsfw else "com"
+            url = f'<a href="https://civitai.{tld}/models/{info_id}" target="_blank">civitai.{tld}/models/{info_id}</a>' if info_id is not None else 'N/A'
+        text = f'''
+            <h2 style="border-bottom: 1px solid var(--button-primary-border-color); margin: 0em 0px 1em 0 !important">{item.name}</h2>
+            <table style="width: 100%; line-height: 1.5em;"><tbody>
+                <tr><td>Type</td><td>{page.title}</td></tr>
+                <tr><td>Alias</td><td>{getattr(item, 'alias', 'N/A')}</td></tr>
+                <tr><td>Filename</td><td>{item.filename}</td></tr>
+                <tr><td>Hash</td><td>{getattr(item, 'hash', 'N/A')}</td></tr>
+                <tr><td>Size</td><td>{round(stat_size/1024/1024, 2)} MB</td></tr>
+                <tr><td>Last modified</td><td>{stat_mtime}</td></tr>
+                <tr><td>Source URL</td><td>{url}</td></tr>
+                <tr><td>Tags</td><td>{tags}</td></tr>
+                <tr><td style="border-top: 1px solid var(--button-primary-border-color);"></td><td></td></tr>
+                {lora}
+                {model}
+                {style}
+            </tbody></table>
+            {note}
+        '''
         return [
             text, # gr.html
             img, # gr.image
@@ -1195,7 +1174,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             gr.update(value=negative, visible=is_style), # gr.textbox
             gr.update(value=parameters, visible=is_style), # gr.textbox
             gr.update(value=wildcards, visible=is_style), # gr.textbox
-            gr.update(visible=is_valid), # details ui visible
+            item, # gr.state
+            gr.update(visible=True), # details ui visible
             gr.update(visible=not is_style), # details ui tabs visible
             gr.update(visible=is_style), # details ui text visible
         ]
@@ -1245,8 +1225,9 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             params = infotext.parse(text)
         prompt = params.get('Original prompt', None) or params.get('Prompt', '')
         negative = params.get('Original negative', None) or params.get('Negative prompt', '')
-        res = show_details(text=None, img=None, desc=None, info=None, meta=None, thumb=None, parameters=None, description=None, prompt=prompt, negative=negative, wildcards=None, params=params)
-        return res
+        page = next(iter(get_pages('Style')), None)
+        item = SimpleNamespace(**page.create_style({ **params, 'Prompt': prompt, 'Negative prompt': negative })) if page is not None else None
+        return get_details(page, item)
 
     def ui_quicksave_click(name):
         if name is None or len(name) < 1:
@@ -1283,17 +1264,16 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             shared.opts.save()
         return f'Networks: sort={sort_order}'
 
-    dummy = gr.State(value=False) # pylint: disable=abstract-class-instantiated
+    details_outputs = ui.details_components + [ui.item, ui.details, ui.details_tabs, ui.details_text]
     button_parent.click(fn=toggle_visibility, inputs=[ui.visible], outputs=[ui.visible, container, button_parent])
     ui.button_close.click(fn=toggle_visibility, inputs=[ui.visible], outputs=[ui.visible, container])
     ui.button_sort.click(fn=ui_sort_cards, _js='sortExtraNetworks', inputs=[ui.search], outputs=[ui.description])
     ui.button_view.click(fn=ui_view_cards, inputs=[ui.search], outputs=ui.pages)
     ui.button_refresh.click(fn=ui_refresh_click, _js='getENActivePage', inputs=[ui.search], outputs=ui.pages)
     ui.button_scan.click(fn=ui_scan_click, _js='getENActivePage', inputs=[ui.search], outputs=ui.pages)
-    ui.button_save.click(fn=ui_save_click, inputs=[], outputs=ui.details_components + [ui.details])
+    ui.button_save.click(fn=ui_save_click, inputs=[], outputs=details_outputs)
     ui.button_quicksave.click(fn=ui_quicksave_click, _js="() => prompt('Prompt name', '')", inputs=[ui.search], outputs=[])
-    ui.button_details.click(show_details, _js="getCardDetails", inputs=ui.details_components + [dummy, dummy, dummy], outputs=ui.details_components + [ui.details, ui.details_tabs, ui.details_text])
-    ui.state.change(state_change, inputs=[ui.state], outputs=[])
+    ui.button_details.click(show_details, _js="getCardDetails", inputs=[ui.state], outputs=details_outputs)
     return ui
 
 

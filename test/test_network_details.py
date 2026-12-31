@@ -16,7 +16,13 @@ cmd_args.parse_args()
 installer.add_args(cmd_args.parser)
 cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
-from modules import shared, styles  # pylint: disable=wrong-import-position
+import gradio as gr  # pylint: disable=wrong-import-position
+import torch  # pylint: disable=wrong-import-position
+from safetensors.torch import save_file  # pylint: disable=wrong-import-position
+from modules import shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
+from modules.lora import lora_load  # pylint: disable=wrong-import-position
+from modules.ui_extra_networks_lora import ExtraNetworksPageLora  # pylint: disable=wrong-import-position
+from modules.ui_extra_networks_styles import ExtraNetworksPageStyles  # pylint: disable=wrong-import-position
 
 
 class TestStyleFiles(unittest.TestCase):
@@ -90,6 +96,107 @@ class TestStyleFiles(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call()
         self.assertEqual(self.read(fn), [{'name': 'one'}, {'name': 'two'}])
+
+
+class Browser:
+    """a page of the app: presses buttons as the browser does and keeps what it got, each page on its own"""
+
+    def __init__(self, demo):
+        self.demo = demo
+        self.values = {}
+        self.visible = {}
+
+    def find(self, elem_id):
+        return next(i for i, block in self.demo.blocks.items() if getattr(block, 'elem_id', None) == f'txt2img_extra_{elem_id}')
+
+    def press(self, elem_id, *sent):
+        index, event = next((i, event) for i, event in enumerate(self.demo.dependencies) if self.find(elem_id) in event['targets'])
+        result = self.demo.fns[index].fn(*(sent or [self.values.get(i) for i in event['inputs']]))
+        for i, value in zip(event['outputs'], [result] if len(event['outputs']) == 1 else result or [], strict=True):
+            if isinstance(value, dict) and '__type__' in value: # gr.update
+                self.visible[i] = value.get('visible', self.visible.get(i))
+                if 'value' in value:
+                    self.values[i] = value['value']
+            else:
+                self.values[i] = value
+
+    def open(self, page, name):
+        self.press('details_btn', json.dumps({'page': page, 'item': name}))
+
+    def text(self, label):
+        """text box of the details"""
+        return next(i for i, block in self.demo.blocks.items() if isinstance(block, gr.Textbox) and block.label == label)
+
+    def is_open(self):
+        return self.visible.get(self.find('details'), False)
+
+
+class TestDetailsPanel(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        os.makedirs(os.path.join(self.folder, 'styles'))
+        self.enterContext(patch.dict(shared.opts.data, styles_dir=os.path.join(self.folder, 'styles'), extra_networks_styles=False))
+        self.enterContext(patch.object(shared.cmd_opts, 'lora_dir', self.folder))
+        self.enterContext(patch.object(shared, 'prompt_styles', styles.StyleDatabase(shared.opts)))
+        self.enterContext(patch.object(shared, 'extra_networks', [ExtraNetworksPageStyles(), ExtraNetworksPageLora()]))
+
+    def write(self, name, data):
+        fn = os.path.join(self.folder, name)
+        with open(fn, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+        return fn
+
+    def read(self, name):
+        with open(os.path.join(self.folder, name), encoding='utf-8') as f:
+            return json.load(f)
+
+    def lora(self, name, metadata=None):
+        save_file({'lora_unet_x.alpha': torch.ones(1)}, os.path.join(self.folder, f'{name}.safetensors'), metadata=metadata)
+
+    def browser(self, count=1):
+        """pages of an app that lists the files as they are now"""
+        shared.prompt_styles.reload()
+        lora_load.list_available_networks()
+        with gr.Blocks() as demo:
+            ui_extra_networks.create_ui(gr.Group(), gr.Button(), 'txt2img')
+        browsers = [Browser(demo) for _ in range(count)]
+        return browsers if count > 1 else browsers[0]
+
+    def test_text_of_the_style_that_is_opened(self):
+        for name in ('one', 'two'):
+            self.write(f'styles/{name}.json', {'name': name, 'description': f'about {name}', 'prompt': f'prompt {name}', 'negative': f'negative {name}', 'extra': f'extra {name}', 'wildcards': f'wildcards {name}'})
+        self.write('styles/empty.json', {'name': 'empty', 'description': 'about empty'})
+        page = self.browser()
+        for name in ('one', 'two', 'empty'):
+            with self.subTest(name=name):
+                page.open('Style', name)
+                shown = [page.values[page.text(label)] for label in ('Description', 'Network prompt', 'Network negative prompt', 'Network parameters', 'Wildcards')]
+                self.assertEqual(shown, ['about empty', '', '', '', ''] if name == 'empty' else [f'about {name}', f'prompt {name}', f'negative {name}', f'extra {name}', f'wildcards {name}'])
+        page.open('Style', 'two')
+        page.press('details_save_style')
+        self.assertEqual(self.read('styles/two.json'), {'name': 'two', 'description': 'about two', 'prompt': 'prompt two', 'negative': 'negative two', 'extra': 'extra two', 'wildcards': 'wildcards two'})
+
+    def test_buttons_act_on_the_item_that_is_shown(self):
+        for name in ('one', 'two'):
+            self.lora(name)
+        first, second = self.browser(count=2)
+        first.open('Lora', 'one')
+        second.open('Lora', 'two') # another window of the browser
+        first.press('details_delete_desc')
+        self.assertEqual([os.path.exists(os.path.join(self.folder, f'{name}.safetensors')) for name in ('one', 'two')], [False, True])
+
+    def test_nothing_is_open_for_a_card_that_is_no_network(self):
+        self.lora('one')
+        page = self.browser()
+        page.open('Lora', 'one')
+        self.assertTrue(page.is_open())
+        for name in ('Clear all', 'gone', None):
+            page.open('Lora', name)
+            self.assertFalse(page.is_open(), name)
+            for button in ('details_delete_desc', 'details_save_desc', 'details_save_info', 'details_save_style', 'details_delete_style'):
+                page.press(button)
+        self.assertEqual(sorted(os.listdir(self.folder)), ['one.safetensors', 'styles'])
 
 
 if __name__ == '__main__':
