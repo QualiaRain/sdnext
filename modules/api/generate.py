@@ -155,7 +155,8 @@ class APIGenerate:
     def post_img2img(self, img2imgreq: models.ReqImg2Img):
         """Generate images from input images with optional inpainting mask. Supports IP-Adapter, FaceID, and script overrides."""
         self.prepare_face_module(img2imgreq)
-        init_images = img2imgreq.init_images
+        extra = dict(getattr(img2imgreq, 'extra', None) or {})
+        init_images = extra.pop('init_images', img2imgreq.init_images) # an extra attribute replaces the request's own: these are encoded images too
         if init_images is None:
             return JSONResponse(status_code=400, content={"error": "Init image is none"})
         if img2imgreq.resize_mode is not None and not 0 <= img2imgreq.resize_mode < len(shared.resize_modes): # checked before the run: the infotext indexes the mode names after the whole generation
@@ -181,7 +182,7 @@ class APIGenerate:
             populate.sampler_index = None  # prevent a warning later on
         args = self.sanitize_args(populate)
         send_images = args.pop('send_images', True)
-        if len(init_images) == 0 and selectable_scripts is None and 'init_images' not in (getattr(img2imgreq, 'extra', None) or {}): # an empty list would run txt2img; a selectable script such as the folder batch brings its own images
+        if len(init_images) == 0 and selectable_scripts is None: # an empty list would run txt2img; a selectable script such as the folder batch brings its own images
             return JSONResponse(status_code=400, content={"error": "Init image is none"})
         with self.queue_lock:
             p = StableDiffusionProcessingImg2Img(sd_model=shared.sd_model, **args)
@@ -192,7 +193,7 @@ class APIGenerate:
             p.scripts = script_runner
             p.outpath_grids = resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_img2img_grids)
             p.outpath_samples = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_img2img_samples)
-            for key, value in getattr(img2imgreq, "extra", {}).items():
+            for key, value in extra.items():
                 setattr(p, key, value)
             if p.img2img_background_color is not None:
                 try:
@@ -238,6 +239,8 @@ class APIGenerate:
         if not img2imgreq.include_init_images:
             img2imgreq.init_images = None
             img2imgreq.mask = None
+            if 'init_images' in (getattr(img2imgreq, 'extra', None) or {}):
+                img2imgreq.extra = extra # without its init images
         self.sanitize_b64(img2imgreq)
         info = processed.js() if processed else ''
         return models.ResImg2Img(images=b64images, parameters=vars(img2imgreq), info=info, error=error or None)

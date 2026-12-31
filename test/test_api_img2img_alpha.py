@@ -18,7 +18,7 @@ def encode_png(image, **save_options):
 
 
 class TestAPIImg2ImgAlpha(unittest.TestCase):
-    def prepare_inits(self, *payloads, background=None, script_name=''):
+    def prepare_inits(self, *payloads, background=None, script_name='', extra=None):
         api = generate.APIGenerate(Lock())
         api.default_script_arg_img2img = [0]
         script = Mock(args_from=1, args_to=1)
@@ -26,7 +26,7 @@ class TestAPIImg2ImgAlpha(unittest.TestCase):
         runner = Mock(scripts=[script], selectable_scripts=[script])
         runner.after.return_value = None
         request = models.ReqImg2Img(
-            init_images=list(payloads), width=8, height=8, send_images=False, img2img_background_color=background, script_name=script_name,
+            init_images=list(payloads), width=8, height=8, send_images=False, img2img_background_color=background, script_name=script_name, extra=extra,
         )
         decoded = []
         flattened = []
@@ -49,7 +49,7 @@ class TestAPIImg2ImgAlpha(unittest.TestCase):
             patch.object(progress, 'finish_task'),
             patch.object(generate, 'process_images', side_effect=initialize),
         ):
-            api.post_img2img(request)
+            self.response = api.post_img2img(request)
         return decoded, flattened
 
     def test_request_fill_replaces_hidden_red_and_preserves_opaque_rgb(self):
@@ -87,6 +87,15 @@ class TestAPIImg2ImgAlpha(unittest.TestCase):
 
         self.assertEqual(flattened.getpixel((1, 0)), (0, 255, 0))
         self.assertEqual(flattened.getpixel((0, 0)), (0, 0, 255))
+
+    def test_images_in_the_extra_attributes_are_decoded(self):
+        red, green = (encode_png(Image.new('RGB', (8, 8), color)) for color in ('red', 'lime'))
+        for payloads in ((), (red,)):
+            with self.subTest(payloads=len(payloads)):
+                (decoded,), (init,) = self.prepare_inits(*payloads, extra={'init_images': [green]})
+                self.assertEqual(self.response.parameters['extra'], {}) # the answer leaves out the images, as it does for the request's own
+                self.assertEqual(decoded.getpixel((0, 0)), (0, 255, 0))
+                self.assertEqual(init.getpixel((0, 0)), (0, 255, 0))
 
 
 if __name__ == '__main__':
