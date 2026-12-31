@@ -191,7 +191,7 @@ def sanitize_filename(filename):
     fn = str(Path(*newparts))
     fn = fn.replace('  ', ' ').strip()
     max_length = max(256 - len(ext), os.statvfs(__file__).f_namemax - 32 if hasattr(os, 'statvfs') else 256 - len(ext))
-    while len(os.path.abspath(fn)) > max_length:
+    while fn and len(os.path.abspath(fn)) > max_length: # an empty name stands for the current folder, which can be longer than the limit on its own: with a long extension the limit has no lower bound where statvfs is missing
         fn = fn[:-1]
     fn += ext
     return fn

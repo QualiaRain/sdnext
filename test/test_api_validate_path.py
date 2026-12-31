@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,6 +81,14 @@ class TestAPIValidatePath(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 helpers.validate_path(f'{link}/..b', allowed_folder=True)
         self.assertEqual(caught.exception.status_code, 403)
+
+    def test_long_extension_does_not_loop_without_statvfs(self):
+        fake_os = SimpleNamespace(path=os.path) # as on a system without statvfs, where the length limit is only the space the extension leaves
+        with patch.object(helpers, 'os', fake_os):
+            thread = threading.Thread(target=helpers.sanitize_filename, args=('outputs/image.' + 'x' * 300,), daemon=True)
+            thread.start()
+            thread.join(timeout=10)
+            self.assertFalse(thread.is_alive())
 
     def test_accepts_symlink_escape_under_allowed_root(self):
         with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])):
