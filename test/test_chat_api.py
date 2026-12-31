@@ -1045,6 +1045,14 @@ class TestChatApiRegistration(unittest.TestCase):
                     chat_api.patch_message(session['id'], imported.assistant_message.id, result) # set once
                 self.assertEqual(getattr(context.exception, 'status_code', None), 400)
 
+                forged = chat_api.ReqChatMessageUpdate(content='replaced', metadata={'kind': 'endpoint'})
+                answer = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
+                for message_id, status in ((answer.assistant_message.id, 400), (answer.user_message.id, 400), ('missing', 404)):
+                    with self.subTest(status=status), patch.object(chat_api.log, 'error'), self.assertRaises(Exception) as context:
+                        chat_api.patch_message(session['id'], message_id, forged)
+                    self.assertEqual(getattr(context.exception, 'status_code', None), status)
+                self.assertNotIn('replaced', [message.content for message in chat_api.get_session(session['id']).messages])
+
                 self.assertTrue(chat_api.delete_session(session['id']).status_code == 204)
                 with self.assertRaises(Exception) as context:
                     chat_api.get_session(session['id'])

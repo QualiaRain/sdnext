@@ -1237,11 +1237,13 @@ def delete_chat_artifact(session_id: str, artifact_id: str):
 
 def patch_message(session_id: str, message_id: str, req: ReqChatMessageUpdate):
     kind = req.metadata.get('kind')
-    imported = kind in ('text', 'error') and any(
-        message['id'] == message_id and message['metadata'].get('kind') == 'import-control'
-        for message in db.list_messages(session_id, limit=20, recent=True)
-    )  # The browser imports the Control settings and reports how it went.
-    if kind != 'endpoint' and not imported:
+    stored = next((message for message in db.list_messages(session_id, limit=100, recent=True) if message['id'] == message_id), None)
+    if kind == 'endpoint' and stored is None:
+        _log_chat_error('message update: endpoint response not found')
+        raise HTTPException(status_code=404, detail='Chat endpoint response message not found')
+    stored_kind = stored['metadata'].get('kind') if stored is not None else None
+    imported = kind in ('text', 'error') and stored_kind == 'import-control'  # The browser imports the Control settings and reports how it went.
+    if not imported and (kind != 'endpoint' or stored_kind != 'endpoint'):
         _log_chat_error('message update rejected: only endpoint results can be updated')
         raise HTTPException(status_code=400, detail='Only endpoint results can update an assistant message')
     try:
