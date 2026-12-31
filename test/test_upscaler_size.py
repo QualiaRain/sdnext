@@ -91,7 +91,7 @@ class TestUpscalerSize(unittest.TestCase):
         scaler = UpscalerWanUpscale()
         scaler.selected = 'WAN Asymmetric Upscale 2x'
 
-        with patch('modules.upscaler_vae.devices.torch_gc') as torch_gc:
+        with patch('modules.devices.torch_gc') as torch_gc:
             scaler.unload_model('WAN Asymmetric Upscale 2x')
 
         self.assertIsNone(scaler.selected)
@@ -113,7 +113,7 @@ class TestUpscalerSize(unittest.TestCase):
         scaler.vae_encode = encode
         scaler.vae_decode = decode
 
-        with patch('modules.upscaler_vae.devices.torch_gc') as torch_gc:
+        with patch('modules.devices.torch_gc') as torch_gc:
             scaler.unload_model('WAN Asymmetric Upscale 2x')
 
         self.assertEqual(encode.devices, [devices.cpu])
