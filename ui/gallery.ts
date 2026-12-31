@@ -1646,6 +1646,7 @@ export async function initGallery() { // triggered on gradio change to monitor w
     'outdir_img2img_grids',
     'outdir_control_grids',
   ].forEach((op) => { monitorOption(op, updateFolders); });
+  monitorOption('browser_cache', clearCacheIfDisabled);
   const t1 = performance.now();
   log('initGallery', Math.round(t1 - t0));
   timer('initGallery', t1 - t0);
