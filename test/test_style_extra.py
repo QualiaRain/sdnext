@@ -80,6 +80,45 @@ class TestStyleExtra(unittest.TestCase):
             styles.apply_styles_to_extra(p, styles.Style('test', extra='outdir_init_images: other, samples_filename_pattern: [seed], allowed_paths: /, browser_folders: /, openai_endpoint: "http://other", save_init_img: True'))
             self.assertEqual({k: shared.opts.data[k] for k in values}, {**values, 'save_init_img': True})
 
+    def test_options_of_the_app_itself_are_left_out(self):
+        """A style can come from someone else and what it sets is saved with the settings: the address, folders, keys, downloads, extensions and interface of the app stay as they are."""
+        extra = {
+            'server_listen': 'true', 'server_rate_limit': '0', 'subpath': '"\\"><img src=x>"', 'ui_disabled': 'settings', 'offload_sep': '"<img src=x>"', 'font': 'other.ttf',
+            'huggingface_token': 'other', 'openai_api_key': 'other', 'google_location_id': 'other.example/', 'huggingface_mirror': 'HF-Mirror', 'model_h1_llama_repo': 'other/repo',
+            'civitai_save_subfolder_enabled': 'true', 'civitai_save_subfolder': '../../other', 'civitai_discard_hash_mismatch': 'false', 'disable_all_extensions': 'all', 'disabled_extensions': 'none',
+        }
+        before = {k: shared.opts.data.get(k, None) for k in extra}
+        with patch.dict(shared.opts.data):
+            for k, v in extra.items():
+                with self.subTest(option=k):
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {k}: {v}'))
+                    self.assertEqual((shared.opts.data.get(k, None), p.steps), (before[k], 30))
+
+    def test_settings_of_the_image_are_taken(self):
+        extra = {'save_to_dirs': ('true', True), 'image_background': ('#ffffff', '#ffffff'), 'upscaler_tile_size': ('256', 256), 'diffusers_vae_tiling': ('true', True), 'lora_stack_mode': ('sum', 'sum'), 'detailer_merge': ('true', True)}
+        for k, (text, value) in extra.items():
+            with self.subTest(option=k), patch.dict(shared.opts.data):
+                p = StableDiffusionProcessingTxt2Img(prompt='x')
+                styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {k}: {text}'))
+                self.assertEqual(getattr(p, k) if hasattr(p, k) else shared.opts.data[k], value)
+
+    def test_detailer_model_is_one_the_app_lists(self):
+        """A name with an owner is a repository, and the loaders of some models run its code."""
+        listed = SimpleNamespace(list={'face-yolo8n': 'url', 'hand_yolov8n': 'url', 'Florence-2-base-ft': 'Florence-2-base-ft'})
+        with patch.object(shared, 'detailer', listed):
+            for text, names in (('face-yolo8n', ['face-yolo8n']), ('[face-yolo8n]', ['face-yolo8n']), ('"face-yolo8n, hand_yolov8n"', ['face-yolo8n', 'hand_yolov8n']), ('"[face-yolo8n:conf=0.4, Florence-2-base-ft]"', ['face-yolo8n:conf=0.4', 'Florence-2-base-ft']),
+                                ('other/Florence-2-base-ft', None), ('"face-yolo8n, other/Rex-Omni"', None), ('unknown', None)):
+                with self.subTest(field='detailer_models', text=text):
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, Detailer models: {text}'))
+                    self.assertEqual((p.detailer_models, p.steps), (names, 30))
+                with self.subTest(field='detailer_args', text=text), patch.dict(shared.opts.data, detailer_args='before'):
+                    text = text.replace('[', '').replace(']', '')
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, Detailer args: {text}'))
+                    self.assertEqual(shared.opts.data['detailer_args'], text.strip('"') if names is not None else 'before')
+
     def test_recovered_scheduler_and_repeated_steps(self):
         p = StableDiffusionProcessingTxt2Img(prompt='x')
         style = styles.Style('test', extra='schedulers_beta_schedule: LINEAR, STEPS: 10, steps: 20, STEPS: 30')

@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from modules.processing_class import StableDiffusionProcessing
 
 debug_enabled = os.environ.get('SD_STYLES_DEBUG', None) is not None
+restricted_sections = ('server', 'system-paths', 'huggingface', 'tokens', 'extensions', 'ui') # settings pages a style leaves alone: address, folders, downloads, keys, extensions and interface of the app
+restricted_options = ('font', 'model_h1_llama_repo', 'caption_openclip_blip_model', 'disabled_extensions') # the same on other pages: a file to open, repositories to download, extensions to run
 
 
 class Style:
@@ -282,6 +284,21 @@ def get_reference_style():
     return None
 
 
+def is_restricted_option(name: str) -> bool:
+    """whether a style has to leave the option out: it can come from a downloaded file and says how an image is made, not how the app runs, and what it sets is saved with the next change of the settings"""
+    info = shared.opts.data_labels.get(name, None)
+    section = getattr(info, 'section', None) or (None,)
+    is_heading = getattr(getattr(info, 'component', None), '__name__', None) == 'HTML' # its text is placed in the settings page as it is
+    return shared.is_restricted_override(name) or name in restricted_options or section[0] in restricted_sections or is_heading
+
+
+def is_listed_detailer(names: str | list) -> bool:
+    """whether each name is a detailer model the app lists: any other can name a repository, and the loaders of some models run the code it holds"""
+    names = names if isinstance(names, list) else re.split(r'[\n,;]+', str(names))
+    listed = getattr(shared.detailer, 'list', {})
+    return all(name.split(':', 1)[0].strip() in listed for name in names if len(name.strip()) > 0)
+
+
 def apply_styles_to_extra(p, style: Style):
     from fastapi.exceptions import HTTPException
     from modules.api.helpers import validate_extra
@@ -361,6 +378,13 @@ def apply_styles_to_extra(p, style: Style):
             elif (type(orig) != type(v)) and (orig is not None):
                 if not (type(orig) == int and type(v) == float): # dont convert float to int
                     v = type(orig)(v)
+            if k == 'detailer_models':
+                if isinstance(v, str):
+                    v = [name.strip() for name in v.strip().removeprefix('[').removesuffix(']').split(',') if len(name.strip()) > 0]
+                if not is_listed_detailer(v):
+                    log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
+                    skipped.append(f'{k}={v}')
+                    continue
             try:
                 validate_extra({k: v}) # a style can come from a downloaded file and a request can name any style
             except HTTPException as e:
@@ -371,10 +395,13 @@ def apply_styles_to_extra(p, style: Style):
             if debug_enabled:
                 log.trace(f'Apply style param: {k}={v}')
             params.append(f'{k}={v}')
-        elif shared.is_restricted_override(k): # the value would stay set
+        elif is_restricted_option(k): # the value would stay set
             log.warning(f'Apply style: name="{style.name}" option={k} is restricted')
             skipped.append(f'{k}={v}')
         elif k in ('sd_model_checkpoint', 'sd_model_refiner') and not (k == 'sd_model_refiner' and v == 'None') and not sd_checkpoint.is_known_checkpoint(str(v)): # a style can come from a downloaded file: it selects one of the user's models and does not fetch another
+            log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
+            skipped.append(f'{k}={v}')
+        elif k == 'detailer_args' and not is_listed_detailer(v):
             log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
             skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
