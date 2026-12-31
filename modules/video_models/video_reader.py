@@ -104,12 +104,12 @@ def probe_container(container, kind: str) -> MediaProbe:
 def probe_media(fn: str, kind: str = 'video') -> MediaProbe | None:
     """Container metadata for a media file, None when it cannot be opened. Reads headers only, so
     a file too large or too short to use is rejected before anything decodes it."""
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     if not av:
         return None
     try:
-        with av.open(fn) as container:
+        with open_input(av, fn) as container:
             return probe_container(container, kind)
     except Exception as e:
         debug(f'Video probe: file="{fn}" {e}')
@@ -118,13 +118,13 @@ def probe_media(fn: str, kind: str = 'video') -> MediaProbe | None:
 
 def count_frames(fn: str) -> int:
     """Frames of the video stream counted from its packets, nothing decoded; for containers whose header has no count and no duration."""
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     count = 0
     if av is None:
         return count
     try:
-        with av.open(fn) as container:
+        with open_input(av, fn) as container:
             stream = container.streams.best('video')
             if stream is None:
                 return count
@@ -142,13 +142,13 @@ def _is_input_error(av, exc: Exception) -> bool:
 
 def open_video(fn: str, raise_input_error: bool = False):
     """av, the open container and its video stream; logs and raises RuntimeError when the file cannot be opened or has no video stream."""
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     container = None
     try:
         if av is None:
             raise RuntimeError('av package not available')
-        container = av.open(fn)
+        container = open_input(av, fn)
         stream = container.streams.best('video')
         if stream is None:
             raise VideoReadError('no video stream')

@@ -62,12 +62,12 @@ def resolve_video_options(codec: str | None, ext: str | None, pix: str | None, o
 
 
 def probe_video_audio(filepath: str) -> tuple[int | None, str]:
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     if av is None:
         return None, 'stereo'
     try:
-        with av.open(filepath) as container:
+        with open_input(av, filepath) as container:
             if not container.streams.audio:
                 return None, 'stereo'
             stream = container.streams.audio[0]

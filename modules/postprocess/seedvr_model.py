@@ -220,9 +220,9 @@ class UpscalerSeedVR(Upscaler):
         audio_frames = []
         audio_meta = None
         try:
-            from modules.video_models.video_utils import check_av
+            from modules.video_models.video_utils import check_av, open_input
             av = check_av()
-            container = av.open(video_path)
+            container = open_input(av, video_path)
             if container.streams.audio:
                 audio_stream = container.streams.audio[0]
                 audio_meta = {

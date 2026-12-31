@@ -10,9 +10,10 @@ def is_playable(av, path: str) -> bool:
     """True when browsers play the file as written: 8-bit 4:2:0 H.264 in mp4, VP8, VP9 or AV1 in webm, AV1 in mp4, Theora in ogg.
 
     A file av cannot read is reported playable, so the browser shows it as is instead of a conversion failing on every request."""
+    from modules.video_models.video_utils import open_input
     ext = os.path.splitext(path)[1].lower().lstrip('.')
     try:
-        with av.open(path) as container:
+        with open_input(av, path) as container:
             if not container.streams.video:
                 return True
             context = container.streams.video[0].codec_context
@@ -36,12 +37,13 @@ def convert_for_preview(av, path: str, temp_dir: str) -> str:
 
     AAC audio is copied, other audio is dropped. On failure the partial copy is removed and the source path returned."""
     from modules.video_models.video_codecs import stream_colour, chroma_crop_size
+    from modules.video_models.video_utils import open_input
     from modules.video_models.video_writer import video_rate
     target = os.path.join(temp_dir, f'{uuid.uuid4().hex}.mp4')
     t0 = time.time()
     frames = 0
     try:
-        with av.open(path) as source, av.open(target, mode='w') as output:
+        with open_input(av, path) as source, av.open(target, mode='w') as output:
             video_in = source.streams.video[0]
             context = video_in.codec_context
             fps = video_in.average_rate or video_in.guessed_rate or 24

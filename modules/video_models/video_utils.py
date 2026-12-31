@@ -52,6 +52,20 @@ def check_av():
     return av
 
 
+PLAYLIST_FORMATS = {'hls', 'dash', 'webm_dash_manifest', 'concat', 'imf', 'sdp', 'rtsp', 'rtp', 'sap', 'avisynth', 'vapoursynth', 'vobsub'} # text and index files that name the files or addresses libav then opens
+
+
+def open_input(av, fn):
+    """Open a media file for reading; a playlist is refused, since an uploaded one can name any other file of the server and its frames would be returned."""
+    formats = ','.join(sorted(av.formats_available - PLAYLIST_FORMATS))
+    try:
+        return av.open(fn, container_options={'format_whitelist': formats})
+    except av.error.ArgumentError as e:
+        if 'not on whitelist' in str(e):
+            raise av.error.InvalidDataError(e.errno, 'playlist files are not supported', fn) from None # the original message lists every format
+        raise
+
+
 def is_hardware_codec(codec) -> bool:
     """Encoder backed by a device or driver: present in any av build, opens only with that hardware."""
     return bool(codec.capabilities & HARDWARE_CAPABILITIES)

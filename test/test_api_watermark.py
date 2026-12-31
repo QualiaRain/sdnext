@@ -190,6 +190,38 @@ class TestAPIWatermark(unittest.TestCase):
                 self.assertEqual(caught.exception.detail, detail)
                 self.assertEqual(save.call_count, int(status == 500))
 
+    def test_video_playlist_opens_no_other_file(self):
+        import av
+        from modules import video
+        from modules.video_models.video_reader import read_frames
+
+        with tempfile.TemporaryDirectory() as folder:
+            clip = os.path.join(folder, "clip.ts")
+            with av.open(clip, mode="w") as container:
+                stream = container.add_stream("mpeg2video", rate=25)
+                stream.width = stream.height = 64
+                stream.pix_fmt = "yuv420p"
+                for frame in [av.VideoFrame.from_image(Image.effect_noise((64, 64), 100).convert("RGB"))] * 4 + [None]: # noise, for enough packets to recognize the container
+                    container.mux(stream.encode(frame))
+            self.assertEqual(len(read_frames(clip)), 4)
+            playlists = {
+                "m3u8": f"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n{clip}\n#EXT-X-ENDLIST\n",
+                "ffconcat": "ffconcat version 1.0\nfile 'clip.ts'\n",
+            }
+            mark = helpers.encode_pil_to_base64(Image.new("RGBA", (1, 1), "white"), ext="PNG").decode("ascii")
+            for ext, text in playlists.items():
+                with self.subTest(ext=ext):
+                    path = os.path.join(folder, f"list.{ext}")
+                    with open(path, "w", encoding="utf8") as file:
+                        file.write(text)
+                    self.assertIn("error", video.get_video_info(path))
+                    with self.assertRaises(RuntimeError):
+                        read_frames(path)
+                    request = models.ReqWatermark(video=base64.b64encode(text.encode()).decode("ascii"), video_format=ext, wm_image=mark, position="center")
+                    with patch.object(video, "save_video", side_effect=video.VideoWriteError("unexpected write")), self.assertRaises(HTTPException) as caught:
+                        endpoints.post_watermark(request)
+                    self.assertEqual(caught.exception.status_code, 400)
+
     def test_video_rejects_image_only_text_watermarking(self):
         request = models.ReqWatermark(video="video-data", wm_text="hidden")
         with self.assertRaises(HTTPException) as caught:

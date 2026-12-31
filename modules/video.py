@@ -296,12 +296,12 @@ def get_video_info(filepath: str) -> dict:
 def get_video_metadata(video):
     if not video or not isinstance(video, str) or not os.path.isfile(video):
         return {}
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     if av is None:
         return {}
     try:
-        with av.open(video, mode="r") as container:
+        with open_input(av, video) as container:
             return dict(container.metadata)
     except Exception as e:
         log.warning(f'Video metadata: file="{video}" {e}')
@@ -309,12 +309,12 @@ def get_video_metadata(video):
 
 
 def write_video_audio(filepath: str, writer) -> bool:
-    from modules.video_models.video_utils import check_av
+    from modules.video_models.video_utils import check_av, open_input
     av = check_av()
     if av is None:
         return False
     try:
-        with av.open(filepath) as container:
+        with open_input(av, filepath) as container:
             if not container.streams.audio:
                 return False
             stream = container.streams.audio[0]
