@@ -12,6 +12,7 @@ Covers:
 - a VAE next to the model comes before one in the VAE folder
 - the model is not taken as its own VAE when the VAE folder is the models folder or a link to it
 - Default and a VAE chosen by name are not affected
+- the suffix of a VAE file is taken in any case, as the VAE list does
 
 Files are empty placeholders and nothing is loaded. No model, no running server.
 
@@ -160,6 +161,22 @@ def test_default_and_named_vae_unchanged():
     return True
 
 
+def test_suffix_in_any_case():
+    model = 'Stable-diffusion/model.safetensors'
+    found = resolve([model, 'VAE/model.SAFETENSORS'])
+    assert found == ('VAE/model.SAFETENSORS', 'automatic'), f'automatic: {found}'
+    found = resolve([model, 'VAE/other.SafeTensors'], setting='other')
+    assert found == ('VAE/other.SafeTensors', 'settings'), f'name without extension: {found}'
+    for suffix in ['.VAE.SAFETENSORS', '.vae.PT', '.Vae.Ckpt']:
+        path, source = resolve([model, f'Stable-diffusion/model{suffix}'])
+        assert source == 'near-checkpoint' and path.lower() == f'stable-diffusion/model{suffix}'.lower(), f'next to the model: {path}' # a file system that ignores case gives the name asked for
+    path, source = resolve(['Stable-diffusion/model [v1].safetensors', 'Stable-diffusion/model [v1].VAE.safetensors', 'Stable-diffusion/model v.VAE.safetensors'], model='Stable-diffusion/model [v1].safetensors')
+    assert source == 'near-checkpoint' and '[v1]' in path, f'brackets in the name: {path}'
+    found = resolve([model, 'VAE/MODEL.SAFETENSORS'])
+    assert found == (None, None), f'name in another case: {found}'
+    return True
+
+
 def run_all():
     log.warning('=== VAE resolve ===')
     cat = category('automatic')
@@ -170,6 +187,7 @@ def run_all():
         test_vae_next_to_the_model_comes_first,
         test_model_is_not_its_own_vae,
         test_default_and_named_vae_unchanged,
+        test_suffix_in_any_case,
     ]:
         run_test(cat, fn)
 

@@ -93,6 +93,10 @@ def get_filename(filepath: str):
         return os.path.basename(filepath)
 
 
+def get_suffix_pattern(suffix: str):
+    return ''.join(f'[{char}{char.upper()}]' if char.isalpha() else char for char in suffix) # glob pattern for a lower-case suffix in any case
+
+
 def refresh_vae_list():
     global vae_path # pylint: disable=global-statement
     vae_path = shared.get_folder('vae_dir')
@@ -110,8 +114,7 @@ def refresh_vae_list():
     ]
     candidates = []
     for directory, suffix in vae_paths:
-        suffix_pattern = ''.join(f'[{char}{char.upper()}]' if char.isalpha() else char for char in suffix)
-        candidates += glob.iglob(os.path.join(directory, f'**/*{suffix_pattern}'), recursive=True)
+        candidates += glob.iglob(os.path.join(directory, f'**/*{get_suffix_pattern(suffix)}'), recursive=True)
     candidates = [os.path.abspath(path) for path in candidates]
     for filepath in candidates:
         name = get_filename(filepath)
@@ -127,10 +130,20 @@ def refresh_vae_list():
 
 def find_vae_near_checkpoint(checkpoint_file: str):
     checkpoint_path = os.path.splitext(checkpoint_file)[0]
-    for vae_location in [f"{checkpoint_path}.vae.pt", f"{checkpoint_path}.vae.ckpt", f"{checkpoint_path}.vae.safetensors"]:
-        if os.path.isfile(vae_location):
-            return vae_location
+    for suffix in ['.vae.pt', '.vae.ckpt', '.vae.safetensors']:
+        if os.path.isfile(checkpoint_path + suffix):
+            return checkpoint_path + suffix
+        for vae_location in sorted(glob.iglob(glob.escape(checkpoint_path) + get_suffix_pattern(suffix))): # the vae list takes the suffix in any case, so does the lookup
+            if os.path.isfile(vae_location):
+                return vae_location
     return None
+
+
+def find_vae_by_name(name: str):
+    vae_file = vae_dict.get(f'{name}.safetensors', None)
+    if vae_file is None:
+        vae_file = next((v for k, v in vae_dict.items() if k[:-len('.safetensors')] == name and k.lower().endswith('.safetensors')), None) # the list keeps the suffix as the file has it
+    return vae_file
 
 
 def resolve_vae(checkpoint_file: str):
@@ -147,14 +160,14 @@ def resolve_vae(checkpoint_file: str):
         basename = os.path.splitext(os.path.basename(checkpoint_file))[0]
         if vae_dict.get(basename, None) is not None:
             return vae_dict[basename], 'automatic'
-        vae_automatic = vae_dict.get(f'{basename}.safetensors', None) # the vae list names a vae folder by the folder and a vae file with its extension
+        vae_automatic = find_vae_by_name(basename) # the vae list names a vae folder by the folder and a vae file with its extension
         if vae_automatic is not None and os.path.normcase(os.path.realpath(vae_automatic)) != os.path.normcase(os.path.realpath(checkpoint_file)): # not the model itself, which is listed when the vae folder holds the models or links to them
             return vae_automatic, 'automatic'
     else:
         vae_from_options = vae_dict.get(shared.opts.sd_vae, None) # 5th
         if vae_from_options is not None:
             return vae_from_options, 'settings'
-        vae_from_options = vae_dict.get(shared.opts.sd_vae + '.safetensors', None) # 6th
+        vae_from_options = find_vae_by_name(shared.opts.sd_vae) # 6th
         if vae_from_options is not None:
             return vae_from_options, 'settings'
         log.warning(f"VAE not found: {shared.opts.sd_vae}")
