@@ -202,6 +202,26 @@ class TestImageMetadataRoundtrip(unittest.TestCase):
         self.assertEqual(info['colorinteropid'], 'lin_rec709_scene')
         np.testing.assert_array_equal(decoded, samples)
 
+    def test_imagecodecs_exr_stores_generation_text_as_description(self):
+        try:
+            import imagecodecs
+        except ImportError:
+            self.skipTest('imagecodecs is not installed')
+        from modules.image.save_max import save_image_max
+
+        if not getattr(imagecodecs.EXR, 'available', False):
+            self.skipTest('imagecodecs EXR encoder is unavailable')
+        samples = np.random.default_rng(0).random((40, 24, 3), dtype=np.float32) # more lines than one compressed block holds
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / 'text.exr'
+            for text in ('café 你好\nSteps: 20, Sampler: test', 'x' * 100000, ''):
+                with self.subTest(length=len(text)):
+                    save_image_max(Image.new('RGB', (24, 40)), str(path), 'EXR', raw=samples, exifinfo=text)
+                    np.testing.assert_array_equal(imagecodecs.exr_decode(path.read_bytes()), samples)
+                    if find_spec('OpenEXR') is not None:
+                        with Image.open(path) as image:
+                            self.assertEqual(images.read_info_from_image(image)[0], text)
+
     def test_imagecodecs_lossless_option_roundtrips_supported_formats(self):
         import imagecodecs
         from types import SimpleNamespace

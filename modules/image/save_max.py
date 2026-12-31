@@ -4,11 +4,10 @@ from functools import lru_cache
 import numpy as np
 from modules.shared import opts
 from modules.logger import log
-from modules.image.save_max_meta import build_exif_bytes, png_inject_metadata, jp2_add_comment, jxl_build_container, avif_build_container
+from modules.image.save_max_meta import build_exif_bytes, png_inject_metadata, jp2_add_comment, exr_add_description, jxl_build_container, avif_build_container
 from modules.image.save_helpers import image_to_float, scale_uint, sdr_to_hdr_linear, linear_srgb_to_bt2020_pq, analyze_sdr_quality, auto_tune_hdr_params, auto_tune_sdr_image, codec_effort
 
 
-warned = False
 debug_enabled = os.environ.get('SD_SAVE_DEBUG', None) is not None
 imagecodecs_version = None
 imagecodecs_capabilities = {}
@@ -43,13 +42,6 @@ def rgba(pixels):
     elif channels != 4:
         raise ValueError(f'Unsupported image channels: {channels}')
     return np.ascontiguousarray(array)
-
-
-def warn_once(message: str) -> None:
-    global warned # pylint: disable=global-statement
-    if not warned:
-        log.warning(message)
-        warned = True
 
 
 @lru_cache(maxsize=1)
@@ -211,9 +203,10 @@ def save_image_max(image, fn, fmt, exifinfo='', pnginfo=None, metadata=True, raw
         else:
             rgb = np.asarray(image.convert('RGB'), dtype=np.float32) / 255.0
             pixels = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-        if exifinfo and metadata:
-            warn_once('Save: EXR via imagecodecs drops metadata; generation text kept in .txt sidecar only')
         encoded = imagecodecs.exr_encode(pixels, compression='ZIP', colorinteropid='lin_rec709_scene')
+        if exifinfo and metadata: # imagecodecs takes no metadata: added to the encoded image, as the standard save stores it
+            from modules.image.exr import ascii_metadata
+            encoded = exr_add_description(encoded, ascii_metadata(str(exifinfo)).encode('ascii'))
     else:
         raise ValueError(f"Image: fmt={fmt} unsupported format")
 

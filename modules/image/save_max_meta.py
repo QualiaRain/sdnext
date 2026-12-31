@@ -94,6 +94,18 @@ def jp2_add_comment(encoded: bytes, comment: bytes) -> bytes:
     return b''.join(boxes)
 
 
+def exr_add_description(encoded: bytes, description: bytes) -> bytes:
+    """Put the text in a description attribute at the end of the header: the encoder takes no metadata, and the block positions that follow the header count from the start of the file."""
+    pos = 8 # magic number and version
+    while encoded[pos] != 0: # attribute: name, type, size of the value, value; an empty name ends the header
+        size_pos = encoded.index(b'\x00', encoded.index(b'\x00', pos) + 1) + 1
+        pos = size_pos + 4 + struct.unpack_from('<i', encoded, size_pos)[0]
+    attribute = b'description\x00string\x00' + struct.pack('<i', len(description)) + description
+    table_end = struct.unpack_from('<Q', encoded, pos + 1)[0] # the first block starts right after the table of block positions
+    offsets = [offset + len(attribute) for offset, in struct.iter_unpack('<Q', encoded[pos + 1:table_end])]
+    return encoded[:pos] + attribute + b'\x00' + struct.pack(f'<{len(offsets)}Q', *offsets) + encoded[table_end:]
+
+
 def avif_iloc_add_exif(iloc: bytes, item_id: int, offset: int, length: int, offset_delta: int) -> bytes:
     if len(iloc) < 8 or iloc[0] != 0:
         raise ValueError('unsupported AVIF item location box')
