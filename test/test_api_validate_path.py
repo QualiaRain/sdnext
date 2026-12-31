@@ -9,6 +9,7 @@ from fastapi.exceptions import HTTPException
 
 from modules import shared
 from modules.api import helpers
+from modules.options_handler import keep_unreadable
 
 
 class TestAPIValidatePath(unittest.TestCase):
@@ -42,6 +43,20 @@ class TestAPIValidatePath(unittest.TestCase):
 
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(root)
+
+    def test_rejects_secrets_file_and_its_unreadable_copy(self):
+        secrets = self.allowed / 'secrets.json'
+        secrets.write_text('{"example": "value",', encoding='utf-8')
+        keep_unreadable(str(secrets))
+        self.assertTrue((self.allowed / 'secrets.json.bad').is_file())
+        (self.allowed / 'config.json.bad').write_text('x', encoding='utf-8')
+        with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])), patch.object(shared.opts, 'secretsfn', str(secrets)):
+            for name in ('secrets.json', 'secrets.json.bad'):
+                with self.subTest(name=name):
+                    with self.assertRaises(HTTPException) as raised:
+                        helpers.validate_path(f'outputs/{name}')
+                    self.assertEqual(raised.exception.status_code, 403)
+            self.assertEqual(helpers.validate_path('outputs/config.json.bad'), str(self.allowed / 'config.json.bad'))
 
     def test_accepts_allowed_folder_reached_through_symlink(self):
         with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=['linked'])):

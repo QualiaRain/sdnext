@@ -203,7 +203,8 @@ def allowed_folders(folders: tuple[str, ...]) -> tuple[Path, ...]:
 
 
 def is_credentials_file(file: str) -> bool: # the secrets file holds the tokens the options api leaves out of its answers, the auth file holds passwords
-    for fn in (shared.opts.secretsfn, shared.cmd_opts.auth_file):
+    secrets = shared.opts.secretsfn
+    for fn in (secrets, f'{secrets}.bad' if secrets else None, shared.cmd_opts.auth_file): # .bad is the copy options_handler.keep_unreadable makes of a secrets file that does not parse
         try:
             if fn and os.path.samefile(file, fn): # any spelling, case on case-insensitive disks, links
                 return True
