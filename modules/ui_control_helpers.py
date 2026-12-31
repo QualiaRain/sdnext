@@ -135,8 +135,11 @@ def select_input(input_mode, init_type, input_video, input_batch, input_folder, 
     global busy, input_source, input_init, input_mask # pylint: disable=global-statement
     t0 = time.time()
     busy = False
+    args = [x if isinstance(x, Image.Image) or (isinstance(x, dict) and ('kanvas' in x or isinstance(x.get('image'), Image.Image))) else None for x in args] # kanvas is an html component, its value is whatever the client sends: take only images, never the name of a file
     selected_input = args[0]
     init_image = args[1]
+    if init_type == 2 and isinstance(init_image, dict) and 'kanvas' in init_image:
+        init_image, _init_mask = process_kanvas(init_image)
     if input_mode == 'Video':
         selected_input = input_video
     elif input_mode == 'Batch':

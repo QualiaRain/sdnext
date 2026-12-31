@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import tempfile
@@ -7,8 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import gradio as gr
+from PIL import Image
 
-from modules import gr_hijack, shared, ui_common
+from modules import gr_hijack, shared, ui_common, ui_control_helpers
 from scripts.watermark import get_watermark_path
 
 
@@ -79,6 +81,19 @@ class TestGradioInputFiles(unittest.TestCase):
         self.assertEqual(get_watermark_path(SimpleNamespace(name='upload.png')), 'upload.png')
         for value in (str(self.outside / 'mark.png'), str(self.secrets), '', None):
             self.assertFalse(get_watermark_path(value), value)
+
+    def test_control_takes_no_file_name_from_kanvas(self):
+        path = self.allowed / 'mark.png'
+        Image.new('RGB', (8, 8)).save(path)
+        drawing = {'kanvas': True, 'image': base64.b64encode(path.read_bytes()).decode('ascii'), 'mask': ''}
+        self.addCleanup(ui_control_helpers.select_input, 'Kanvas', 0, None, None, None, None, None) # clears the stored input
+        for value in (str(path), [str(path)], [{'name': str(path)}], {'name': str(path)}, {'mask': None, 'image': str(path)}, {'kanvas': True, 'path': str(path)}):
+            for args in ((value, None), (None, value), (value, value)):
+                with self.subTest(args=args):
+                    ui_control_helpers.select_input('Kanvas', 2, None, None, None, *args)
+                    self.assertFalse([x for x in [*(ui_control_helpers.input_source or []), *(ui_control_helpers.input_init or [])] if x is not None])
+        ui_control_helpers.select_input('Kanvas', 2, None, None, None, drawing, drawing)
+        self.assertTrue(all(isinstance(x, Image.Image) for x in [*ui_control_helpers.input_source, *ui_control_helpers.input_init]))
 
 
 if __name__ == '__main__':
