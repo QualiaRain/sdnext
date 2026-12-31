@@ -497,7 +497,8 @@ class GalleryFolder extends HTMLElement {
   connectedCallback() {
     if (GalleryFolder.folders.has(this)) return; // Element is just being moved
     this.div.className = 'gallery-folder';
-    this.div.innerHTML = `<span class="gallery-folder-icon">\uf03e</span> ${this.label}`;
+    this.div.innerHTML = '<span class="gallery-folder-icon">\uf03e</span> ';
+    this.div.append(this.label); // as text: a folder name can hold markup
     this.div.title = this.name; // Show full path on hover
     this.addEventListener('click', this.updateSelected);
     this.addEventListener('click', fetchFilesWS);
