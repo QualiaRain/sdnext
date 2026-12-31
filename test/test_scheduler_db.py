@@ -329,7 +329,8 @@ class TestSchedulerDatabase(unittest.TestCase):
         self.assertEqual(task['attempts'], 0)
         self.assertIsNone(task['last_error'])
 
-    def test_manual_execution_remains_force_eligible_after_retry(self):
+    def test_manual_execution_retry_follows_the_scheduler(self):
+        """Execute now forces the first attempt only: a retry waits for its delay and for a paused scheduler."""
         task_id = scheduler_db.create_task({'prompt': 'manual retry'}, db_path=self.db_path)
         self.assertTrue(scheduler_db.queue_task(task_id, immediate=True, db_path=self.db_path))
 
@@ -337,11 +338,19 @@ class TestSchedulerDatabase(unittest.TestCase):
         self.assertEqual(first_attempt['id'], task_id)
         self.assertTrue(scheduler_db.retry_or_fail(task_id, 'generation failed', retry_delay=0, db_path=self.db_path))
 
-        second_attempt = scheduler_db.claim_next_task(force_only=True, db_path=self.db_path)
+        self.assertIsNone(scheduler_db.claim_next_task(force_only=True, db_path=self.db_path))
+        second_attempt = scheduler_db.claim_next_task(db_path=self.db_path)
         self.assertEqual(second_attempt['id'], task_id)
         self.assertEqual(second_attempt['attempts'], 2)
         self.assertTrue(scheduler_db.update_results(task_id, [], db_path=self.db_path))
-        self.assertIsNone(scheduler_db.claim_next_task(force_only=True, db_path=self.db_path))
+        self.assertIsNone(scheduler_db.claim_next_task(db_path=self.db_path))
+
+    def test_manual_execution_retry_waits_for_its_delay(self):
+        task_id = scheduler_db.create_task({'prompt': 'manual retry'}, db_path=self.db_path)
+        self.assertTrue(scheduler_db.queue_task(task_id, immediate=True, db_path=self.db_path))
+        self.assertEqual(scheduler_db.claim_next_task(force_only=True, db_path=self.db_path)['id'], task_id)
+        self.assertTrue(scheduler_db.retry_or_fail(task_id, 'generation failed', retry_delay=60, db_path=self.db_path))
+        self.assertIsNone(scheduler_db.claim_next_task(db_path=self.db_path))
 
 
 if __name__ == '__main__':
