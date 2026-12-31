@@ -140,7 +140,7 @@ def register_api(api): # register api
     def get_image_thumbnail(filepath, exif: bool = True):
         try:
             stat_size, stat_mtime = modelstats.stat(filepath)
-            if stat_size < 1024:
+            if stat_size == 0:
                 return {}
             h = shared.opts.extra_networks_card_size
             fixed_width = shared.opts.browser_fixed_width

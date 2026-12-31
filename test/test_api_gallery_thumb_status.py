@@ -19,7 +19,7 @@ class TestGalleryThumbStatus(unittest.TestCase):
         self.folder = Path(self.enterContext(TemporaryDirectory(suffix='-gallery-thumb')))
         self.image_path = self.folder / 'image.png'
         with Image.new('RGB', (32, 24), 'red') as image:
-            image.save(self.image_path, compress_level=0)  # exceed the thumbnailer's 1 KiB minimum
+            image.save(self.image_path)
 
         self.enterContext(patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.folder)])))
         app = FastAPI()
@@ -40,6 +40,14 @@ class TestGalleryThumbStatus(unittest.TestCase):
         response = self.client.get(self.route, params={'file': str(self.image_path)})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.json()['data'].startswith('data:image/jpeg;base64,'))
+
+    def test_small_image_returns_thumbnail_and_empty_file_none(self):
+        self.assertLess(self.image_path.stat().st_size, 1024)
+        response = self.client.get(self.route, params={'file': str(self.image_path)})
+        self.assertEqual((response.json().get('width'), response.json().get('height')), (32, 24))
+        empty = self.folder / 'empty.png'
+        empty.write_bytes(b'')
+        self.assertEqual(self.client.get(self.route, params={'file': str(empty)}).json(), {})
 
     def test_unexpected_error_returns_500(self):
         with patch.object(gallery, 'is_video_file', side_effect=RuntimeError('thumbnail failure')):
