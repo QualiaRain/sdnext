@@ -1165,8 +1165,8 @@ const maintenanceQueue = new SimpleFunctionQueue('Gallery Maintenance');
  */
 async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
   if (!opts.browser_cache && !force) return;
-  if (!folder || !imgCount) return;
-  if (Date.now() - cleanupTimers[folder] < minCleanupTime) return; // Prevents multiple calls in quick succession
+  if (!folder || (!imgCount && !force)) return; // the clear button expects no images
+  if (!force && Date.now() - cleanupTimers[folder] < minCleanupTime) return; // Prevents multiple calls in quick succession
   cleanupTimers[folder] = Date.now();
   try {
     if (typeof folder !== 'string' || typeof imgCount !== 'number') {
@@ -1182,13 +1182,14 @@ async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
   maintenanceQueue.enqueue({
     signal: controller.signal,
     callback: async () => {
-      if (Date.now() - maintenanceTimers[folder] < minCleanupTime) return;
+      if (!force && Date.now() - maintenanceTimers[folder] < minCleanupTime) return;
       maintenanceTimers[folder] = Date.now();
       const t0 = performance.now();
       const keptGalleryHashes = force ? new Set() : new Set(galleryHashes.values()); // External context should be safe since this function run is guarded by AbortController/AbortSignal in the SimpleFunctionQueue
       const folderNormalized = folder.replace(/\/+/g, '/').replace(/\/$/, '');
-      const recursiveFolder = IDBKeyRange.bound(folderNormalized, `${folderNormalized}\uffff`, false, true);
-      const cachedHashesCount = await idbCount(recursiveFolder)
+      const folderRanges = [IDBKeyRange.only(folderNormalized), IDBKeyRange.bound(`${folderNormalized}/`, `${folderNormalized}/\uffff`, false, true)]; // the folder and those below it, not another one whose name starts the same
+      const cachedHashesCount = await Promise.all(folderRanges.map((range) => idbCount(range)))
+        .then((counts) => counts.reduce((sum, count) => sum + count, 0))
         .catch((e) => {
           error('maintenanceQueue', { folder, error: e });
           return Infinity; // Forces next check to fail if something went wrong
@@ -1202,10 +1203,10 @@ async function thumbCacheCleanup(folder, imgCount, controller, force = false) {
         return;
       }
       const cb_clearMsg = showCleaningMsg(cleanupCount);
-      await idbFolderCleanup(keptGalleryHashes, recursiveFolder, controller.signal)
-        .then((delcount) => {
+      await Promise.all(folderRanges.map((range) => idbFolderCleanup(keptGalleryHashes, range, controller.signal)))
+        .then((delcounts) => {
           const t1 = performance.now();
-          log('galleryMaintenance', { folder, kept: keptGalleryHashes.size, deleted: delcount, time: Math.round(t1 - t0) });
+          log('galleryMaintenance', { folder, kept: keptGalleryHashes.size, deleted: delcounts.reduce((sum, count) => sum + count, 0), time: Math.round(t1 - t0) });
           timer(`thumbnailDBCleanup:${folder}`, t1 - t0);
           currentGalleryFolder = null;
           updateStatusLine('Thumbnail cache cleared');
