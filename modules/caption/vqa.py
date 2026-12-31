@@ -1765,6 +1765,7 @@ class VQA:
             modelloader.hf_login()
             sd_models.set_caption_load_options()
 
+        failed = False
         try:
             handler = 'unknown'
             if 'git' in vqa_model.lower():
@@ -1866,14 +1867,21 @@ class VQA:
                 raise ValueError(f'no handler for model repo "{vqa_model}"')
         except Exception as e:
             errors.display(e, 'VQA')
-            self._generation_overrides = None
-            job.end()
+            failed = True
             return f'Error: {type(e).__name__}: {e}'
         finally:
-            sd_models.set_huggingface_options(quiet=True)
-            if self.model is not None:
-                offload_aux('vqa')
-            devices.torch_gc(force=self._batch_thread != threading.get_ident(), reason='vqa')
+            try:
+                sd_models.set_huggingface_options(quiet=True)
+                if self.model is not None:
+                    offload_aux('vqa')
+                devices.torch_gc(force=self._batch_thread != threading.get_ident(), reason='vqa')
+            except Exception:
+                failed = True
+                raise
+            finally:
+                if failed: # also when the offload raises: an open job reads as running until the next one begins
+                    self._generation_overrides = None
+                    job.end()
 
         # Clean the answer
         answer = clean(answer, question, prefill)

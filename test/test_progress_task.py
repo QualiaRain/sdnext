@@ -8,6 +8,7 @@ from PIL import Image
 import torch
 
 from modules import progress, scheduler, sd_offload, sd_offload_aux, sd_offload_group
+from modules.call_queue import SideJob
 from modules.caption import openclip, vqa
 
 
@@ -138,6 +139,25 @@ class TestProgressTask(unittest.TestCase):
                         captioner.batch('model', None, [SimpleNamespace(name=str(file))], None, '', '', '', True, False, False, False)
                     self.assertTrue(progress.shared.state.ended)
                     self.assertEqual(progress.shared.state.job_count, 0)
+
+    def test_vlm_caption_ends_its_job_when_the_offload_fails(self):
+        from modules.caption import joytag # pylint: disable=import-outside-toplevel
+        name = next(name for name, repo in vqa.vlm_models.items() if 'joytag' in repo.lower())
+        for error in (None, RuntimeError('no tags')): # the caption may have failed before
+            captioner = vqa.VQA()
+            captioner.model, captioner.loaded = object(), vqa.get_vlm_repo(name)
+            with (
+                self.subTest(error=error),
+                patch.object(joytag, 'predict', return_value='a square', side_effect=error),
+                patch.object(vqa, 'offload_aux', side_effect=RuntimeError('no memory')),
+                patch('modules.call_queue.SideJob.end', autospec=True, side_effect=SideJob.end) as end,
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'no memory'):
+                    captioner.caption('describe', image=Image.new('RGB', (8, 8)), model_name=name, generation_kwargs={'max_tokens': 5})
+                end.assert_called_once()
+                self.assertTrue(progress.shared.state.ended)
+                self.assertEqual(progress.shared.state.job_count, 0)
+                self.assertIsNone(captioner._generation_overrides) # pylint: disable=protected-access
 
     def test_idle_offload_runs_after_timeout(self):
         model = object()
