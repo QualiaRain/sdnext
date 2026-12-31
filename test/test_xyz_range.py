@@ -32,10 +32,12 @@ class TestXYZRange(unittest.TestCase):
             xyz_grid.AxisOption('Nothing', str, None),
             xyz_grid.AxisOption('Test', axis_type, None),
         ]
-        p = SimpleNamespace(seed=1, all_seeds=[1], steps=1, n_iter=1, batch_size=1, enable_hr=False, detailer_enabled=False)
+        p = SimpleNamespace(seed=1, all_seeds=[1], steps=1, n_iter=1, batch_size=1, enable_hr=False, detailer_enabled=False, override_settings={})
+        state = Mock(interrupt_requests=0, interrupted=False)
+        state.find.return_value = {'job': 'xyz grid', 'op': 'begin'}
         with (
             patch.object(xyz_grid, 'active', False),
-            patch.object(xyz_grid, 'shared', SimpleNamespace(opts=SimpleNamespace(return_grid=True), state=Mock())),
+            patch.object(xyz_grid, 'shared', SimpleNamespace(opts=SimpleNamespace(return_grid=True), state=state)),
             patch.object(xyz_grid, 'SharedSettingsStackHelper'),
             patch.object(xyz_grid, 'draw_xyz_grid', stop_at_grid),
         ):
