@@ -1,4 +1,4 @@
-import { log, debug, error, xhrPost } from './logger';
+import { log, debug, error, escapeMarkup, xhrPost } from './logger';
 import { gradioApp } from './script';
 import { sendNotification } from './notification';
 
@@ -85,7 +85,7 @@ export function setProgress(res?: any) {
     const elapsedTxt = res.job_time > 0 ? ` | Elapsed ${formatTime((Date.now() / 1000) - res.job_time)}` : '';
     const startedTxt = res.job_time > 0 ? ` | Started ${new Date(res.job_time * 1000).toLocaleTimeString()}` : '';
     hint = `⏱ State ${stateTxt} ${jobTxt} ${startedTxt} ${elapsedTxt} ${batchTxt} ${progressTxt} ${stepsTxt} ${etaTxt} ${previewTxt}`.replaceAll('  ', ' ').trim();
-    elPerf.innerHTML = `<p>${hint}`;
+    elPerf.innerHTML = `<p>${escapeMarkup(hint)}`; // the info text can be a file name
     elPerf.dataset.progress = 'true'; // the summary comes in a new element
   }
   for (const elId of elements) {

@@ -34,6 +34,7 @@ function setup() {
         log() {},
         debug() {},
         error() {},
+        escapeMarkup: (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;'),
         xhrPost: (url, data, success, error) => requests.push({ url, data, success, error }),
       };
       if (name === './script') return { gradioApp: () => root };
@@ -139,4 +140,13 @@ test('a task beside the current one does not hide its progress', () => {
   monitor.reply('running', false, { active: true, job: 'Text', steps: 20, progress: 0.5, eta: 10 });
   monitor.reply('caption', false, { active: true, job: 'Caption', steps: null, progress: null });
   assert.match(monitor.button.innerText, /Text 50%/);
+});
+
+test('the info text of a task is shown as text', () => {
+  const monitor = setup();
+  monitor.elements['control-performance'] = { dataset: {} };
+  monitor.start('task');
+  monitor.reply('task', false, { active: true, job: 'Process', textinfo: '<img src=x>.png' });
+  assert.match(monitor.elements['control-performance'].innerHTML, /Job Process: &lt;img src=x>\.png/);
+  assert.equal(monitor.button.title.includes('<img src=x>.png'), true);
 });
