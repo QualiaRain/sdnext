@@ -213,7 +213,11 @@ def _generate(task_id, _ui_state,
 
             if mp4_upscaler is not None and len(mp4_upscaler) > 0:
                 t_upscale = time.time()
-                pixels = video_upscale.upscale_video(pixels, scale=mp4_scale, upscaler_name=mp4_upscaler)
+                try:
+                    pixels = video_upscale.upscale_video(pixels, scale=mp4_scale, upscaler_name=mp4_upscaler)
+                except Exception as e: # the video is saved in its own size, as main save_video does: finished frames are not lost with their upscaler
+                    log.error(f'Video upscale: {e}')
+                    errors.display(e, 'video')
                 timer.video.ts('upscale', t_upscale)
                 p.video_upscaled = True # notice so main save_video does not do it again
 
