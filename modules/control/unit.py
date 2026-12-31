@@ -149,7 +149,8 @@ class Unit: # mashup of gradio controls and mapping to actual implementation cla
 
         def reuse_image(image):
             log.debug(f'Control process reuse image: {image}')
-            self.process.override = image
+            from modules.generation_parameters_copypaste import image_from_url_text
+            self.process.override = image_from_url_text(image) # a gallery sends file names: opened here if allowed, gradio cannot show the list and reads any file named by a string
             self.override = self.process.override
             return gr.update(visible=self.process.override is not None, value=self.process.override)
 
