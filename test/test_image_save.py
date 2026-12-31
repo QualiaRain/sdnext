@@ -1,3 +1,4 @@
+import sys
 import time
 import tempfile
 import unittest
@@ -87,6 +88,18 @@ class TestImageSave(unittest.TestCase):
                             self.assertIs(result, source)
                             self.assertTrue(path.is_file())
                             self.assertGreater(path.stat().st_size, 0)
+
+    def test_advanced_save_without_the_package_uses_the_standard_one(self):
+        source = Image.new('RGB', (16, 16), 'red')
+        check_imagecodecs_capabilities.cache_clear()
+        self.addCleanup(check_imagecodecs_capabilities.cache_clear)
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(save.shared.opts.data, image_advanced=True), patch.dict(sys.modules, imagecodecs=None), patch('installer.install') as install:
+            for index in range(2):
+                path = Path(temp_dir) / f'image-{index}.png'
+                save.save_image_to_file(source, str(path), 'PNG')
+                with Image.open(path) as image:
+                    self.assertEqual((image.format, image.size), ('PNG', (16, 16)))
+        install.assert_called_once()
 
     def test_advanced_save_without_encoder_uses_the_standard_one(self):
         source = Image.new('RGB', (16, 16), 'red')

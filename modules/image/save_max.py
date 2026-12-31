@@ -56,7 +56,11 @@ def warn_once(message: str) -> None:
 def check_imagecodecs_capabilities() -> tuple[str, dict[str, bool]]:
     from installer import install
     install('imagecodecs==2026.11.11', ignore=True)
-    import imagecodecs
+    try:
+        import imagecodecs
+    except ImportError as e: # returned rather than raised, so that it is cached: the package would be installed again for every image
+        log.error(f'Save: imagecodecs not available {e}')
+        return 'none', dict.fromkeys(FORMAT_CODEC_MAP, False)
     version = getattr(imagecodecs, '__version__', 'unknown')
     requested = {
         flag_name.lower(): (fmt, fn_name)
