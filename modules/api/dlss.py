@@ -1,4 +1,3 @@
-import os
 from uuid import uuid4
 from fastapi.exceptions import HTTPException
 from pydantic import BaseModel, Field
@@ -104,11 +103,10 @@ class APIDLSS:
         image = helpers.decode_base64_to_image(req.image) if req.image else None
         if image is None and not req.video:
             raise HTTPException(status_code=422, detail="image or video is required")
-        if req.video and not os.path.isfile(req.video):
-            raise HTTPException(status_code=422, detail=f'video file not found: {req.video}')
+        video = helpers.validate_path(req.video) if req.video else req.video # only a file in the allowed folders, as the other routes that take a path
         if image is not None and recognized == {'FrameGen'}:
             raise HTTPException(status_code=422, detail="FrameGen alone requires a video with at least two frames. Omit the image.")
-        pp = PostprocessedImage(image=image, video=req.video, save_output=False)
+        pp = PostprocessedImage(image=image, video=video, save_output=False)
         kwargs = req.model_dump(exclude={'image', 'video'})
         with self.queue_lock: # serialize with generations so the DLSS pipelines do not compete for gpu/VRAM mid-sampling
             from modules import call_queue # pylint: disable=import-outside-toplevel
