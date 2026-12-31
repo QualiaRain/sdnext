@@ -214,6 +214,7 @@ def save_image(image,
     directories = tuple(part for folder in folders for part in folder.parts[bool(folder.anchor):])
     extension = shared.opts.samples_format if extension is None else extension
     extension = unicodedata.normalize('NFKC', f'.{extension}').strip()
+    extension = extension.translate({ord(x): '_' for x in '/\\:\0'}) # an api request can name any format: it stays the end of the file name and never adds a folder
     filename = namegen.image_path(base, directories, stem, extension)
     pnginfo = existing_info or {}
     if info is None:

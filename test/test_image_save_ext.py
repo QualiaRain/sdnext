@@ -39,6 +39,19 @@ class TestImageSaveExtension(unittest.TestCase):
     def test_unknown_extension(self):
         self.assertEqual(self._save_image('.unknown')[:3], b'\xff\xd8\xff')
 
+    def test_extension_never_adds_a_folder(self):
+        for extension in ('/../../escaped.png', 'png/../../escaped.png', '..\\..\\escaped.png', '\uff0f..\uff0f..\uff0fescaped.png', 'a\0b.png'):
+            with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory, patch.dict(
+                shared.opts.data,
+                save_to_dirs=False,
+                save_images_add_number=False,
+            ):
+                folder = Path(directory) / 'one' / 'two'
+                filename, _, _ = images.save_image(Image.new('RGB', (16, 16), 'white'), path=str(folder), extension=extension, forced_filename='sample')
+                self.assertEqual([str(path) for path in Path(directory).rglob('*') if path.is_file()], [filename])
+                self.assertEqual(Path(filename).parent, folder)
+                self.assertNotIn('\\', Path(filename).name)
+
 
 if __name__ == '__main__':
     unittest.main()
