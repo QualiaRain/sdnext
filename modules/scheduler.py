@@ -712,7 +712,7 @@ def _contains_marker(value, markers=('image', 'file', 'blob')):
 
 
 def _media_update_allowed(value):
-    """The client may only name a file it could name in a file input: one in the upload or allowed folders, never the secrets or auth file"""
+    """The client may only name a file it could name in a file input: an existing one in the upload or allowed folders, never the secrets or auth file"""
     from modules.gr_tempdir import check_input_file
     if isinstance(value, list):
         return all(_media_update_allowed(item) for item in value)
@@ -720,7 +720,7 @@ def _media_update_allowed(value):
         return value.get('__sd_scheduler_type__') in ('image', 'file', 'blob') or all(_media_update_allowed(item) for item in value.values()) # media stored with the task is no server path
     if isinstance(value, str) and value.strip(): # an empty value clears the field and opens nothing
         try:
-            return check_input_file(value)
+            return os.path.isfile(value) and check_input_file(value) # a text that is no file name resolves below the install folder, and the video reader opens 'file:/any/path' or a web address
         except Exception:
             return False
     return True
@@ -765,7 +765,7 @@ def update_task_parameters_with_media(task_id, parameters, media_replacements=No
             return False
 
     if any(key in _path_update_fields and not _media_update_allowed(value) for key, value in updates.items()): # the task opens the file the field names when it runs
-        log.warning(f'Scheduler update: id={task_id} rejected a media field naming a file outside the allowed folders')
+        log.warning(f'Scheduler update: id={task_id} rejected a media field that names a missing file or one outside the allowed folders')
         return False
 
     replacements = media_replacements or {}

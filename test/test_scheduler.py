@@ -359,6 +359,10 @@ class TestSchedulerSerialization(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         outside, allowed = (os.path.join(folder.name, name, 'clip.mp4') for name in ('outside', 'allowed'))
+        for path in (outside, allowed):
+            os.makedirs(os.path.dirname(path))
+            with open(path, 'wb') as media:
+                media.write(b'media')
         uploaded = {'__sd_scheduler_type__': 'file', 'id': 0, 'filename': 'clip.mp4'}
         unit = {'__sd_scheduler_type__': 'unit', 'fields': {'type': 'controlnet', 'name': outside}} # restored as an object with a name, as an upload has
 
@@ -382,6 +386,11 @@ class TestSchedulerSerialization(unittest.TestCase):
         for field, value in (('condition_video', allowed), ('condition_files', [allowed]), ('condition_video', uploaded), ('condition_video', ''), ('init_image', allowed), ('condition_last', 'aW1hZ2U='), ('prompt', outside)):
             with self.subTest(kept=field, value=value):
                 self.assertTrue(update(field, value))
+        with patch('modules.gr_tempdir.check_input_file', return_value=True): # as on a server: a text that is no file name resolves below the install folder, which is allowed
+            for value in (f'file:{outside}', 'http://127.0.0.1/clip.mp4', os.path.join(os.path.dirname(allowed), 'missing.mp4')):
+                with self.subTest(refused=value):
+                    self.assertFalse(update('condition_video', value)) # the video reader opens the first two wherever they point
+            self.assertTrue(update('condition_video', allowed))
 
 
 class TestSchedulerPolicy(unittest.TestCase):
