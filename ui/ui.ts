@@ -91,6 +91,7 @@ function selected_gallery_files(tabname) {
   }
   let selectedIndex = -1; // the server deletes all images then
   if (tabname && tabname !== 'gallery') selectedIndex = allThumbnails.findIndex((v) => v.classList.contains('selected')); // also while the gallery is hidden, such as behind the closed output of a small window
+  if (selectedIndex > 0 && selectedIndex === allThumbnails.length - 1) allThumbnails[selectedIndex - 1].click(); // the gallery drops a selection past its end: without one the next delete removes all images
   return [allImages, selectedIndex];
 }
 

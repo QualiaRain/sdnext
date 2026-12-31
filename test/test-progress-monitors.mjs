@@ -159,6 +159,7 @@ function setupGalleries(galleries, selected = {}, rect = { width: 8, height: 8, 
   const thumb = (id) => (src, i) => ({ // src is the link as the browser resolves it
     parentElement: {},
     classList: { contains: (name) => name === 'selected' && selected[id] === i },
+    click: () => { selected[id] = i; },
     querySelector: () => ({ src: new URL(src).href, getAttribute: () => src, getBoundingClientRect: () => rect }),
   });
   const root = {
@@ -200,6 +201,24 @@ test('the delete button finds the selected image of a hidden gallery', () => {
   const hidden = { width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 };
   const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a.png', 'http://127.0.0.1:7860/file=/out/b.png'] }, { txt2img_gallery: 1 }, hidden);
   assert.deepEqual(read('txt2img'), [['/out/a.png', '/out/b.png'], 1]); // -1 deletes all of them
+});
+
+test('the delete of the last image selects the one before it', () => {
+  const links = ['a', 'b', 'c'].map((name) => `http://127.0.0.1:7860/file=/out/${name}.png`);
+  const galleries = { txt2img_gallery: [...links] };
+  const selected = { txt2img_gallery: 2 };
+  const read = setupGalleries(galleries, selected);
+  for (const index of [2, 1, 0]) {
+    assert.equal(read('txt2img')[1], index); // -1 deletes all of them
+    galleries.txt2img_gallery.pop();
+    if (selected.txt2img_gallery >= galleries.txt2img_gallery.length) delete selected.txt2img_gallery; // as the gallery does with the new list
+  }
+  const middle = { txt2img_gallery: 1 };
+  assert.equal(setupGalleries({ txt2img_gallery: links }, middle)('txt2img')[1], 1);
+  assert.equal(middle.txt2img_gallery, 1); // the next image takes its place
+  const closed = {};
+  assert.equal(setupGalleries({ txt2img_gallery: links }, closed)('txt2img')[1], -1);
+  assert.deepEqual(closed, {});
 });
 
 test('the delete button of a tab leaves out the other galleries', () => {
