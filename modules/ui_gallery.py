@@ -1,4 +1,5 @@
 import os
+import html
 from pathlib import Path
 from urllib.parse import unquote
 import gradio as gr
@@ -40,7 +41,7 @@ def read_media(fn):
     fn = unquote(fn).replace('%3A', ':')
     if not os.path.isfile(fn) or not media_allowed(fn): # the same answer for a file outside the allowed folders as for a missing one
         log.error(f'Gallery not found: file="{fn}"')
-        return [[], None, '', '', f'Media not found: {fn}']
+        return [[], None, '', '', f'Media not found: {html.escape(fn)}'] # the name comes from the client and the message is shown as html
     stat_size, stat_mtime = modelstats.stat(fn)
     if is_video_file(fn):
         geninfo = ''
