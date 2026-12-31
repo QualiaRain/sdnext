@@ -326,6 +326,20 @@ class TestDetailsPanel(unittest.TestCase):
                 page.press(button)
                 self.assertEqual(lines('color.txt'), 'red\nblue\n')
 
+    def test_saved_metadata_keeps_the_versions(self):
+        self.lora('one')
+        self.lora('two')
+        info = {'id': 1, 'name': 'one', 'modelVersions': [{'id': 2, 'baseModel': 'SDXL 1.0', 'trainedWords': ['red fox']}]}
+        self.write('one.json', info)
+        page = self.browser()
+        page.open('Lora', 'one')
+        self.assertEqual(page.values[page.outputs('details_save_info')[0]], {**info, 'modelVersions': []})
+        page.press('details_save_info')
+        self.assertEqual(self.read('one.json'), info)
+        page.open('Lora', 'two') # has no metadata: an empty file would keep a scan from getting it
+        page.press('details_save_info')
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'two.json')))
+
     def test_buttons_act_on_the_item_that_is_shown(self):
         for name in ('one', 'two'):
             self.lora(name)

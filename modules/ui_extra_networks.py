@@ -1088,10 +1088,11 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return msg
 
     def fn_save_info(item, info):
-        if item is None:
+        if item is None or not isinstance(info, dict) or len(info) == 0:
             return info
         fn = os.path.splitext(item.filename)[0] + '.json'
-        writefile(info, fn, silent=True)
+        versions = shared.readfile(fn, silent=True, as_type="dict").get('modelVersions', None)
+        writefile(info if versions is None else { **info, 'modelVersions': versions }, fn, silent=True) # the details show no versions for their size: the trigger words are in them
         clear_extra_network_caches()
         log.debug(f'Network save info: item="{item.name}" filename="{fn}"')
         return info
