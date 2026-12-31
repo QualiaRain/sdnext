@@ -704,8 +704,7 @@ def _schedule_chat_operation(result: dict[str, Any]):
             name: value for name, value in _decode_images(arguments).items()
             if name not in {'send_images', 'save_images'}
         }
-        if 'sampler_name' in scheduler_arguments: # the task runs the pipeline, which takes the index of the sampler as the control endpoint passes it
-            scheduler_arguments['sampler_index'] = processing_helpers.get_sampler_index(scheduler_arguments.pop('sampler_name'))
+        scheduler_arguments['sampler_index'] = processing_helpers.get_sampler_index(scheduler_arguments.pop('sampler_name', 'Default')) # the task runs the pipeline, which takes the index of the sampler as the control endpoint passes it
         from modules.control.run import control_run
         unsupported = [name for name in scheduler_arguments if name not in inspect.signature(control_run).parameters]
         if unsupported: # such as script settings, which the control endpoint prepares and a task does not store

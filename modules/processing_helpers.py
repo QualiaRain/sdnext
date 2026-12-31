@@ -211,12 +211,15 @@ def get_sampler_name(sampler_index: int | str | None = None, img: bool = False) 
 
 
 def get_sampler_index(sampler_name: str) -> int:
-    sampler_index = 0
-    for i, sampler in enumerate(sd_samplers.samplers):
-        if sampler.name == sampler_name:
-            sampler_index = i
-            break
-    return sampler_index
+    names = [sampler.name for sampler in sd_samplers.samplers]
+    if sampler_name in names:
+        return names.index(sampler_name)
+    if sampler_name not in (None, '', 'None'):
+        sampler = sd_samplers.find_sampler(sampler_name) # a name in other case or an alias, as the other endpoints take it
+        if sampler is not None and sampler.name in names:
+            return names.index(sampler.name)
+        log.warning(f'Sampler not found: name="{sampler_name}" fallback=Default')
+    return 0
 
 
 def create_random_tensors(shape, seeds, p=None):

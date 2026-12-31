@@ -1653,6 +1653,16 @@ class TestChatApiRegistration(unittest.TestCase):
         self.assertEqual(sd_samplers.samplers[enqueue.call_args.kwargs['sampler_index']].name, 'Euler a')
         self.assertNotIn('sampler_name', enqueue.call_args.kwargs)
 
+    def test_schedule_without_a_sampler_takes_the_default(self):
+        sd_samplers.list_samplers()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(db, '_db_path', return_value=os.path.join(temp_dir, 'chat.db')), \
+                    patch('modules.scheduler.enqueue_control_request', return_value=iter([(None, None, 'Queued', None)])) as enqueue:
+                session = chat_api.create_session(chat_api.ReqSessionCreate(context='image'))
+                chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='prompt a landscape'))
+                chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='schedule'))
+        self.assertEqual(sd_samplers.samplers[enqueue.call_args.kwargs['sampler_index']].name, 'Default') # none at all is logged as invalid
+
     def select_video_model(self, session_id):
         from modules.video_models import models_def
         engine = models_def.engines()[0]

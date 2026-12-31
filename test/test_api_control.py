@@ -5,8 +5,8 @@ from unittest.mock import Mock, patch
 
 from fastapi.exceptions import HTTPException
 
-from modules import scripts_manager
-from modules.api import control as control_api
+from modules import processing_helpers, scripts_manager, sd_samplers
+from modules.api import control as control_api, helpers
 
 
 class TestAPIControlScripts(unittest.TestCase):
@@ -111,6 +111,28 @@ class TestAPIControlScripts(unittest.TestCase):
         api.prepare_xyz_grid(request)
 
         self.assertEqual(request.alwayson_scripts, {'NudeNet': {'args': [True]}})
+
+
+class TestAPIControlSampler(unittest.TestCase):
+    def test_sampler_name_is_found_as_in_the_other_endpoints(self):
+        sd_samplers.list_samplers()
+        for asked in ('Euler a', 'euler a', 'EULER A', 'UniPC', 'unipc', 'Default'):
+            with self.subTest(asked=asked), patch.object(processing_helpers.log, 'warning') as warning:
+                self.assertEqual(sd_samplers.samplers[processing_helpers.get_sampler_index(asked)].name, helpers.validate_sampler_name(asked))
+                warning.assert_not_called()
+
+    def test_unknown_sampler_runs_the_default_and_says_so(self):
+        sd_samplers.list_samplers()
+        with patch.object(processing_helpers.log, 'warning') as warning:
+            self.assertEqual(sd_samplers.samplers[processing_helpers.get_sampler_index('nonsense')].name, 'Default')
+        self.assertIn('nonsense', warning.call_args.args[0])
+
+    def test_no_sampler_is_the_default(self):
+        sd_samplers.list_samplers()
+        for asked in ('', 'None', None):
+            with self.subTest(asked=asked), patch.object(processing_helpers.log, 'warning') as warning:
+                self.assertEqual(sd_samplers.samplers[processing_helpers.get_sampler_index(asked)].name, 'Default')
+                warning.assert_not_called()
 
 
 if __name__ == '__main__':
