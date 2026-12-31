@@ -747,7 +747,7 @@ def _import_staged_file(session_id: str, user_message: dict[str, Any], imported:
             if not line.strip():
                 continue
             if owns_progress:
-                if not shared.state.job:
+                if not shared.state.job or shared.state.ended: # a line that generated has ended its own job, which keeps its name
                     shared.state.job = progress_job
                 if shared.state.job == progress_job:
                     update = f'line {line_number}/{line_count}: {line}'
