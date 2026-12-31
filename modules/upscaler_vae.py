@@ -84,7 +84,11 @@ class UpscalerWanUpscale(Upscaler):
         self.vae_encode.requires_grad_(False)
         self.vae_encode = self.vae_encode.to(device=devices.device, dtype=devices.dtype)
         self.vae_encode.eval()
-        self.vae_decode = AutoencoderKLWan.from_pretrained(repo_decode, subfolder="diffusers/Wan2.1_VAE_upscale2x_imageonly_real_v1", cache_dir=shared.opts.hfcache_dir, local_files_only=shared.opts.offline_mode)
+        try:
+            self.vae_decode = AutoencoderKLWan.from_pretrained(repo_decode, subfolder="diffusers/Wan2.1_VAE_upscale2x_imageonly_real_v1", cache_dir=shared.opts.hfcache_dir, local_files_only=shared.opts.offline_mode)
+        except Exception:
+            self.unload_model(path) # the encode vae is on the device already: without its decoder it is of no use, and only a later load would remove it
+            raise
         self.vae_decode.requires_grad_(False)
         self.vae_decode = self.vae_decode.to(device=devices.device, dtype=devices.dtype)
         self.vae_decode.eval()

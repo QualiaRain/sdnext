@@ -124,6 +124,17 @@ class TestUpscalerSize(unittest.TestCase):
         self.assertIsNone(scaler.selected)
         torch_gc.assert_called_once_with(force=True)
 
+    def test_wan_load_drops_the_encode_vae_when_the_decode_vae_fails(self):
+        scaler = UpscalerWanUpscale()
+        encode = torch.nn.Linear(1, 1)
+
+        with patch('diffusers.AutoencoderKLWan.from_pretrained', side_effect=[encode, OSError('no weights')]):
+            with self.assertRaisesRegex(OSError, 'no weights'):
+                scaler.load_model('WAN Asymmetric Upscale 2x')
+
+        self.assertIsNone(scaler.vae_encode)
+        self.assertIsNone(scaler.vae_decode)
+
     def test_selected_model_lifecycle_unloads_after_upscale(self):
         scaler = LifecycleUpscaler()
         image = Image.new('RGB', (8, 8))
