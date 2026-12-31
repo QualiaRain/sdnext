@@ -53,6 +53,19 @@ class TestAPIValidatePath(unittest.TestCase):
             out = helpers.validate_path('outputs/save', allowed_folder=True)
         self.assertEqual(Path(out), self.child_target)
 
+    def test_rejects_parent_of_link_after_length_cut(self):
+        # the sanitizer cuts a path over 256 characters from the end, which turns 'link/..b' into 'link/..'
+        fill = 255 - len(str(self.allowed / 'escape')) - 1
+        folder = self.allowed / ('d' * fill)
+        folder.mkdir()
+        link = folder / 'escape'
+        link.symlink_to(self.outside, target_is_directory=True)
+        self.assertEqual(os.path.basename(helpers.sanitize_filename(f'{link}/..b')), '..')
+        with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=['outputs'])):
+            with self.assertRaises(HTTPException) as caught:
+                helpers.validate_path(f'{link}/..b', allowed_folder=True)
+        self.assertEqual(caught.exception.status_code, 403)
+
     def test_accepts_symlink_escape_under_allowed_root(self):
         with patch.object(shared, 'demo', SimpleNamespace(allowed_paths=[str(self.allowed)])):
             out = helpers.validate_path('outputs/escape/secret.txt', allowed_file=True)
