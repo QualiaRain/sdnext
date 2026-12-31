@@ -74,6 +74,21 @@ class TestGradioInputFiles(unittest.TestCase):
         files, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
         self.assertEqual(files, [str(upload)])
 
+    def test_delete_of_the_next_image_removes_its_file(self):
+        # the gallery gets the other images back after a delete: shown from a copy, the next delete removed the copy only
+        saved = [self.outside / f'{name}.png' for name in ('first', 'second', 'third')]
+        for path in saved:
+            Image.new('RGB', (8, 8)).save(path)
+        shared.demo.temp_file_sets = [{str(path) for path in saved}] # as after a generation
+        shown = [str(path) for path in saved]
+        for path in saved[:2]:
+            files, html = ui_common.delete_files('', [{'name': name} for name in shown], shown, 0)
+            shown = [item['name'] for item in gr.Gallery(render=False).postprocess(files)]
+            self.assertIn(str(path), html)
+            self.assertFalse(path.exists())
+        self.assertEqual(shown, [str(saved[2])])
+        self.assertTrue(saved[2].exists())
+
     def test_watermark_named_in_a_request(self):
         for path in (self.allowed / 'mark.png', self.outside / 'mark.png', self.secrets):
             path.write_bytes(b'image')

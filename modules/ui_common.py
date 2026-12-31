@@ -114,8 +114,17 @@ def infotext_to_html(text):
 
 
 def delete_files(js_data, files, all_files, index):
+    from PIL import Image
     from modules.api.helpers import is_credentials_file # the secrets and auth files are never gallery images
     from modules.gr_tempdir import check_tmp_file, check_input_file # a file this server put in a gallery, or one in the output folders: the names come from the client
+
+    def shown_image(fn): # the gallery shows an image with the name of its file from that file: a plain name is copied to the temp folder, and the next delete would remove the copy only
+        if not os.path.isfile(fn) or not check_tmp_file(shared.demo, fn):
+            return fn
+        image = Image.new('L', (1, 1))
+        image.already_saved_as = fn
+        return image
+
     try:
         data = json.loads(js_data)
     except Exception:
@@ -132,7 +141,7 @@ def delete_files(js_data, files, all_files, index):
     deleted = []
     all_files = [f.split('/file=')[1] if 'file=' in f else f for f in all_files] if isinstance(all_files, list) else []
     all_files = [os.path.normpath(f) for f in all_files]
-    all_files = [f for f in all_files if check_input_file(f) or (check_tmp_file(shared.demo, f) and not is_credentials_file(f))] # the gallery copies these to the temp folder and serves the copies
+    all_files = [f for f in all_files if check_input_file(f) or (check_tmp_file(shared.demo, f) and not is_credentials_file(f))] # the gallery serves these, or a copy in the temp folder
     reference_dir = os.path.join('models', 'Reference')
     for _image_index, filedata in enumerate(files, start_index):
         try:
@@ -156,7 +165,7 @@ def delete_files(js_data, files, all_files, index):
         except Exception as e:
             log.error(f'Delete: file="{fn}" {e}')
     deleted = ', '.join(deleted) if len(deleted) > 0 else 'none'
-    return all_files, plaintext_to_html(f"Deleted: {deleted}", ['performance'])
+    return [shown_image(f) for f in all_files], plaintext_to_html(f"Deleted: {deleted}", ['performance'])
 
 
 def save_files(js_data, files, html_info, index):
