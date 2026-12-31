@@ -152,6 +152,15 @@ def get_units(*values):
 
 
 def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler: str, *args): # pylint: disable=inconsistent-return-statements
+    gen = generate_click_generator_inner(job_id, state, active_tab, scheduler, *args)
+    if scheduler == 'scheduled': # only adds a task: it waits for neither the queue nor the gpu thread
+        yield from gen
+        return
+    progress.add_task_to_queue(job_id) # before it waits for the queue: the ui shows it as queued
+    yield from call_queue.run_generator_on_gpu_thread(gen)
+
+
+def generate_click_generator_inner(job_id: str, state: str, active_tab: str, scheduler: str, *args): # pylint: disable=inconsistent-return-statements
     from modules.control.run import generate
     if scheduler == 'scheduled':
         for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
@@ -167,10 +176,10 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler
         yield [None, None, None, None, 'Control: starting', '']
         shared.mem_mon.reset()
         jobid = shared.state.begin('Control')
-        progress.start_task(job_id)
         t = time.perf_counter()
         results = {}
         try:
+            progress.start_task(job_id, job_name='Image')
             for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
                 progress.record_results(job_id, results)
                 yield return_controls(results, t)
@@ -203,8 +212,8 @@ def generate_click(job_id: str, state: str, active_tab: str, scheduler: str, *ar
         results = None
         shared.mem_mon.reset()
         jobid = shared.state.begin('Control')
-        progress.start_task(job_id)
         try:
+            progress.start_task(job_id, job_name='Image')
             t = time.perf_counter()
             for results in generate(state, scheduler, units, helpers.input_source, helpers.input_init, helpers.input_mask, active_tab, True, *args):
                 progress.record_results(job_id, results)

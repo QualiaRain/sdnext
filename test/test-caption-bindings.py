@@ -42,20 +42,26 @@ class CaptionBindingTests(unittest.TestCase):
 
     def test_openclip_buttons_pass_one_input_per_parameter(self):
         functions = {node.name: node for node in ast.parse((root / 'modules/caption/openclip.py').read_text(encoding='utf8')).body if isinstance(node, ast.FunctionDef)}
+        tree = ast.parse((root / 'modules/ui_caption.py').read_text(encoding='utf8'))
+        wrappers = {} # wrapper: openclip function it runs, number of leading inputs it keeps (task id, tab placeholder)
+        for node in tree.body:
+            for call in ast.walk(node) if isinstance(node, ast.FunctionDef) and node.args.vararg is not None else []:
+                if isinstance(call, ast.Call) and getattr(call.func, 'id', None) == '_run_caption_task' and isinstance(call.args[1], ast.Attribute) and getattr(call.args[1].value, 'id', None) == 'openclip':
+                    wrappers[node.name] = call.args[1].attr, len(node.args.args)
         bindings = []
-        for node in ast.walk(ast.parse((root / 'modules/ui_caption.py').read_text(encoding='utf8'))):
+        for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'click'):
                 continue
             kwargs = {keyword.arg: keyword.value for keyword in node.keywords}
-            fn = kwargs.get('fn')
-            if '_js' in kwargs or not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == 'openclip'):
-                continue # a _js handler can rewrite the inputs, as getCaptionActiveTab does for the dummy input
-            parameters = functions[fn.attr].args
+            name, leading = wrappers.get(getattr(kwargs.get('fn'), 'id', None), (None, 0))
+            if name is None:
+                continue
+            parameters = functions[name].args
             positional = len(parameters.posonlyargs) + len(parameters.args)
-            inputs = len(kwargs['inputs'].elts)
-            bindings.append(fn.attr)
-            self.assertTrue(positional - len(parameters.defaults) <= inputs <= positional, f'{fn.attr}: inputs={inputs} parameters={positional}') # gradio calls fn(*inputs)
-        self.assertIn('caption_batch', bindings)
+            inputs = len(kwargs['inputs'].elts) - leading
+            bindings.append(name)
+            self.assertTrue(positional - len(parameters.defaults) <= inputs <= positional, f'{name}: inputs={inputs} parameters={positional}') # gradio calls fn(*inputs)
+        self.assertEqual(sorted(bindings), ['analyze_image', 'caption_batch', 'caption_image'])
 
 
 if __name__ == '__main__':

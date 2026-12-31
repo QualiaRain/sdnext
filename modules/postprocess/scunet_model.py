@@ -35,6 +35,14 @@ class UpscalerSCUNet(Upscaler):
             self.models[info.local_data_path] = model
         return model
 
+    def unload_model(self, path):
+        info = self.find_model(path, download=False)
+        if info is not None:
+            model = self.models.pop(info.local_data_path, None)
+            if model is not None:
+                model.to(devices.cpu)
+                devices.torch_gc(force=True)
+
     @staticmethod
     @torch.no_grad()
     def tiled_inference(img, model):
@@ -94,9 +102,4 @@ class UpscalerSCUNet(Upscaler):
         output = np_output.transpose((1, 2, 0))  # CHW to HWC
         output = output[:, :, ::-1]  # BGR to RGB
         img = Image.fromarray((output * 255).astype(np.uint8))
-        info = self.find_model(selected_file) if opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
-        if info is not None and info.local_data_path in self.models:
-            del self.models[info.local_data_path]
-            log.debug(f"Upscaler unloaded: type={self.name} model={selected_file}")
-            devices.torch_gc(force=True)
         return img

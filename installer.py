@@ -28,9 +28,9 @@ class Torch(dict):
 
 
 # target commit hashes for specific packages
-diffusers_target = '509b7658e8d99a811050f26ce4ed0a40b65ccfee' # diffusers commit hash == 0.43.0.dev == 11-28-2026
+diffusers_target = '425127b36f63574a259a2099f66400cae821c37c' # diffusers commit hash == 0.43.0.dev == 12-18-2026
 transformers_target = 'c748111b3bb4d97df452f0fe60e63c480beb6fe6' # transformers commit hash == 5.23.0.dev == 11-18-2026
-sdnq_target = '8853de08850676b75018806ddfb2c3401c9207c6' # sdnq commit hash == 0.3.0.dev == 11-28-2026
+sdnq_target = '6336367db1f298ebab6a373e9a5d8189d8db2918' # sdnq commit hash == 0.3.2.dev == 12-29-2026
 
 git_commit = "unknown"
 diffusers_commit = "unknown"
@@ -72,6 +72,7 @@ args = Dot({
     'use_cuda': False,
     'use_rocm': False,
     'use_openvino': False,
+    'use_vulkan': False,
     'experimental': False,
     'test': False,
     'tls_selfsign': False,
@@ -402,7 +403,7 @@ def pip_progress(cmdline: str, label: str) -> tuple[subprocess.CompletedProcess,
     return result, result.stdout
 
 
-def pip(arg: str, ignore: bool = False, quiet: bool = True, *, uv = True, constraints = True) -> tuple[subprocess.CompletedProcess | None, str]:
+def pip(arg: str, ignore: bool = False, quiet: bool = True, *, uv = True, constraints = True, fallback = True) -> tuple[subprocess.CompletedProcess | None, str]:
     t_start = time.time()
     originalArg = arg
     arg = arg.replace('>=', '==').strip()
@@ -436,33 +437,37 @@ def pip(arg: str, ignore: bool = False, quiet: bool = True, *, uv = True, constr
         result, output = run(sys.executable, "-m", pipCmd, *all_args)
 
     if uv and result.returncode != 0:
-        log.warning(f'Install: cmd="{pipCmd}" args="{" ".join(all_args)}" cannot use uv, fallback to pip')
-        debug(f'Install: uv pip error: {output}')
-        cleanup_broken_packages()
-        return pip(originalArg, ignore, quiet, uv=False)
+        if fallback:
+            log.warning(f'Install: cmd="{pipCmd}" args="{" ".join(all_args)}" uv failed, attempting pip')
+            debug(f'Install: uv pip error: {output}')
+            cleanup_broken_packages()
+            return pip(originalArg, ignore, quiet, uv=False)
+        else:
+            log.error(f'Install: {pipCmd}: args="{" ".join(all_args)}" code={result.returncode}')
     if os.environ.get('SD_INSTALL_DEBUG', None) is not None:
         log.debug(f'PIP cmd="{pipCmd}": {output}')
     if result.returncode != 0 and not ignore:
         errors.append(f'pip: {package}')
-        log.error(f'Install: {pipCmd}: {arg}')
-        log.debug(f'Install: pip code={result.returncode} stdout={result.stdout} stderr={result.stderr} output={output}')
+        # log.error(f'Install: {pipCmd}: args="{" ".join(all_args)}" code={result.returncode}')
+        log.debug(f'Install: pip stdout={result.stdout} stderr={result.stderr} output={output}')
     ts('pip', t_start)
     return result, output
 
 
 # install package using pip if not already installed
-def install(package, friendly: str | None = None, ignore: bool = False, reinstall: bool = False, no_deps: bool = False, quiet: bool = False, force: bool = False, no_build_isolation: bool = False):
+def install(package, friendly: str | None = None, ignore: bool = False, reinstall: bool = False, no_deps: bool = False, quiet: bool = False, force: bool = False, no_build_isolation: bool = False, fallback: bool = True, uv: bool = True):
     t_start = time.time()
     res = ''
     force = force or args.reinstall
+    use_uv = uv and args.uv and package != "uv"
     if args.reinstall or args.upgrade:
         global quick_allowed # pylint: disable=global-statement
         quick_allowed = False
     if args.reinstall or reinstall or not installed(package, friendly, quiet=quiet):
         deps = '' if not no_deps else '--no-deps '
         isolation = '' if not no_build_isolation else '--no-build-isolation '
-        cmd = f"install{' --upgrade' if not args.uv else ''}{' --force-reinstall' if force else ''} {deps}{isolation}{package}"
-        res = pip(cmd, ignore=ignore, uv=package != "uv")
+        cmd = f"install{' --upgrade' if not use_uv else ''}{' --force-reinstall' if force else ''} {deps}{isolation}{package}"
+        res = pip(cmd, ignore=ignore, uv=use_uv, fallback=fallback)
     ts('install', t_start)
     return res
 
@@ -634,7 +639,7 @@ def get_platform():
             'release': f'"{release}"',
             'locale': locale.getlocale(),
             'docker': os.environ.get('SD_DOCKER', None) is not None,
-            'wsl': os.environ.get('WSL_DISTRO_NAME', False),
+            'wsl': os.environ.get('WSL_DISTRO_NAME', None),
             # 'host': platform.node(),
             # 'version': platform.version(),
         }
@@ -691,16 +696,17 @@ def check_git():
             sys.exit(1)
     else:
         git_version = git('--version', folder=None, ignore=False)
-        git_version = git_version.split()[-1].strip()
-        match = re.match(r'^(\d+)\.(\d+)', git_version)
+        match = re.match(r'^\D*(\d+(?:\.\d+)+)', git_version.strip())
         if match is None:
             log.error(f'Git: unable to parse version="{git_version}" minimum required=2.25')
             if not args.ignore:
                 sys.exit(1)
-        elif tuple(map(int, match.groups())) < (2, 25):
-            log.error(f'Git: version={git_version} minimum required=2.25')
-            if not args.ignore:
-                sys.exit(1)
+        else:
+            git_version = match.group(1)
+            if tuple(map(int, git_version.split('.'))) < (2, 25):
+                log.error(f'Git: version={git_version} minimum required=2.25')
+                if not args.ignore:
+                    sys.exit(1)
         # log.debug(f'Git: version={git_version}')
     ts('git', t_start)
     return git_version
@@ -715,7 +721,7 @@ def check_python(supported_minors=None, experimental_minors=None, reason=None):
         supported_minors = ()
     if supported_minors is None or len(supported_minors) == 0:
         supported_minors = (10, 11, 12, 13)
-        experimental_minors = (14,)
+        experimental_minors = (14, 15)
     t_start = time.time()
     ver = platform.python_version()
     log.info(f'Environment: python={ver} platform={platform.system()} bin="{sys.executable}" venv="{sys.prefix}"')
@@ -835,6 +841,9 @@ def check_onnx():
     t_start = time.time()
     if args.skip_all or args.skip_requirements:
         return
+    if int(sys.version_info.minor) >= 15:
+        log.error('ONNX: onnxruntime does not support python==3.15')
+        return
     if not installed('onnx', quiet=True):
         install('onnx', 'onnx', ignore=True)
     if not installed('onnxruntime', quiet=True) and not (installed('onnxruntime-gpu', quiet=True) or installed('onnxruntime-openvino', quiet=True) or installed('onnxruntime-training', quiet=True)): # allow either
@@ -870,6 +879,8 @@ def check_numpy():
     else:
         install('numpy==2.4.6', 'numpy', ignore=True)
         install('scipy', 'scipy', ignore=True) # cannot version-lock scipy as different versions are available for different python versions
+    if installed('numexpr', quiet=True):
+        install('numexpr==2.14.2', ignore=True)
     ts('numpy', t_start)
 
 
@@ -878,9 +889,9 @@ def install_cuda():
     log.info('CUDA: nVidia toolkit detected')
     ts('cuda', t_start)
     if args.use_nightly:
-        cmd = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu132 --extra-index-url https://download.pytorch.org/whl/nightly/cu130')
+        cmd = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu132 --extra-index-url https://download.pytorch.org/whl/nightly/cu135')
     else:
-        cmd = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+cu132 torchvision==0.29.2+cu132 --index-url https://download.pytorch.org/whl/cu132')
+        cmd = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+cu132 torchvision==0.29.2+cu132 --index-url https://download.pytorch.org/whl/cu132')
     return cmd
 
 
@@ -971,14 +982,23 @@ def install_rocm():
     else: # linux
         rocm_major, rocm_minor = (int(x) for x in rocm.version.split('.')) if rocm.version is not None else (0, 0)
         if args.use_nightly:
-            torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/rocm10.1')
+            torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/rocm10.2')
         else:
             if (rocm.version is None) or (rocm_major > 10): # assume the latest if version check fails
-                torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm10.0 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.0')
+                torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+rocm10.2 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.2')
             else:
                 match rocm_major:
                     case 10: # amd skipped from 7 to 10
-                        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm10.0 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.0')
+                        if rocm_minor > 2: # latest is 10.2
+                            torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+rocm10.2 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.2')
+                        else:
+                            match rocm_minor:
+                                case 2:
+                                    torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+rocm10.2 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.2')
+                                case 1:
+                                    torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+rocm10.1 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.1')
+                                case _:
+                                    torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm10.0 torchvision==0.29.2+rocm10.0 --index-url https://download.pytorch.org/whl/rocm10.0')
                     case 7:
                         if rocm_minor > 2: # amd skipped from 7.2 to 7.14
                             torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.15.0+rocm7.14 torchvision==0.29.2+rocm7.14 --index-url https://download.pytorch.org/whl/rocm7.14')
@@ -1028,7 +1048,7 @@ def install_ipex():
     if args.use_nightly:
         torch_command = os.environ.get('TORCH_COMMAND', '--upgrade --pre torch torchvision --extra-index-url https://download.pytorch.org/whl/nightly/xpu')
     else:
-        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.14.1+xpu torchvision==0.29.1+xpu --extra-index-url https://download.pytorch.org/whl/xpu')
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+xpu torchvision==0.29.2+xpu --extra-index-url https://download.pytorch.org/whl/xpu')
 
     ts('ipex', t_start)
     return torch_command
@@ -1039,13 +1059,27 @@ def install_openvino():
     log.info('Backend: OpenVINO')
     os.environ.setdefault('PYTORCH_TRACING_MODE', 'TORCHFX')
     if sys.platform == 'darwin':
-        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.11.0 torchvision==0.26.0')
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0 torchvision==0.29.2')
     else:
-        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.11.0+cpu torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu')
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+cpu torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu')
 
     if not (args.skip_all or args.skip_requirements):
-        install(os.environ.get('OPENVINO_COMMAND', 'openvino==2026.4.1'), 'openvino')
+        install(os.environ.get('OPENVINO_COMMAND', 'openvino==2026.5.1'), 'openvino')
     ts('openvino', t_start)
+    return torch_command
+
+
+def install_vulkan():
+    t_start = time.time()
+    log.info('Backend: Vulkan')
+    if sys.platform == 'darwin':
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0 torchvision==0.29.2')
+    else:
+        torch_command = os.environ.get('TORCH_COMMAND', 'torch==2.16.0+cpu torchvision==0.29.2+cpu --index-url https://download.pytorch.org/whl/cpu')
+
+    if not (args.skip_all or args.skip_requirements):
+        install(os.environ.get('TORCHVULKAN_COMMAND', 'torchvulkan'), 'torchvulkan', no_deps=True)
+    ts('vulkan', t_start)
     return torch_command
 
 
@@ -1133,11 +1167,11 @@ def check_torch():
     if args.profile:
         pr = cProfile.Profile()
         pr.enable()
-    allow_cuda = not (args.use_rocm or args.use_ipex or args.use_openvino)
-    allow_rocm = not (args.use_cuda or args.use_ipex or args.use_openvino)
-    allow_ipex = not (args.use_cuda or args.use_rocm or args.use_openvino)
-    allow_openvino = not (args.use_cuda or args.use_rocm or args.use_ipex)
-    log.debug(f'Torch overrides: cuda={args.use_cuda} rocm={args.use_rocm} ipex={args.use_ipex} openvino={args.use_openvino} zluda={args.use_zluda}')
+    allow_cuda = not (args.use_rocm or args.use_ipex or args.use_openvino or args.use_vulkan)
+    allow_rocm = not (args.use_cuda or args.use_ipex or args.use_openvino or args.use_vulkan)
+    allow_ipex = not (args.use_cuda or args.use_rocm or args.use_openvino or args.use_vulkan)
+    allow_openvino = not (args.use_cuda or args.use_rocm or args.use_ipex or args.use_vulkan)
+    log.debug(f'Torch overrides: cuda={args.use_cuda} rocm={args.use_rocm} ipex={args.use_ipex} openvino={args.use_openvino} zluda={args.use_zluda} vulkan={args.use_vulkan}')
     # log.debug(f'Torch allowed: cuda={allow_cuda} rocm={allow_rocm} ipex={allow_ipex} openvino={allow_openvino}')
     torch_command = os.environ.get('TORCH_COMMAND', '')
 
@@ -1167,6 +1201,8 @@ def check_torch():
             torch_command = install_ipex()
         elif allow_openvino and args.use_openvino:
             torch_command = install_openvino()
+        elif args.use_vulkan:
+            torch_command = install_vulkan()
         # then try auto-detect
         elif is_cuda_available:
             torch_command = install_cuda()
@@ -1277,6 +1313,25 @@ def check_torch():
                     log.info(f'Torch detected: {gpu}')
             except Exception as e:
                 log.error(f'Torch: type=cuda/rocm {e}')
+
+        if args.use_vulkan:
+            try:
+                import torchvulkan
+                if torchvulkan.is_available():
+                    torch_info.set(type='vulkan', torchvulkan=torchvulkan.__version__)
+                    for device in range(torchvulkan.device_count()):
+                        props = torchvulkan.get_device_properties(device)
+                        gpu = {
+                            'gpu': props.name,
+                            'vram': round(props.total_memory / 1024 / 1024),
+                            'api': props.api_version,
+                        }
+                        gpu_info.append(gpu)
+                        log.info(f'Torch detected: {gpu}')
+                else:
+                    log.warning('Torch: Vulkan is selected but torchvulkan found no Vulkan device')
+            except Exception as e:
+                log.error(f'Torch: type=vulkan {e}')
 
         if hasattr(torch, "accelerator") and torch.accelerator.is_available():
             try:
@@ -1550,55 +1605,79 @@ def install_compel():
 
 
 def install_pydantic():
-    install('pydantic==2.13.4', ignore=True, quiet=True)
-    reload('pydantic', '2.13.4')
+    install('pydantic==2.14.4', ignore=True, quiet=True)
+    reload('pydantic', '2.14.4')
 
 
 def install_opencv():
-    install('opencv-python==4.13.0.92', ignore=True, quiet=True)
-    install('opencv-python-headless==4.13.0.92', ignore=True, quiet=True)
-    install('opencv-contrib-python==4.13.0.92', ignore=True, quiet=True)
-    install('opencv-contrib-python-headless==4.13.0.92', ignore=True, quiet=True)
+    install('opencv-python==4.14.0.94', ignore=True, quiet=True)
+    install('opencv-python-headless==4.14.0.94', ignore=True, quiet=True)
+    install('opencv-contrib-python==4.14.0.94', ignore=True, quiet=True)
+    install('opencv-contrib-python-headless==4.14.0.94', ignore=True, quiet=True)
 
 
 def install_insightface():
-    """
-    if sys.version_info >= (3, 13):
-        install('insightfacex==0.7.4', 'insightfacex', ignore=True, quiet=True)
-        uninstall('albumentations')
-        install('albumentationsx')
-    else:
-        install('git+https://github.com/deepinsight/insightface@29b6cd65aa0e9ae3b6602de3c52e9d8949c8ee86#subdirectory=python-package', 'insightface') # insightface==0.7.3 with patches
-        uninstall('albumentationsx')
-        install('albumentations==1.4.3', ignore=True, quiet=True)
-    """
     install('insightfacex==0.7.4', 'insightfacex', ignore=True, quiet=True)
     uninstall('albumentations', quiet=True)
     install('albumentationsx', quiet=True)
-    install('facexlib', no_deps=True)
+    install('facexlib==0.3.0', no_deps=True)
     install_pydantic()
+
+
+def install_build():
+    t_start = time.time()
+    log.info('Installing build requirements...')
+    install('cmake==4.5.1', ignore=True, quiet=True)
+    install('ninja==1.13.2', ignore=True, quiet=True)
+    install('pathspec==1.1.1', ignore=True, quiet=True)
+    install('Cython==3.3.2', ignore=True, quiet=True)
+    # if python 3.13 or higher install the following build requirements
+    if int(sys.version_info.minor) >= 13:
+        install('scikit-build-core==1.1.2', ignore=True, quiet=True)
+        # poetry-core is the build backend for the IP-Adapter git+ install below, which needs --no-build-isolation on 3.13+
+        install('poetry-core==2.5.0', ignore=True, quiet=True)
+    if int(sys.version_info.minor) >= 15:
+        install('meson-python==0.22.1', ignore=True, quiet=True)
+        install('meson==1.12.1', ignore=True, quiet=True)
+    # install('maturin==1.16.0', ignore=True, quiet=True)
+    ts('build', t_start)
 
 
 def install_optional():
     t_start = time.time()
     log.info('Installing optional requirements...')
-    install('beautifulsoup4', ignore=True, quiet=True)
-    install('clean-fid', ignore=True, quiet=True)
+    install('beautifulsoup4==4.15.0', ignore=True, quiet=True)
+    install('clean-fid==0.1.35', ignore=True, quiet=True)
     install('clip_interrogator==0.6.0', ignore=True, quiet=True)
-    install('Cython', ignore=True, quiet=True)
-    install('gguf', ignore=True, quiet=True)
-    install('hf_transfer', ignore=True, quiet=True)
-    install('nvidia-ml-py', ignore=True, quiet=True)
-    install('pillow-heif')
-    install('pillow-jxl-plugin==1.3.8', ignore=True, quiet=True)
+    install('gguf==0.19.0', ignore=True, quiet=True)
+    install('hf_transfer==0.1.9', ignore=True, quiet=True)
+    install('nvidia-ml-py==13.615.71', ignore=True, quiet=True)
     install('ultralytics==8.4.67', ignore=True, quiet=True)
-    install('open-clip-torch', no_deps=True, quiet=True)
-    install('runai_model_streamer', ignore=True, quiet=True)
-    install('facexlib', ignore=True, quiet=True)
-    install('omegaconf', ignore=True, quiet=True)
-    install('git+https://github.com/tencent-ailab/IP-Adapter.git', 'ip_adapter', ignore=True, quiet=True)
+    install('open-clip-torch==4.3.0', no_deps=True, quiet=True)
+    install('runai_model_streamer==0.18.1', ignore=True, quiet=True)
+    install('facexlib==0.3.0', ignore=True, quiet=True)
+    install('omegaconf==2.4.0', ignore=True, quiet=True)
+    install('antlr4-python3-runtime==4.13.2', ignore=True, quiet=True)
+    install('imagecodecs==2026.11.11', ignore=True, quiet=True)
+    if int(sys.version_info.minor) >= 13:
+        # uv builds with a stale overlay under 3.13 without --no-build-isolation, so poetry-core must be pre-installed (see install_build)
+        install('git+https://github.com/tencent-ailab/IP-Adapter.git', 'ip_adapter', ignore=True, quiet=True, no_build_isolation=True)
+    else:
+        install('git+https://github.com/tencent-ailab/IP-Adapter.git', 'ip_adapter', ignore=True, quiet=True)
     # install('git+https://github.com/openai/CLIP.git', 'clip', quiet=True, no_build_isolation=True)
     ts('optional', t_start)
+
+
+def validate_requirements():
+    with open('requirements.txt', encoding='utf8') as f:
+        lines = [line.strip() for line in f.readlines() if line.strip() != '' and not line.startswith('#') and line is not None]
+        for line in lines:
+            if not installed(line, quiet=True) or args.reinstall:
+                if args.reinstall:
+                    log.trace(f'Install: package="{line}" reinstall')
+                # reinstall only the listed package - dependencies were handled by the bulk pass above and
+                # force-reinstalling them would replace the backend torch build with a cpu one from pypi
+                _res = install(line, reinstall=args.reinstall, no_deps=args.reinstall)
 
 
 def install_requirements():
@@ -1616,27 +1695,39 @@ def install_requirements():
         quick_allowed = False
         log.info('Install requirements: this may take a while...')
         pip('install -r requirements.txt')
-    if args.optional:
-        install_optional()
+    else:
+        validate_requirements()
     log.info('Install: verifying requirements')
     if args.new:
         log.debug('Install: flag=new')
-    with open('requirements.txt', encoding='utf8') as f:
-        lines = [line.strip() for line in f.readlines() if line.strip() != '' and not line.startswith('#') and line is not None]
-        for line in lines:
-            if not installed(line, quiet=True) or args.reinstall:
-                if args.reinstall:
-                    log.trace(f'Install: package="{line}" reinstall')
-                # reinstall only the listed package - dependencies were handled by the bulk pass above and
-                # force-reinstalling them would replace the backend torch build with a cpu one from pypi
-                _res = install(line, reinstall=args.reinstall, no_deps=args.reinstall)
+    install_build()
     install_compel()
     install_pydantic()
     install_opencv()
+    if args.optional:
+        install_optional()
+    validate_requirements()
     if args.profile and pr:
         pr.disable()
         print_profile(pr, 'Requirements')
     ts('requirements', t_start)
+
+
+# intel/llvm#22853: persistent cache crashes on first JIT with intel-sycl-rt<2026.3.0
+def set_sycl_cache():
+    if 'SYCL_CACHE_PERSISTENT' in os.environ:
+        return
+    sycl_rt = package_version('intel-sycl-rt')
+    persistent = True
+    if sycl_rt is not None:
+        try:
+            from packaging.version import Version
+            persistent = Version(sycl_rt) >= Version('2026.3.0')
+        except Exception:
+            pass
+    os.environ['SYCL_CACHE_PERSISTENT'] = '1' if persistent else '0'
+    if not persistent:
+        log.warning(f'XPU: intel-sycl-rt detected={sycl_rt} required=2026.3.0 persistent cache disabled')
 
 
 # set environment variables controlling the behavior of various libraries
@@ -1666,7 +1757,7 @@ def set_environment():
     os.environ.setdefault('RUNAI_STREAMER_LOG_LEVEL', 'DEBUG' if os.environ.get('SD_LOAD_DEBUG') else 'WARNING')
     os.environ.setdefault('RUNAI_STREAMER_MEMORY_LIMIT', '-1')
     os.environ.setdefault('SAFETENSORS_FAST_GPU', '1')
-    os.environ.setdefault('SYCL_CACHE_PERSISTENT', '1')
+    set_sycl_cache()
     os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL', '2')
     os.environ.setdefault('TF_ENABLE_ONEDNN_OPTS', '0')
     os.environ.setdefault('TOKENIZERS_PARALLELISM', '0')

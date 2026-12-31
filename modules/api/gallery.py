@@ -7,17 +7,23 @@ from pathlib import Path
 from secrets import compare_digest
 from urllib.parse import quote, unquote
 from anyio import CapacityLimiter, to_thread
+from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket, WebSocketState
 from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
 from PIL import Image
 from modules import shared, images, files_cache, modelstats
+from modules.api.middleware import validate_ws_origin
 from modules.logger import log
 from modules.paths import resolve_output_path
 from modules.video_models.video_codecs import is_video_file
 
 
 debug = log.trace if os.environ.get('SD_BROWSER_DEBUG', None) is not None else lambda *args, **kwargs: None
+thumb_cache = {} # (path, mtime, size, thumbnail options) -> content, evicted in insertion order
+thumb_cache_order = []
+thumb_cache_limit = 256
 OPTS_FOLDERS = [
     "outdir_samples",
     "outdir_txt2img_samples",
@@ -116,11 +122,32 @@ def register_api(api): # register api
             log.error(f'Gallery video: file="{filepath}" {e}')
             return {}
 
+    def cache_thumb(key, content):
+        thumb_cache[key] = content
+        thumb_cache_order.append(key)
+        while len(thumb_cache_order) > thumb_cache_limit:
+            old = thumb_cache_order.pop(0)
+            thumb_cache.pop(old, None)
+        return content
+
     def get_image_thumbnail(filepath, exif: bool = True):
         try:
             stat_size, stat_mtime = modelstats.stat(filepath)
             if stat_size < 1024:
                 return {}
+            h = shared.opts.extra_networks_card_size
+            fixed_width = shared.opts.browser_fixed_width
+            key = (filepath, stat_mtime, stat_size, bool(exif), h, fixed_width)
+            if key in thumb_cache: # reuse thumbnail; repeated gallery scrolls re-decode large images otherwise
+                return thumb_cache[key]
+            result = _build_image_thumbnail(filepath, exif, stat_size, stat_mtime, h, fixed_width)
+            return cache_thumb(key, result) if result else result # do not cache failed reads
+        except Exception as e:
+            log.error(f'Gallery image failed: file="{filepath}" | Error: {e}')
+            return {}
+
+    def _build_image_thumbnail(filepath, exif, stat_size, stat_mtime, h, fixed_width):
+        try:
             with Image.open(filepath) as image:
                 # 1. Grab original dimensions BEFORE draft mode alters them
                 width, height = image.width, image.height
@@ -130,8 +157,7 @@ def register_api(api): # register api
                 # 2. Extract EXIF data early
                 geninfo = images.read_info_from_image(image)[0] if exif else None
                 # 3. Calculate intended thumbnail size
-                h = shared.opts.extra_networks_card_size
-                w = shared.opts.extra_networks_card_size if shared.opts.browser_fixed_width else max(1, (width * h) // height)
+                w = h if fixed_width else max(1, (width * h) // height)
                 # 4. Apply JPEG Draft Mode which downsamples during load
                 if image.format == "JPEG":
                     image.draft("RGB", (w, h))
@@ -231,7 +257,9 @@ def register_api(api): # register api
             unique_folders.append(f)
             if (shared.demo is not None) and (path not in shared.demo.allowed_paths):
                 debug(f'Browser folders allow: {path}')
-                shared.demo.allowed_paths.append(path)
+                resolved = resolve_output_path(path)
+                shared.demo.allowed_paths.append(resolved)
+        shared.demo.allowed_paths = sorted(set(shared.demo.allowed_paths)) # remove duplicates
         if os.environ.get('SD_PATH_DEBUG', None):
             log.trace(f'Path allowed: why=gallery allowed={shared.demo.allowed_paths}')
         debug(f'Browser folders: {unique_folders}')
@@ -242,21 +270,15 @@ def register_api(api): # register api
             from modules.api import helpers
             fn = helpers.validate_path(file, shared.demo.allowed_paths)
             if is_video_file(fn):
-                return JSONResponse(content=get_video_thumbnail(fn))
+                content = get_video_thumbnail(fn)
             else:
-                return JSONResponse(content=get_image_thumbnail(fn, exif))
+                content = get_image_thumbnail(fn, exif)
+            return JSONResponse(content=content)
+        except HTTPException as e:
+            return JSONResponse(content={'error': str(e)}, status_code=e.status_code)
         except Exception as e:
             log.error(f'Gallery: file="{file}" {e}')
-            content = { 'error': str(e) }
-            return JSONResponse(content=content)
-
-    def folder_allowed(folder: str) -> bool:
-        """The folder is an allowed folder or below one, compared by resolved path without the name rewriting of validate_path, so custom browser folders outside the install folder still list"""
-        from modules.api import helpers
-        if shared.demo is None:
-            return False
-        resolved = Path(folder).resolve()
-        return any(allowed == resolved or allowed in resolved.parents for allowed in helpers.allowed_folders(tuple(shared.demo.allowed_paths)))
+            return JSONResponse(content={'error': str(e)}, status_code=500)
 
     thumb_limiter: CapacityLimiter | None = None
 
@@ -272,12 +294,8 @@ def register_api(api): # register api
         try:
             t0 = time.time()
             from modules.api import helpers
-            if os.path.isdir(folder) and folder_allowed(folder): # same rule as the websocket listing, which also accepts an allowed folder itself such as a custom browser folder
-                folder = str(Path(folder).resolve())
-            else:
-                folder = helpers.validate_path(folder, allowed_folder=True)
-            files = files_cache.directory_files(folder, recursive=True)
-            lines = list(listing_lines(folder, files))
+            folder = helpers.validate_path(folder, allowed_folder=True)
+            lines = await run_in_threadpool(lambda: list(listing_lines(folder, files_cache.directory_files(folder, recursive=True))))
             t1 = time.time()
             log.debug(f'Gallery: type=ht folder="{folder}" files={len(lines)} time={t1-t0:.3f}')
             return lines
@@ -295,17 +313,23 @@ def register_api(api): # register api
             log.error(f'WS unauthorized: client={ws.client.host}')
             await ws.close(code=1008)
             return
+        cmd_opts = shared.cmd_opts
+        origins = [x.strip() for x in (cmd_opts.cors_origins or '').split(',') if x.strip()]
+        if not validate_ws_origin(ws, origins, cmd_opts.cors_regex):
+            log.error(f'WS cross-origin: client={ws.client.host} origin="{ws.headers.get("origin")}"')
+            await ws.close(code=1008)
+            return
         try:
             await manager.connect(ws)
             folder = await ws.receive_text()
-            folder = unquote(folder).replace('%3A', ':')
+            from modules.api import helpers
+            requested = unquote(folder).replace('%3A', ':')
+            folder = helpers.validate_path(folder, allowed_folder=True) # containment, same as the http variant
+            if str(Path(files_cache.real_path(requested) or folder).resolve()) == folder: # the listing reads the same folder by the name the page sent: the page finds the thumbnails it caches by that name
+                folder = requested
             t0 = time.time()
             numFiles = 0
-            if folder_allowed(folder): # the http listing checks the folder too
-                files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile
-            else:
-                log.warning(f'Gallery: type=ws folder="{folder}" not allowed')
-                files = []
+            files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile
             # files.sort(key=os.path.getmtime)
             for msg in listing_lines(folder, files):
                 numFiles += 1
@@ -315,6 +339,9 @@ def register_api(api): # register api
             await manager.send(ws, '#END#')
             t1 = time.time()
             log.debug(f'Gallery: type=ws folder="{folder}" files={numFiles} time={t1-t0:.3f}')
+        except HTTPException as e:
+            log.warning(f'WS folder rejected: client={ws.client.host} code={e.status_code} {e.detail}')
+            await ws.close(code=1008)
         except Exception as e:
             debug(f'WS error: {e}')
         manager.disconnect(ws)

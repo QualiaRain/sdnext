@@ -19,17 +19,30 @@ auth_map = []
 class Api:
     def __init__(self, app: FastAPI, queue_lock: Lock):
         self.credentials = {}
-        entries = []
-        if shared.cmd_opts.auth:
-            entries += shared.cmd_opts.auth.split(",")
-        if shared.cmd_opts.auth_file and os.path.isfile(shared.cmd_opts.auth_file): # webui.start_ui has already logged a missing file and the malformed entries skipped here
-            with open(shared.cmd_opts.auth_file, encoding="utf8") as file:
-                entries += file.readlines()
-        for entry in entries:
-            if ':' not in entry:
+        for auth in (shared.cmd_opts.auth or '').split(","):
+            if not auth.strip():
                 continue
-            user, password = entry.split(":", 1)
-            self.credentials[user.replace('"', '').strip()] = password.replace('"', '').strip()
+            if ':' not in auth:
+                log.warning("API auth: ignoring malformed entry without separator")
+                continue
+            user, password = auth.split(":", 1)
+            user = user.replace('"', '').strip()
+            if len(user) > 0 and len(password.strip()) > 0:
+                self.credentials[user] = password.replace('"', '').strip()
+        if shared.cmd_opts.auth_file and os.path.isfile(shared.cmd_opts.auth_file): # webui.start_ui has already logged a missing file
+            with open(shared.cmd_opts.auth_file, encoding="utf8") as file:
+                for i, line in enumerate(file.readlines()):
+                    if not line.strip():
+                        continue
+                    if ':' not in line:
+                        log.warning(f"API auth file: ignoring malformed entry without separator: index={i}")
+                        continue
+                    user, password = line.split(":", 1)
+                    user = user.replace('"', '').strip()
+                    if len(user) == 0 or len(password.strip()) == 0:
+                        log.warning(f"API auth file: ignoring malformed entry: index={i}")
+                        continue
+                    self.credentials[user] = password.replace('"', '').strip()
         if (shared.cmd_opts.auth or shared.cmd_opts.auth_file) and len(self.credentials) == 0: # do not serve without the authentication that was asked for
             log.error('Authentication: no valid user:password entry in --auth or --auth-file, not starting')
             raise SystemExit(1)
@@ -37,6 +50,8 @@ class Api:
         if shared.cmd_opts.docs:
             docs.create_docs(app)
             # docs.create_redocs(app)
+        if shared.cmd_opts.listen and not self.credentials:
+            log.warning('API server: listening on public address without auth')
         self.app = app
         self.queue_lock = queue_lock
         self.queued_limiter = None
@@ -90,7 +105,7 @@ class Api:
         self.add_api_route("/sdapi/v1/mask", self.process.post_mask, queued=True, methods=["POST"], response_model=process.ResMask, tags=["Processing"])
         self.add_api_route("/sdapi/v1/detect", self.process.post_detect, queued=True, methods=["POST"], response_model=process.ResFace, tags=["Processing"])
         self.add_api_route("/sdapi/v1/detail", self.process.post_detail, queued=True, methods=["POST"], response_model=models.ResDetail, tags=["Processing"])
-        self.add_api_route("/sdapi/v1/prompt-enhance", self.process.post_prompt_enhance, methods=["POST"], response_model=models.ResPromptEnhance, tags=["Generation"])
+        self.add_api_route("/sdapi/v1/prompt-enhance", self.process.post_prompt_enhance, queued=True, methods=["POST"], response_model=models.ResPromptEnhance, tags=["Generation"])
 
         # api dealing with optional scripts
         self.add_api_route("/sdapi/v1/scripts", script.get_scripts_list, methods=["GET"], response_model=models.ResScripts, tags=["Scripts"])
@@ -124,12 +139,12 @@ class Api:
         # functional api
         self.add_api_route("/sdapi/v1/file", endpoints.get_file, methods=["GET"], tags=["Functional"])
         self.add_api_route("/sdapi/v1/video/file", self.video.get_video_file, methods=["GET"], tags=["Functional"])
-        self.add_api_route("/sdapi/v1/delete-image", endpoints.get_deleteimage, methods=["DELETE"], tags=["Functional"])
-        self.add_api_route("/sdapi/v1/delete-file", endpoints.get_deletefile, methods=["DELETE"], tags=["Functional"])
+        self.add_api_route("/sdapi/v1/delete-image", endpoints.delete_image, methods=["DELETE"], tags=["Functional"])
+        self.add_api_route("/sdapi/v1/delete-file", endpoints.delete_file, methods=["DELETE"], tags=["Functional"])
         self.add_api_route("/sdapi/v1/png-info", endpoints.get_pnginfo, methods=["GET"], response_model=models.ResImageInfo, tags=["Functional"])
         self.add_api_route("/sdapi/v1/png-info", endpoints.post_pnginfo, methods=["POST"], response_model=models.ResImageInfo, tags=["Functional"])
         self.add_api_route("/sdapi/v1/checkpoint", endpoints.get_checkpoint, methods=["GET"], tags=["Functional"])
-        self.add_api_route("/sdapi/v1/checkpoint", endpoints.set_checkpoint, queued=True, methods=["POST"], tags=["Functional"])
+        self.add_api_route("/sdapi/v1/checkpoint", endpoints.set_checkpoint, queued=True, methods=["POST"], response_model=models.ResCheckpoint, tags=["Functional"])
         self.add_api_route("/sdapi/v1/refresh-checkpoints", endpoints.post_refresh_checkpoints, methods=["POST"], status_code=204, tags=["Functional"])
         self.add_api_route("/sdapi/v1/unload-checkpoint", endpoints.post_unload_checkpoint, queued=True, methods=["POST"], status_code=204, tags=["Functional"])
         self.add_api_route("/sdapi/v1/reload-checkpoint", endpoints.post_reload_checkpoint, queued=True, methods=["POST"], status_code=204, tags=["Functional"])
@@ -139,7 +154,7 @@ class Api:
         self.add_api_route("/sdapi/v1/latents", endpoints.get_latent_history, methods=["GET"], response_model=list[str], tags=["Functional"])
         self.add_api_route("/sdapi/v1/latents", endpoints.post_latent_history, methods=["POST"], response_model=int, tags=["Functional"])
         self.add_api_route("/sdapi/v1/modules", endpoints.get_modules, methods=["GET"], tags=["Functional"])
-        self.add_api_route("/sdapi/v1/sampler", endpoints.get_sampler, methods=["GET"], response_model=dict, tags=["Functional"])
+        self.add_api_route("/sdapi/v1/sampler", endpoints.get_sampler, methods=["GET"], response_model=models.ResSampler, tags=["Functional"])
         self.add_api_route("/sdapi/v1/watermark", endpoints.post_watermark, methods=["POST"], tags=["Functional"])
         self.add_api_route("/sdapi/v1/watermark", endpoints.get_watermark, methods=["GET"], tags=["Functional"])
 
@@ -167,6 +182,10 @@ class Api:
         # nudenet api
         from modules.api import nudenet
         nudenet.register_api(self)
+
+        # dlss api
+        from modules.api import dlss
+        dlss.register_api(self)
 
         # xyz-grid api
         from modules.api import xyz_grid
@@ -200,7 +219,7 @@ class Api:
 
         # upload api
         from modules.api import upload
-        upload.register_api()
+        upload.register_api(self)
 
         # rate limiter
         from modules.api.validate import init_limiter
@@ -269,6 +288,7 @@ class Api:
         """Log a new browser session with client IP, authenticated user, and user-agent string."""
         token = req.cookies.get("access-token") or req.cookies.get("access-token-unsecure")
         user = self.app.tokens.get(token) if hasattr(self.app, 'tokens') else None
+        agent = ' '.join((agent or '').split()) # collapse newlines to keep log lines intact
         log.info(f'Client session: user={user} client={req.client.host} agent={agent}')
         return {}
 

@@ -65,6 +65,15 @@ def _split_choices(text: str) -> list[str]:
     return parts
 
 
+def _append_style_to_template(template: str, style_prompt: str) -> str:
+    style_prompt = style_prompt.strip()
+    if not style_prompt:
+        return template
+    template = template.rstrip()
+    separator = " " if template.endswith(",") else ", "
+    return separator.join(filter(None, (template, style_prompt)))
+
+
 def apply_styles_to_prompt(prompt, styles):
     for style in styles:
         prompt = merge_prompts(style, prompt)
@@ -73,16 +82,9 @@ def apply_styles_to_prompt(prompt, styles):
 
 def select_from_weighted_list(inner: str) -> str:
     def _split_weight(p: str):
-        """Split 'name:weight' or 'name:weight:' where the colon separator must not be inside brackets. Returns (name, weight); text after the colon that is not a finite number stays part of the name."""
-        def _number(text: str):
-            try:
-                w = float(text)
-            except ValueError:
-                return None
-            return w if w - w == 0 else None # inf and nan are text, not weights
-
+        """Split 'name:weight' where the colon separator must not be inside brackets. Returns (name, wstr) or None."""
         depth = 0
-        colons = []
+        last_colon = -1
         for i, c in enumerate(p):
             if c in '<([{':
                 depth += 1
@@ -90,15 +92,10 @@ def select_from_weighted_list(inner: str) -> str:
                 if depth > 0:
                     depth -= 1
             elif c == ':' and depth == 0:
-                colons.append(i)
-        if len(colons) == 0:
+                last_colon = i
+        if last_colon < 0:
             return p, 1.0
-        name, wstr = p[:colons[-1]].strip(), p[colons[-1] + 1:].strip()
-        if len(wstr) == 0: # a trailing colon: the documented 'name:weight:' form, otherwise the colon is dropped
-            w = _number(p[colons[-2] + 1:colons[-1]]) if len(colons) > 1 else None
-            return (p[:colons[-2]].strip(), w) if w is not None else (name, 1.0)
-        w = _number(wstr)
-        return (name, w) if w is not None else (p, 1.0) # 'style: anime' is one choice
+        return p[:last_colon].strip(), p[last_colon + 1:].strip()
 
     if not inner or len(inner.strip()) == 0:
         return ''
@@ -107,7 +104,14 @@ def select_from_weighted_list(inner: str) -> str:
     weighted: dict[str, float] = {}
 
     for p in parts:
-        name, w = _split_weight(p)
+        name, weight = _split_weight(p.rstrip(':')) # weight may end with a colon: 'name:weight:'
+        try:
+            w = float(weight)
+            if w - w != 0: # inf and nan are text, not weights
+                raise ValueError(weight)
+        except Exception:
+            name = p # not a weight, so the colon is part of the text
+            w = 1.0
         weighted[name] = weighted.get(name, 0.0) + max(0.0, w)
 
     W = sum(weighted.values())
@@ -165,18 +169,18 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
 
     def check_wildcard_files(prompt, wildcard, files, file_only=True):
         trimmed = wildcard.replace('\\', os.path.sep).replace('/', os.path.sep).strip().lower()
-        folder = trimmed.endswith(os.path.sep) # the documented folder form: __color/__
+        trailing_folder = trimmed.endswith(os.path.sep) # the documented folder form: __color/__
         trimmed = trimmed.strip(os.path.sep)
         if len(trimmed) == 0: # an empty name, such as a fill-in blank ____, names no file
             return prompt, False
-        root = os.path.join(files_cache.real_path(shared.opts.wildcards_dir) or '', '')
-        def relname(file):
-            return os.path.splitext(file[len(root):] if file.startswith(root) else os.path.basename(file))[0].lower() # path under the wildcards folder: folders above it never match
-        candidates = sorted(files, key=lambda file: relname(file) != trimmed) if file_only and os.path.sep in trimmed else files # nsp/color.txt under the wildcards folder before a deeper pack/nsp/color.txt
-        for file in candidates:
-            name = relname(file)
-            if file_only and not folder:
-                matched = name == trimmed or name.endswith(os.path.sep + trimmed) # the base name, or the path ending in folder and file name
+        qualified = os.path.sep in trimmed and not trailing_folder
+        root = os.path.join(wildcards_dir or '', '')
+        for file in files:
+            name = os.path.splitext(file[len(root):] if file.startswith(root) else os.path.basename(file))[0].lower() # path under the wildcards folder: folders above it never match
+            if qualified:
+                matched = name == trimmed
+            elif file_only and not trailing_folder:
+                matched = os.path.basename(name) == trimmed
             else:
                 folders = os.path.sep + os.path.dirname(name) + os.path.sep
                 matched = os.path.sep + trimmed + os.path.sep in folders # a folder under the wildcards folder
@@ -197,7 +201,7 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
                             return prompt, True
                 except Exception as e:
                     log.error(f'Wildcards: wildcard={wildcard} file={file} {e}')
-        if not file_only:
+        if qualified or not file_only:
             return prompt, False
         return check_wildcard_files(prompt, wildcard, files, file_only=False)
 
@@ -213,7 +217,8 @@ def apply_file_wildcards(prompt, replaced = None, not_found = None, recursion=0,
     wildcards = get_wildcards(prompt)
     if len(wildcards) == 0:
         return prompt, replaced, not_found
-    files = list(files_cache.list_files(shared.opts.wildcards_dir, ext_filter=[".txt"], recursive=True))
+    wildcards_dir = files_cache.real_path(shared.opts.wildcards_dir)
+    files = list(files_cache.list_files(wildcards_dir, ext_filter=[".txt"], recursive=True))
     if len(files) == 0:
         return prompt, replaced, not_found
     for wildcard in wildcards:
@@ -299,7 +304,9 @@ def apply_styles_to_extra(p, style: Style):
     reference = infotext.parse(reference_style) if shared.opts.extra_network_reference_values else {}
     extra = reference.copy()
     style_extra = apply_wildcards_to_prompt(style.extra, [style.wildcards], silent=True, p=p)
-    style_extra = ' ' + style_extra # values keep their case: names of models, vae and other settings are matched as written; keys are lowercased below
+    style_extra = ' ' + re.sub(r'(size\s*:\s*\d+)X(\d+)', r'\1x\2', style_extra, flags=re.IGNORECASE) # values keep their case: names of models, vae and other settings are matched as written; keys are lowercased below
+    names = {} # a key repeated in another case is the same key: the last value is used
+    style_extra = infotext.re_param.sub(lambda m: m.group(0).replace(m.group(1), names.setdefault(m.group(1).lower(), m.group(1)), 1), style_extra)
     parsed = infotext.parse(style_extra)
     # a leading key not in infotext's recognized-keyword list (e.g. 'Model:') gets swallowed into
     # a phantom prompt and dropped; recover it via a second parse() pass, merged before the
@@ -328,9 +335,28 @@ def apply_styles_to_extra(p, style: Style):
             continue
         if k == 'sd_vae' and v in vae_types and (v == 'TAESD' or v not in sd_vae.vae_dict): # what an image decoded another way records as its vae: a decode type and not a vae name, set as an override of this value sets it; a vae file with one of the other names is selected, as before
             k, v = 'vae_type', vae_types[v]
+        component_args = getattr(shared.opts.data_labels.get(k, None), 'component_args', None)
+        choices = component_args.get('choices', []) if isinstance(component_args, dict) else []
+        if isinstance(v, str) and v not in choices: # a fixed choice written in another case
+            v = next((choice for choice in choices if isinstance(choice, str) and choice.lower() == v.lower()), v)
+        is_bool_text = isinstance(v, str) and v.lower() in ('true', 'false')
         if hasattr(p, k):
             orig = getattr(p, k)
-            if (type(orig) != type(v)) and (orig is not None):
+            is_bool = isinstance(orig, bool)
+            if is_bool_text and not is_bool:
+                # Processing subclasses inherit parameter annotations from their base constructors.
+                for cls in type(p).__mro__:
+                    annotations = getattr(cls, '__annotations__', {})
+                    init_annotations = getattr(vars(cls).get('__init__'), '__annotations__', {})
+                    if k in annotations or k in init_annotations:
+                        annotation = annotations.get(k, init_annotations.get(k))
+                        if isinstance(annotation, str):
+                            annotation = annotation.replace(' ', '').strip("'\"")
+                        is_bool = annotation in (bool, bool | None, 'bool', 'bool|None', 'None|bool', 'Optional[bool]', 'typing.Optional[bool]')
+                        break
+            if is_bool_text and is_bool:
+                v = v.lower() == 'true'
+            elif (type(orig) != type(v)) and (orig is not None):
                 if not (type(orig) == int and type(v) == float): # dont convert float to int
                     v = type(orig)(v)
             setattr(p, k, v)
@@ -338,6 +364,10 @@ def apply_styles_to_extra(p, style: Style):
                 log.trace(f'Apply style param: {k}={v}')
             params.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
+            if is_bool_text and isinstance(shared.opts.get_default(k), bool):
+                v = v.lower() == 'true'
+            elif isinstance(v, bool) and isinstance(shared.opts.get_default(k), str): # infotext reads True and False as booleans
+                v = str(v).lower()
             if debug_enabled:
                 log.trace(f'Apply style setting: {k}={v}')
             shared.opts.data[k] = v
@@ -368,7 +398,7 @@ class StyleDatabase:
             self.path = opts.styles_dir
             try:
                 os.makedirs(opts.styles_dir, exist_ok=True)
-                self.save_styles(opts.styles_dir, verbose=True)
+                self.save_styles(opts.styles_dir, verbose=True, overwrite=False)
                 log.debug(f'Migrated styles: file="{legacy_file}" folder="{opts.styles_dir}"')
                 self.reload()
             except Exception as e:
@@ -490,7 +520,7 @@ class StyleDatabase:
             prompt = apply_wildcards_to_prompt(prompt, [self.find_style(x).wildcards for x in styles], seeds[i], p=p)
             parsed_positive.append(prompt)
             style_prompts = ' '.join([self.find_style(x).prompt for x in styles])
-            p.all_templates[i] += (' ' + style_prompts).strip()
+            p.all_templates[i] = _append_style_to_template(p.all_templates[i], style_prompts)
         for i in range(len(negatives)):
             if seeds[i] >= 0:
                 random.seed(seeds[i])
@@ -500,7 +530,7 @@ class StyleDatabase:
             prompt = apply_wildcards_to_prompt(prompt, [self.find_style(x).wildcards for x in styles], seeds[i], p=p)
             parsed_negative.append(prompt)
             style_negative = ' '.join([self.find_style(x).negative_prompt for x in styles])
-            p.all_negative_templates[i] += (' ' + style_negative).strip()
+            p.all_negative_templates[i] = _append_style_to_template(p.all_negative_templates[i], style_negative)
 
         random.setstate(random_state)
         shared.state.end(jobid)
@@ -552,13 +582,28 @@ class StyleDatabase:
     def extract_comments(self, p):
         if not isinstance(p.prompt, str):
             return
-        match = re.search(r'/\*.*?\*/', p.prompt, flags=re.DOTALL)
-        if match:
-            comment = match.group()
-            p.prompt = p.prompt.replace(comment, '')
-            p.extra_generation_params['Comment'] = comment.replace('/*', '').replace('*/', '')
+        comments = []
 
-    def save_styles(self, path, verbose=False):
+        def remove_comment(match):
+            comments.append(match.group().replace('/*', '').replace('*/', ''))
+            return ''
+
+        prompt = re.sub(r'/\*.*?\*/', remove_comment, p.prompt, flags=re.DOTALL)
+        if comments:
+            p.prompt = prompt
+            p.extra_generation_params['Comment'] = ', '.join(comments)
+
+    def save_styles(self, path, verbose=False, *, overwrite=True):
+        def already_migrated(filename, style):
+            if not os.path.isfile(filename):
+                return False
+            try:
+                with open(filename, encoding='utf-8') as f:
+                    return json.load(f) == style
+            except (OSError, ValueError, RecursionError):
+                return False
+
+        mode = 'w' if overwrite else 'x'
         for name in list(self.styles):
             style = {
                 "name": name,
@@ -568,13 +613,25 @@ class StyleDatabase:
                 "preview": "",
             }
             keepcharacters = (' ','.','_')
-            fn = "".join(c for c in name if c.isalnum() or c in keepcharacters).strip()
-            fn = os.path.join(path, fn + ".json")
+            basename = "".join(c for c in name if c.isalnum() or c in keepcharacters).strip()
+            stem = os.path.join(path, basename)
+            fn = stem + ".json"
             try:
-                with open(fn, 'w', encoding='utf-8') as f:
-                    json.dump(style, f, indent=2)
-                    if verbose:
-                        log.debug(f'Saved style: name={name} file="{fn}"')
+                suffix = 0
+                while True:
+                    try:
+                        with open(fn, mode, encoding='utf-8') as f:
+                            json.dump(style, f, indent=2)
+                        if verbose:
+                            log.debug(f'Saved style: name={name} file="{fn}"')
+                        break
+                    except FileExistsError:
+                        if overwrite:
+                            raise
+                        if already_migrated(fn, style):
+                            break
+                        suffix += 1
+                        fn = f"{stem}_{suffix}.json"
             except Exception as e:
                 log.error(f'Failed to save style: name={name} file="{path}" error={e}')
         count = len(list(self.styles))

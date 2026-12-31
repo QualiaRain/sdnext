@@ -15,7 +15,7 @@ add_core_args(parser)
 cli = parser.parse_known_args(argv)[0]
 add_config_arg(parser, cli.data_dir)
 cli = parser.parse_known_args(argv)[0]
-config_path = cli.config # as given, like the options loader and the installer: the default already includes the data dir
+config_path = cli.config # same file as shared.opts, the --config default already includes the data-dir
 
 try:
     with open(config_path, encoding='utf-8-sig') as f: # utf-8-sig also reads a file with a byte order mark

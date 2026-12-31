@@ -1,16 +1,18 @@
 import io
 import os
 import base64
+import binascii
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from fastapi.exceptions import HTTPException
 from modules import shared, sd_samplers
 from modules.logger import log
 
 
 _upload_store_getter = None
+_B64_WHITESPACE = str.maketrans('', '', ' \t\r\n')
 MAX_B64_BYTES = 512 * 1024 * 1024 # base64 expands ~4/3 and the response is built in memory; larger artifacts are fetched by path instead
 debug = os.environ.get('SD_PATH_DEBUG', None) is not None
 
@@ -35,34 +37,51 @@ def validate_sampler_name(name):
     raise HTTPException(status_code=404, detail="Sampler not found")
 
 
-def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mode=False, metadata=False):
+def decode_base64_to_image(encoding, quiet=False, keep_alpha=False, preserve_mode=False, convert=True, *, preserve_transparency=False):
     if encoding is None:
         return None
     if isinstance(encoding, str) and encoding.startswith("upload:"):
         return _resolve_upload_ref(encoding, quiet)
-    if encoding.startswith("data:image/"):
-        parts = encoding.split(";", 1)
-        if len(parts) == 2:
-            parts2 = parts[1].split(",", 1)
-            encoding = parts2[1] if len(parts2) == 2 else parts2[0]
+    status_code = 500
     try:
-        decoded = base64.b64decode(encoding)
+        try:
+            if isinstance(encoding, str):
+                payload = encoding.strip()
+                if payload.startswith("data:image/"):
+                    parts = payload.split(";", 1)
+                    if len(parts) == 2:
+                        parts2 = parts[1].split(",", 1)
+                        payload = parts2[1] if len(parts2) == 2 else parts2[0]
+                payload = payload.translate(_B64_WHITESPACE)
+            elif isinstance(encoding, (bytes, bytearray)):
+                payload = bytes(encoding).translate(None, b' \t\r\n')
+            else:
+                raise TypeError(f'Expected base64 string or bytes, got {type(encoding).__name__}')
+            if not payload:
+                raise ValueError('Empty base64 image payload')
+            decoded = base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError):
+            status_code = 400 # clear input rejection: malformed or empty base64 payload
+            raise
         data = io.BytesIO(decoded)
-        image = Image.open(data)
-        if metadata: # the image as opened: a converted copy keeps image.info but not the tiff tags
-            image.load()
-            return image
-        if preserve_mode:
-            image.load()
-            return image.copy()
-        image = image.convert('RGBA') if keep_alpha else image.convert('RGB')
-        return image
+        try:
+            image = Image.open(data)
+            if not convert:
+                image.load()
+                return image # as opened: convert() and copy() drop format metadata such as TIFF tag_v2
+            if preserve_mode:
+                image.load()
+                return image.copy()
+            if keep_alpha or (preserve_transparency and image.has_transparency_data):
+                return image.convert('RGBA')
+            return image.convert('RGB')
+        except (UnidentifiedImageError, Image.DecompressionBombError):
+            status_code = 400 # clear input rejection: unidentifiable image or active pixel limit; keep ambiguous Pillow/decoder errors at 500
+            raise
     except Exception as e:
         log.warning(f'API cannot decode image: {e}')
-        # from modules import errors
-        # errors.display(e, 'API cannot decode image')
         if not quiet:
-            raise HTTPException(status_code=400, detail="Invalid encoded image") from e # data the client sent that cannot be decoded is a client error, like an unknown upload reference
+            raise HTTPException(status_code=status_code, detail="Invalid encoded image") from e
         return None
 
 
@@ -92,15 +111,22 @@ def encode_pil_to_base64(image, ext: str | None = None):
     buffered = io.BytesIO()
     from modules.image.save import save_image_to_file
     extension = ext or shared.opts.samples_format
-    image_format = Image.registered_extensions().get(f'.{extension.lower()}', None if ext else 'PNG') # the file format option can name a format pillow cannot write, such as exr: sent as png like the ui gallery shows it
-    if image_format is None: # a format the caller asked for by name is a client error, not a server fault
-        raise HTTPException(status_code=400, detail=f"Unsupported image format: {ext[:32]!r}, use a file extension such as png, jpg or webp")
+    try:
+        image_format = Image.registered_extensions()[f'.{extension.lower()}']
+    except Exception:
+        image_format = extension.upper()
     try:
         save_image_to_file(image, buffered, image_format, exifinfo=image.info.get('parameters', ''), pnginfo=image.info)
-    except (KeyError, OSError, ValueError) as e: # pillow reads the format but has no encoder for it (KeyError) or the format cannot hold this image mode (OSError, or ValueError from some encoders such as blp, eps, pcx)
-        if not ext:
+    except Exception as e:
+        if ext:
+            if not isinstance(e, (KeyError, OSError, ValueError)):
+                raise
+            raise HTTPException(status_code=400, detail=f"Unsupported image format: {ext[:32]!r}, {image_format[:32]} cannot be written: {e}") from e # a format the caller asked for by name is a client error: unknown or without an encoder (KeyError), or it cannot hold this image mode (OSError, or ValueError from some encoders such as blp, eps, pcx)
+        if image_format == 'PNG':
             raise
-        raise HTTPException(status_code=400, detail=f"Unsupported image format: {ext[:32]!r}, {image_format} cannot be written: {e}") from e
+        log.warning(f'API encode image: format={image_format} fallback=PNG {e}') # the file format option can name a format that cannot be written here, such as exr without its package
+        buffered = io.BytesIO()
+        save_image_to_file(image, buffered, 'PNG', exifinfo=image.info.get('parameters', ''), pnginfo=image.info)
     b64 = base64.b64encode(buffered.getvalue())
     return b64
 
@@ -120,11 +146,19 @@ def encode_file_to_base64(fn: str, max_bytes: int = MAX_B64_BYTES) -> str | None
         return None
 
 
-def upscaler_to_index(name: str):
+def upscaler_to_index(name: str, names=None):
+    if names is None:
+        names = [x.name for x in shared.sd_upscalers]
     try:
-        return [x.name.lower() for x in shared.sd_upscalers].index(name.lower())
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid upscaler, needs to be one of these: {' , '.join([x.name for x in shared.sd_upscalers])}") from e
+        return [x.lower() for x in names].index(name.lower())
+    except (AttributeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid upscaler, needs to be one of these: {' , '.join(names)}") from e
+
+
+def validate_upscaler_name(name, names):
+    if name in (None, '', 'None') or name in names:
+        return name
+    return names[upscaler_to_index(name, names)]
 
 
 def sanitize_filename(filename):
@@ -193,6 +227,8 @@ def is_protected_folder(fn: str) -> bool: # folders the app itself uses, which a
         return found
 
     resolved = Path(fn).resolve()
+    if shared.demo is not None and not any(folder == resolved or folder in resolved.parents for folder in allowed_folders(tuple(shared.demo.allowed_paths))): # reached through a link inside an allowed folder: validate_path accepts it, but its content is not the app's to delete
+        return True
     roots = {Path(folder).resolve() for folder in (paths.script_path, paths.data_path, paths.models_path)}
     holders = {Path(folder).resolve() for folder in (shared.opts.ckpt_dir, shared.opts.diffusers_dir, shared.opts.hfcache_dir) if folder} # the models list deletes the folders in these, also when one of them is the models folder itself
     parent = identities([resolved.parent])
@@ -228,12 +264,23 @@ def validate_path(fn: str, allowed_dirs: list[str] | None = None, allowed_folder
     if allowed_dirs is not None:
         allowed += allowed_folders(tuple(allowed_dirs))
     decoded = unquote(fn).replace('%3A', ':')
-    existing = None if allowed_file else next((name for name in (fn, decoded) if os.path.exists(name) and any(folder in Path(name).resolve().parents for folder in allowed)), None) # an existing file or folder inside the allowed folders is used as named, as given first and decoded once only when that does not exist, so a name with a literal %XX is not taken for its decoded sibling: the file-name sanitizer rewrites names to another existing file, or to none; outside paths keep the sanitized lookup, so answers tell nothing about what exists there
+
+    def is_allowed(*forms: Path) -> bool: # inside an allowed folder, or the allowed folder itself
+        return any(folder == path or folder in path.parents for path in forms for folder in allowed)
+
+    def is_allowed_name(name: str) -> bool: # the lexical form counts only when it leads to the same place: '..' after a symlink does not
+        path = Path(name).resolve()
+        logical = Path(os.path.abspath(name))
+        return is_allowed(path) or (is_allowed(logical) and logical.resolve() == path)
+
+    existing = None if allowed_file else next((name for name in (fn, decoded) if os.path.exists(name) and is_allowed_name(name)), None) # an existing file or folder inside the allowed folders is used as named, as given first and decoded once only when that does not exist, so a name with a literal %XX is not taken for its decoded sibling: the file-name sanitizer rewrites names to another existing file, or to none; outside paths keep the sanitized lookup, so answers tell nothing about what exists there
     sanitized = existing or sanitize_filename(decoded)
     resolved = Path(sanitized).resolve()
-    if not any(folder in resolved.parents for folder in allowed):
+    logical = Path(os.path.abspath(sanitized)) # lexically normalized form that preserves symlinks
+    # a path may reach an allowed folder through a symlink, or be the allowed folder itself; accept either form
+    if not is_allowed(logical, resolved):
         if debug:
-            log.error(f'API validate allowed: fn="{fn}" sanitized="{sanitized}" resolved="{resolved}" parents={resolved.parents} allowed={allowed}')
+            log.error(f'API validate allowed: fn="{fn}" sanitized="{sanitized}" logical="{logical}" resolved="{resolved}" allowed={allowed}')
         raise HTTPException(status_code=403, detail=f"file not allowed: {resolved}")
     if resolved.is_dir():
         if allowed_folder:

@@ -1,5 +1,4 @@
 import os
-import re
 import math
 import time
 import inspect
@@ -94,9 +93,6 @@ def task_specific_kwargs(p, model):
         drop_aesthetics_score(model)
         if 'hires' not in p.ops:
             p.ops.append('img2img')
-        if p.vae_type == 'Remote':
-            from modules.vae.sd_vae_remote import remote_encode
-            p.init_images = remote_encode(p.init_images)
         task_args = {
             'image': p.init_images,
             'strength': p.denoising_strength,
@@ -141,10 +137,6 @@ def task_specific_kwargs(p, model):
         else:
             p.ops.append('inpaint')
         mask_image = p.task_args.get('image_mask', None) or getattr(p, 'image_mask', None) or getattr(p, 'mask', None)
-        if p.vae_type == 'Remote':
-            from modules.vae.sd_vae_remote import remote_encode
-            p.init_images = remote_encode(p.init_images)
-            # mask_image = remote_encode(mask_image)
         task_args = {
             'image': p.init_images,
             'mask_image': mask_image,
@@ -183,6 +175,14 @@ def task_specific_kwargs(p, model):
     if ('WanVACEPipeline' in model_cls) and (p.init_images is not None) and (len(p.init_images) > 0):
         task_args['reference_images'] = p.init_images
         task_args.pop('mask_image', None) # vace takes a mask only together with video
+    if model_cls == 'Ideogram46Pipeline' and len(getattr(p, 'init_images', [])) > 0:
+        task_args.pop('image', None)
+        task_args.pop('strength', None)
+        task_args['reference_images'] = [[image] for image in p.init_images]
+        task_args['width'], task_args['height'] = width, height
+        p.ops[:] = [op for op in p.ops if op != 'txt2img']
+        if 'img2img' not in p.ops:
+            p.ops.append('img2img')
     if 'BlipDiffusionPipeline' in model_cls:
         if len(p.init_images) == 0:
             log.error('BLiP diffusion requires init image')
@@ -330,18 +330,19 @@ def set_pipeline_args(p, model, prompts:list, negative_prompts:list, prompts_2:l
     if 'use_mask_in_transformer' in possible:
         args['use_mask_in_transformer'] = shared.opts.te_use_mask
 
+    from modules.sd_samplers_diffusers import parse_timesteps
     sched_timesteps = getattr(p, 'schedulers_timesteps', None)
     if sched_timesteps is None:
         sched_timesteps = shared.opts.schedulers_timesteps
-    timesteps = re.split(',| ', sched_timesteps)
-    if len(timesteps) > 2:
+    timesteps = parse_timesteps(sched_timesteps)
+    if len(timesteps) > 0:
         if ('timesteps' in possible) and hasattr(model.scheduler, 'set_timesteps') and ("timesteps" in set(inspect.signature(model.scheduler.set_timesteps).parameters.keys())):
-            p.timesteps = [int(x) for x in timesteps if x.isdigit()]
-            p.steps = len(timesteps)
+            p.timesteps = timesteps
+            p.steps = len(p.timesteps)
             args['timesteps'] = p.timesteps
             log.debug(f'Sampler: steps={len(p.timesteps)} timesteps={p.timesteps}')
         elif ('sigmas' in possible) and hasattr(model.scheduler, 'set_timesteps') and ("sigmas" in set(inspect.signature(model.scheduler.set_timesteps).parameters.keys())):
-            p.timesteps = [float(x)/1000.0 for x in timesteps if x.isdigit()]
+            p.timesteps = [float(x)/1000.0 for x in timesteps]
             p.steps = len(p.timesteps)
             args['sigmas'] = p.timesteps
             log.debug(f'Sampler: steps={len(p.timesteps)} sigmas={p.timesteps}')

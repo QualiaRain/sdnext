@@ -4,7 +4,6 @@ import numpy as np
 import torch
 from modules import shared, devices, errors, sd_models, sd_models_utils, sd_vae
 from modules.logger import log
-from modules.vae import sd_vae_taesd
 
 
 debug = os.environ.get('SD_VAE_DEBUG', None) is not None
@@ -79,6 +78,20 @@ def full_vqgan_decode(latents, model):
     return decoded
 
 
+def restore_vae_dtype(model):
+    """Undo the job-scoped VAE upcast kept by full_vae_encode/full_vae_decode and clear the marker so the next job starts from a clean vae."""
+    if model is None:
+        return
+    vae = getattr(model, 'vae', None)
+    orig_dtype = getattr(vae, 'orig_dtype', None)
+    if vae is None or orig_dtype is None:
+        return
+    if orig_dtype is not torch.float32 and vae.dtype != orig_dtype: # manual upcast was kept for the job; cast weights back
+        log.debug(f'VAE restore: dtype={vae.dtype} original={orig_dtype}')
+        model.vae = vae.to(dtype=orig_dtype)
+    del vae.orig_dtype
+
+
 def full_vae_decode(latents, model, use_job=True):
     t0 = time.time()
     if latents.ndim == 4 and latents.shape[1] == 3: # already decoded
@@ -95,11 +108,14 @@ def full_vae_decode(latents, model, use_job=True):
         sd_models.move_model(model.vae, devices.device)
 
     # sd_models.set_vae_options(model, vae=None, op='decode') # set during model load
-    upcast = (model.vae.dtype in (torch.float16, torch.bfloat16)) and (getattr(model.vae.config, 'force_upcast', False) or shared.opts.no_half_vae)
+    upcast = hasattr(model.vae, 'orig_dtype') or ((model.vae.dtype in (torch.float16, torch.bfloat16)) and (getattr(model.vae.config, 'force_upcast', False) or shared.opts.no_half_vae))
     if upcast:
-        if hasattr(model, 'upcast_vae'): # this is done by diffusers automatically if output_type != 'latent'
+        if hasattr(model.vae, 'orig_dtype') and model.vae.dtype == torch.float32: # already upcast by a preceding encode/decode in this job; reuse it instead of re-casting weights; sdxl img2img and inpaint cast it back after they encode
+            pass
+        elif hasattr(model, 'upcast_vae'): # this is done by diffusers automatically if output_type != 'latent'
             model.upcast_vae()
-        else: # manual upcast and we restore it later
+            model.vae.orig_dtype = torch.float32 # marks the vae as upcast so later calls skip the double cast
+        else: # manual upcast and we restore it at end of job
             model.vae.orig_dtype = model.vae.dtype
             model.vae = model.vae.to(dtype=torch.float32)
     latents = latents.to(devices.device)
@@ -148,9 +164,11 @@ def full_vae_decode(latents, model, use_job=True):
             errors.display(e, 'VAE decode')
         decoded = []
 
-    if hasattr(model.vae, "orig_dtype"):
-        model.vae = model.vae.to(dtype=model.vae.orig_dtype)
-        del model.vae.orig_dtype
+    # upcast is kept for the rest of the job; repeated fp16<->fp32 casts per call cost more than the extra vram
+    if use_job and hasattr(model.vae, "orig_dtype") and model.vae.orig_dtype is not torch.float32:
+        log.debug(f'VAE decode: upcast kept dtype={model.vae.dtype} original={model.vae.orig_dtype}')
+    elif not use_job and hasattr(model.vae, "orig_dtype"): # live-preview decode is not job-scoped; restore the vae dtype immediately
+        restore_vae_dtype(model)
 
     # delete vae after OpenVINO compile
     if ('VAE' in shared.opts.cuda_compile) and getattr(shared.compiled_model_state, 'first_pass_vae', False) and (shared.opts.cuda_compile_backend == "openvino_fx" or shared.opts.cuda_compile_backend == "openvino"):
@@ -181,20 +199,19 @@ def full_vae_encode(image, model=None, sample=True):
     log_debug(f'Encode vae="{vae_name}" dtype={model.vae.dtype} upcast={model.vae.config.get("force_upcast", None)}')
 
     sd_models.set_vae_options(model, vae=None, op='encode')
-    upcast = (model.vae.dtype in (torch.float16, torch.bfloat16)) and (getattr(model.vae.config, 'force_upcast', False) or shared.opts.no_half_vae)
+    upcast = hasattr(model.vae, 'orig_dtype') or ((model.vae.dtype in (torch.float16, torch.bfloat16)) and (getattr(model.vae.config, 'force_upcast', False) or shared.opts.no_half_vae))
     if upcast:
-        if hasattr(model, 'upcast_vae'): # this is done by diffusers automatically if output_type != 'latent'
+        if hasattr(model.vae, 'orig_dtype') and model.vae.dtype == torch.float32: # already upcast by a preceding decode/encode in this job; reuse it; sdxl img2img and inpaint cast it back after they encode
+            pass
+        elif hasattr(model, 'upcast_vae'): # this is done by diffusers automatically if output_type != 'latent'
             model.upcast_vae()
-        else: # manual upcast and we restore it later
+            model.vae.orig_dtype = torch.float32 # marks the vae as upcast so later calls skip the double cast
+        else: # manual upcast and we keep it for the rest of the job
             model.vae.orig_dtype = model.vae.dtype
             model.vae = model.vae.to(dtype=torch.float32)
 
     latent_dist = model.vae.encode(image.to(model.vae.device, model.vae.dtype)).latent_dist
     encoded = latent_dist.sample() if sample else latent_dist.mode() # a sample draws from the process-wide random state; the mode is the same for the same image
-
-    if hasattr(model.vae, "orig_dtype"):
-        model.vae = model.vae.to(dtype=model.vae.orig_dtype)
-        del model.vae.orig_dtype
 
     t1 = time.time()
     log.debug(f'Encode: vae="{vae_name}" upcast={upcast} slicing={getattr(model.vae, "use_slicing", None)} tiling={getattr(model.vae, "use_tiling", None)} latents={encoded.shape}:{encoded.device}:{encoded.dtype} time={t1-t0:.3f}')
@@ -202,6 +219,7 @@ def full_vae_encode(image, model=None, sample=True):
 
 
 def taesd_vae_decode(latents):
+    from modules.vae import sd_vae_taesd
     t0 = time.time()
     if len(latents) == 0:
         return []
@@ -234,7 +252,7 @@ def vae_postprocess(tensor, model, output_type='np'):
                 try:
                     with np.errstate(all='raise'):
                         images = model.video_processor.postprocess_video(tensor, output_type='pil')
-                except (Exception, FloatingPointError) as e:
+                except Exception as e:
                     amin, amax = tensor.min().item(), tensor.max().item()
                     log.warning(f'VAE postprocess: type=video tensor={tensor.shape}:{tensor.device}:{tensor.dtype} min={amin} max={amax} error="{e}"')
                     images = tensor
@@ -248,7 +266,7 @@ def vae_postprocess(tensor, model, output_type='np'):
                 try:
                     with np.errstate(all='raise'):
                         images = model.image_processor.postprocess(tensor, output_type=output_type)
-                except (Exception, FloatingPointError) as e:
+                except Exception as e:
                     amin, amax = tensor.min().item(), tensor.max().item()
                     log.warning(f'VAE postprocess: type=image tensor={tensor.shape}:{tensor.device}:{tensor.dtype} min={amin} max={amax} error="{e}"')
                     images = tensor
@@ -280,7 +298,7 @@ def vae_postprocess(tensor, model, output_type='np'):
                         images = (images - images.min()) / (images.max() - images.min()) # naive normalization
                     if output_type == "pil":
                         images = model.numpy_to_pil(images)
-                except (Exception, FloatingPointError) as e:
+                except Exception as e:
                     amin, amax = images.min().item(), images.max().item()
                     log.warning(f'VAE postprocess: type=fallback tensor={images.shape}:{images.device}:{images.dtype} min={amin} max={amax} error="{e}"')
                     if debug:
@@ -315,25 +333,6 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
         log.error('VAE not found in model')
         return []
 
-    if vae_type == 'Remote':
-        if use_job:
-            jobid = shared.state.begin('Remote VAE')
-        from modules.vae.sd_vae_remote import remote_decode
-        tensors = remote_decode(latents=latents, width=width, height=height)
-        if use_job:
-            shared.state.end(jobid)
-        sd_vae_taesd.fallback = tensors is None or len(tensors) == 0 # nothing came back: the full decode below runs
-        if tensors is not None and len(tensors) > 0:
-            return vae_postprocess(tensors, model, output_type)
-
-    if vae_type == 'Repa':
-        from modules.vae.sd_vae_repa import repa_load
-        vae = repa_load(latents)
-        sd_vae_taesd.fallback = vae is None # no REPA-E decoder: the full decode below runs
-        vae_type = 'Full'
-        if vae is not None:
-            model.vae = vae
-
     if hasattr(model, '_unpack_latents') and hasattr(model, 'transformer_spatial_patch_size') and frames is not None: # LTX
         latent_num_frames = (frames - 1) // model.vae_temporal_compression_ratio + 1
         latents = model._unpack_latents(latents.unsqueeze(0), latent_num_frames, height // 32, width // 32, model.transformer_spatial_patch_size, model.transformer_temporal_patch_size) # pylint: disable=protected-access
@@ -346,6 +345,7 @@ def vae_decode(latents, model, output_type='np', vae_type='Full', width=None, he
     if use_job: # after the unpack: an unpack that raises leaves no job open
         jobid = shared.state.begin('VAE Decode')
 
+    from modules.vae import sd_vae_taesd
     if latents.ndim == 3: # lost a batch dim in hires
         latents = latents.unsqueeze(0)
 
@@ -467,5 +467,14 @@ def reprocess(gallery):
                 outputs.append(i1)
                 count += 1
         finally:
+            if shared.sd_loaded:
+                restore_vae_dtype(shared.sd_model) # the decodes above ran outside of process_images
             shared.state.end(jobid)
     return outputs if count > 0 else gr.update() # a failed decode keeps the gallery
+
+
+def vae_preview_unload():
+    from modules.vae import sd_vae_taesd
+    from modules.vae import sd_vae_micro
+    sd_vae_taesd.unload()
+    sd_vae_micro.unload()

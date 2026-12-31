@@ -111,7 +111,7 @@ def get_options_info():
 
 def register_api(api):
     api.add_api_route("/sdapi/v1/options", get_options, methods=["GET"], response_model=dict, tags=["Server"])
-    set_options_queued = api.run_queued(set_options)
+    set_options_queued = getattr(api, 'run_queued', lambda fn: functools.partial(run_in_threadpool, fn))(set_options)
     @functools.wraps(set_options)
     async def set_options_route(req: dict[str, Any]): # a change that waits for the generation queue runs in the pool of queued requests, any other in the shared pool as before
         if changes_queued_option(req):

@@ -24,6 +24,8 @@ class State:
     interrupted = False
     error = ''
     paused = False
+    started = False
+    ended = False
     job = ""
     job_no = 0
     job_count = 0
@@ -49,6 +51,7 @@ class State:
     disable_preview = False
     preview_job = -1
     time_start = None
+    time_end = None
     duration = None
     need_restart = False
     server_start = time.time()
@@ -70,8 +73,8 @@ class State:
         status += 'restart ' if self.need_restart else ''
         status += 'oom ' if self.oom else ''
         status += 'api ' if self.api else ''
-        fn = f'{sys._getframe(3).f_code.co_name}:{sys._getframe(2).f_code.co_name}' # pylint: disable=protected-access
-        return f'State: ts={self.job_timestamp} job={self.job} jobs={self.job_no+1}/{self.job_count}/{self.total_jobs} step={self.sampling_step}/{self.sampling_steps} preview={self.preview_job}/{self.id_live_preview}/{self.current_image_sampling_step} status="{status.strip()}" image={self.current_image} timestep={self.timestep} latent={list(self.current_latent.shape) if self.current_latent is not None else None} fn={fn}'
+        fn = f'{sys._getframe(2).f_code.co_name}:{sys._getframe(1).f_code.co_name}' # pylint: disable=protected-access
+        return f'State(id={self.id} ts={self.job_timestamp} job="{self.job}" jobs={self.job_no+1}/{self.job_count}/{self.total_jobs} step={self.sampling_step}/{self.sampling_steps} preview={self.preview_job}/{self.id_live_preview}/{self.current_image_sampling_step} status="{status.strip()}" image={self.current_image} timestep={self.timestep} latent={list(self.current_latent.shape) if self.current_latent is not None else None} fn={fn})'
 
     @property
     def sampling_step(self):
@@ -85,6 +88,7 @@ class State:
 
     def skip(self):
         log.debug('State: skip requested')
+        # self.job = 'Skip'
         self.skipped = True
         self.skip_requests += 1
 
@@ -97,6 +101,7 @@ class State:
 
     def interrupt(self):
         log.debug('State: interrupt requested')
+        # self.job = 'Interrupt'
         self.interrupted = True
         self.interrupt_requests += 1
 
@@ -144,7 +149,7 @@ class State:
         from modules.api import models
         res = models.ResStatus(
             task=self.job,
-            current=progress.current_task or '',
+            current=progress.task_id or '',
             id=self.id,
             job=max(self.job_no, 0),
             jobs=max(self.frame_count, self.job_count, self.job_no),
@@ -170,6 +175,8 @@ class State:
             res.status = 'interrupted'
         elif self.skipped:
             res.status = 'skipped'
+        elif self.ended:
+            res.status = 'idle'
         else:
             res.status = 'running' if self.job != '' else 'idle'
         return res
@@ -228,14 +235,16 @@ class State:
         self.timestep = 0
         self.duration = None
         self.paused = False
+        self.skipped = False
+        self.interrupted = False
         self.results = []
 
     def begin(self, title="", task_id=0, api=None) -> int:
-        import modules.devices
+        self.error = '' # clear here, not in clear(): the error outlives stage and job ends so handlers read it after the end calls
         self.clear()
-        self.interrupted = False
-        self.error = ''
-        self.skipped = False
+        import modules.devices
+        self.started = True
+        self.ended = False
         self.job_history += 1
         self.total_jobs += 1
         self.current_image = None
@@ -274,11 +283,13 @@ class State:
                 self.id = prev_job['id']
                 self.job = prev_job['job']
                 self.duration = round(time.time() - prev_job['timestamp'], 3) if prev_job['timestamp'] is not None else None
-        self.time_start = time.time()
+        self.time_end = time.time()
+        self.ended = True
         if api is not None:
             self.api = api
-        self.history('end', task_id or self.id)
-        self.clear()
+        self.history('end', task_id or self.id, timestamp=self.time_end)
+        # self.clear()
+        self.job_count = 0 # idle until the next job begins: the token counter and api clients test the count
         self.textinfo = None # the info text of the job that ended, such as a failed merge's message or the last file hashed: the progress endpoint reports it while idle until the next job begins
         modules.devices.torch_gc()
 

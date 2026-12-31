@@ -1,38 +1,16 @@
 from threading import Lock
 from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
-from modules import errors, shared, scripts_manager
+from PIL import ImageColor
+from modules import errors, shared, scripts_manager, progress
 from modules.api import models, script, helpers
 from modules.processing import StableDiffusionProcessingTxt2Img, StableDiffusionProcessingImg2Img, process_images
+from modules.image.util import flatten
 from modules.paths import resolve_output_path
 from modules.logger import log
 
 
 errors.install()
-
-
-def decode_init_image(encoding, background):
-    """transparent areas of an init image take the background color as in processing; the image is flattened here because scripts read the init images before processing does"""
-    if not isinstance(encoding, str) or encoding.startswith("upload:"):
-        return helpers.decode_base64_to_image(encoding)
-    image = helpers.decode_base64_to_image(encoding, preserve_mode=True)
-    if image is None:
-        return None
-    try:
-        if image.mode in ('RGBA', 'LA', 'PA') or 'transparency' in image.info:
-            from PIL import ImageColor
-            from modules.image.util import flatten
-            try:
-                ImageColor.getrgb(background)
-            except (ValueError, AttributeError, TypeError): # a color the request sets but PIL cannot read: use the option, as an opaque image ignores it
-                log.warning(f'API img2img: background="{background}" invalid, using option="{shared.opts.img2img_background_color}"')
-                background = shared.opts.img2img_background_color
-            image = flatten(image.convert('RGBA'), background) # fully opaque images give the same rgb data as before
-        else:
-            image = image.convert('RGB')
-    except Exception as e:
-        raise HTTPException(status_code=400, detail="Invalid encoded image") from e
-    return image
 
 
 class APIGenerate:
@@ -68,28 +46,32 @@ class APIGenerate:
             sanitize_str(request.script_args)
 
     def prepare_face_module(self, request):
-        if getattr(request, "face", None) is not None and (not request.alwayson_scripts or "face" not in request.alwayson_scripts.keys()):
+        face = getattr(request, "face", None) or getattr(request, "face_id", None) # legacy A1111 img2img payloads send face_id
+        if face is not None and (not request.alwayson_scripts or "face" not in request.alwayson_scripts.keys()):
             request.script_name = "face"
             request.script_args = [
-                request.face.mode,
-                request.face.source_images,
+                face.mode,
+                face.source_images,
                 'ReSwapper 256 0.2', # reswapper_model and reswapper_original: not in the request, ui defaults keep the args in the order of the face script run()
                 False,
-                request.face.ip_model,
-                request.face.ip_override_sampler,
-                request.face.ip_cache_model,
-                request.face.ip_strength,
-                request.face.ip_structure,
-                request.face.id_strength,
-                request.face.id_conditioning,
-                request.face.id_cache,
+                face.ip_model,
+                face.ip_override_sampler,
+                face.ip_cache_model,
+                face.ip_strength,
+                face.ip_structure,
+                face.id_strength,
+                face.id_conditioning,
+                face.id_cache,
                 'PhotoMaker v2', # pm_model: not in the request, ui default
-                request.face.pm_trigger,
-                request.face.pm_strength,
-                request.face.pm_start,
-                request.face.fs_cache
+                face.pm_trigger,
+                face.pm_strength,
+                face.pm_start,
+                face.fs_cache
             ]
-            del request.face
+            if hasattr(request, "face"):
+                del request.face
+            if hasattr(request, "face_id"):
+                del request.face_id
 
     def prepare_ip_adapter(self, request, p):
         if hasattr(request, "ip_adapter") and request.ip_adapter:
@@ -142,8 +124,9 @@ class APIGenerate:
             p.outpath_samples = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_txt2img_samples)
             for key, value in getattr(txt2imgreq, "extra", {}).items():
                 setattr(p, key, value)
-            jobid = shared.state.begin('API-TXT', api=True)
+            jobid = shared.state.begin('API-Txt2Img', api=True)
             try:
+                progress.start_task(jobid, job_name='API-Txt2Img')
                 script_args = script.init_script_args(p, txt2imgreq, self.default_script_arg_txt2img, selectable_scripts, selectable_script_idx, script_runner)
                 p.script_args = tuple(script_args) # Need to pass args as tuple here
                 if selectable_scripts is not None:
@@ -155,8 +138,9 @@ class APIGenerate:
                 processed = scripts_manager.scripts_txt2img.after(p, processed, *script_args)
                 p.close()
                 error = shared.state.error # read under the lock: the next job's begin clears it
-            finally:
-                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
+            finally: # also when the request raises: a job left open reads as running until the next one begins
+                progress.finish_task(jobid)
+                shared.state.end(jobid, api=False)
         if processed is None or processed.images is None or len(processed.images) == 0:
             if error:
                 raise HTTPException(status_code=500, detail=error)
@@ -202,17 +186,31 @@ class APIGenerate:
             if p.abort: # the request's sd_model_checkpoint matches no checkpoint: nothing would run and the answer would be 200 with no images
                 raise HTTPException(status_code=404, detail=f"Checkpoint not found: {args.get('sd_model_checkpoint')}")
             self.prepare_ip_adapter(img2imgreq, p)
-            p.init_images = [decode_init_image(x, p.img2img_background_color if p.img2img_background_color is not None else shared.opts.img2img_background_color) for x in init_images]
+            p.init_images = [helpers.decode_base64_to_image(x, preserve_transparency=True) for x in init_images]
             p.scripts = script_runner
             p.outpath_grids = resolve_output_path(shared.opts.outdir_grids, shared.opts.outdir_img2img_grids)
             p.outpath_samples = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_img2img_samples)
             for key, value in getattr(img2imgreq, "extra", {}).items():
                 setattr(p, key, value)
-            jobid = shared.state.begin('API-IMG', api=True)
+            if p.img2img_background_color is not None:
+                try:
+                    ImageColor.getrgb(p.img2img_background_color)
+                except (ValueError, AttributeError, TypeError): # a color the request sets but PIL cannot read: use the option
+                    log.warning(f'API img2img: background="{p.img2img_background_color}" invalid, using option="{shared.opts.img2img_background_color}"')
+                    p.img2img_background_color = None
+            jobid = shared.state.begin('API-Img2Img', api=True)
             no_init_image = False
             try:
+                progress.start_task(jobid, job_name='API-Img2Img')
                 script_args = script.init_script_args(p, img2imgreq, self.default_script_arg_img2img, selectable_scripts, selectable_script_idx, script_runner)
                 p.script_args = tuple(script_args) # Need to pass args as tuple here
+                # Selected scripts can encode init images before processing.init() runs.
+                fill = p.img2img_background_color
+                if fill is None:
+                    fill = p.override_settings.get('img2img_background_color', shared.opts.img2img_background_color)
+                for i, image in enumerate(p.init_images or []):
+                    if getattr(image, 'mode', None) == 'RGBA' and (selectable_scripts is not None or i > 0): # init() fills only the first image for a model that takes a set of images: the others would lose their alpha later, which shows the colors hidden under it
+                        p.init_images[i] = flatten(image, fill)
                 if selectable_scripts is not None:
                     had_init_image = len(getattr(p, 'init_images', None) or []) > 0 # read before run: FreeScale and PixelSmith move the image into task_args and clear p.init_images
                     processed = scripts_manager.scripts_img2img.run(p, *script_args) # Need to pass args as list here
@@ -224,8 +222,9 @@ class APIGenerate:
                 processed = scripts_manager.scripts_img2img.after(p, processed, *script_args)
                 p.close()
                 error = shared.state.error # read under the lock: the next job's begin clears it
-            finally:
-                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
+            finally: # also when the request raises: a job left open reads as running until the next one begins
+                progress.finish_task(jobid)
+                shared.state.end(jobid, api=False)
         if processed is None or processed.images is None or len(processed.images) == 0:
             if error:
                 raise HTTPException(status_code=500, detail=error)

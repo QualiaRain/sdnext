@@ -51,7 +51,14 @@ def html_body():
     body = ''
     inline = ''
     if shared.opts.theme_style != 'Auto':
-        inline += f"set_theme('{shared.opts.theme_style.lower()}');"
+        # set_theme is defined by the deferred ui/dist/sdnext.mjs module which runs after document parsing,
+        # so defer the call to DOMContentLoaded to avoid a ReferenceError on first page load
+        style = shared.opts.theme_style.lower()
+        inline += (
+            f"function apply_theme_style() {{ window.set_theme?.('{style}'); }}\n"
+            "if (typeof window.set_theme === 'function') { apply_theme_style(); }\n"
+            "else { document.addEventListener('DOMContentLoaded', apply_theme_style, { once: true }); }\n"
+        )
     body += f'<script type="text/javascript">{inline}</script>\n'
     return body
 
@@ -87,12 +94,16 @@ def html_css(css: list[str]):
     usercss = os.path.join(data_path, "user.css") if os.path.exists(os.path.join(data_path, "user.css")) else None
 
     if shared.cmd_opts.theme is not None:
-        if shared.cmd_opts.theme.lower().startswith('standard'):
+        # resolve theme type from cmd option; assume ModernUI if type is not specified
+        cmd_theme = shared.cmd_opts.theme.strip()
+        if '/' in cmd_theme:
+            cmd_theme = cmd_theme.split('/', 1)[0]
+        if cmd_theme.lower() == 'standard':
             shared.opts.theme_type = 'Standard'
-        elif shared.cmd_opts.theme.lower().startswith('modern'):
-            shared.opts.theme_type = 'Modern'
-        else:
+        elif cmd_theme.lower() in ('none', 'gradio', 'huggingface'):
             shared.opts.theme_type = 'None'
+        else:
+            shared.opts.theme_type = 'Modern'
 
     if shared.opts.theme_type == 'Standard':
         if shared.opts.gradio_theme == 'Default':

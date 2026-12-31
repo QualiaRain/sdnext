@@ -7,6 +7,7 @@ import uuid
 import string
 import hashlib
 import datetime as dt
+from contextlib import suppress
 from pathlib import Path
 from modules import shared, errors
 from modules.logger import log
@@ -21,12 +22,62 @@ re_attention = re.compile(r'[\(*\[*](\w+)(:\d+(\.\d+))?[\)*\]*]|')
 re_network = re.compile(r'\<\w+:(\w+)(:\d+(\.\d+))?\>|')
 re_brackets = re.compile(r'[\([{})\]]')
 re_leading_seq = re.compile(r'^(0*\d+)(?=[-_.\s]|$)')
+invalid_files = ['CON', 'PRN', 'AUX', 'NUL', 'NULL', 'COM0', 'COM1', 'LPT0', 'LPT1']
+# The extended list applies to complete image components after numbering and fitting.
+invalid_image_components = invalid_files + [f'{device}{digit}' for device in ('COM', 'LPT') for digit in range(2, 10)]
 seq = 0
 NOTHING = object()
 
 
-def name_size(name): # what a file system counts against the 255 a name can hold: utf-16 units on windows, bytes elsewhere
-    return len(name.encode('utf-16-le', 'surrogatepass')) // 2 if os.name == 'nt' else len(os.fsencode(name))
+def _name_units(value):
+    return len(value.encode('utf-16-le', errors='surrogatepass')) // 2 if os.name == 'nt' else len(os.fsencode(value))
+
+
+def _name_limit(folder):
+    if hasattr(os, 'statvfs'):
+        path = Path(folder).absolute()
+        for parent in (path, *path.parents):
+            with suppress(OSError):
+                if (limit := os.statvfs(parent).f_namemax) > 0:
+                    return limit
+    return 255
+
+
+def _replace_reserved_word(word):
+    for reserved in invalid_image_components:
+        index = word.upper().find(reserved)
+        if index >= 0:
+            word = word.replace(word[index:index + len(reserved)], '_')
+    return word
+
+
+def _check_image_component(component):
+    stem, dot, rest = component.partition('.')
+    word = stem.rstrip()
+    if word.upper() in invalid_image_components:
+        return _replace_reserved_word(word) + stem[len(word):] + dot + rest
+    return component
+
+
+def _fit_component(value, limit, number, ending=''):
+    parts = value.split('[seq]')
+    name = number.join(parts) + ending
+    if _name_units(name) <= limit:
+        return name, False
+    budget = limit - _name_units(ending) - (len(parts) - 1) * len(number)
+    if budget < 0:
+        raise ValueError(f'Filename: sequence or ending exceeds component limit {limit}')
+    for i, part in enumerate(parts):
+        part = part[:budget]
+        while (size := _name_units(part)) > budget:
+            part = part[:-1]
+        parts[i] = part
+        budget -= size
+    stem = number.join(parts).rstrip('.,_ -')
+    # Preserve the legacy fit before checking the complete component.
+    if stem.partition('.')[0].rstrip().upper() in invalid_files or (not stem and limit > _name_units(ending)):
+        stem = '_'
+    return stem + ending, True
 
 
 class FilenameGenerator:
@@ -51,6 +102,8 @@ class FilenameGenerator:
         'model_name': lambda self: shared.sd_model.sd_checkpoint_info.model_name if shared.sd_loaded and getattr(shared.sd_model, 'sd_checkpoint_info', None) is not None else '',
         'model_type': lambda self: shared.sd_model_type if shared.sd_loaded else '',
         'model_hash': lambda self: shared.sd_model.sd_checkpoint_info.shorthash if shared.sd_loaded and getattr(shared.sd_model, 'sd_checkpoint_info', None) is not None else '',
+        'unet': lambda self: self.unet_name(),
+        'unet_name': lambda self: self.unet_name(),
         # network info
         'lora': lambda self: self.p and getattr(self.p, 'extra_generation_params', {}).get('LoRA networks', ''),
         'styles': lambda self: (self.p and ",".join([style for style in self.p.styles if not style == "None"])) or "None",
@@ -151,9 +204,23 @@ class FilenameGenerator:
                     outres = outres if default == "" else f'{outres}{default}'
         return outres
 
+    def unet_name(self):
+        if not shared.sd_loaded:
+            return ''
+        unet = shared.opts.sd_unet
+        if unet is not None and len(unet) > 2 and unet != 'Default':
+            return os.path.splitext(os.path.basename(unet.replace('\\', '/')))[0]
+        return ''
+
     def image_hash(self):
         if getattr(self, 'image', None) is None:
             return None
+        # Keep the original JPEG hashes for every mode supported by Pillow 13's JPEG writer.
+        if self.image.mode not in ("1", "L", "RGB", "RGBX", "CMYK", "YCbCr"):
+            image = self.image.copy().convert("RGBA") if self.image.mode in ("P", "PA") else self.image
+            digest = hashlib.sha256(f"{image.mode}:{image.size}:".encode())
+            digest.update(image.tobytes())
+            return digest.hexdigest()[:8]
         import base64
         from io import BytesIO
         buffered = BytesIO()
@@ -216,13 +283,13 @@ class FilenameGenerator:
             fn = base_fn + suffix
             if len(os.fsencode(fn)) > max_length and max_length - len(suffix) >= folder: # if fn is too long, truncate base_fn
                 base_fn = base_fn[:max_length - len(suffix)]
-            while len(base_fn) > folder and name_size(base_fn[folder:] + suffix + ext) > 255: # the name with its counter and extension must fit a file name
+            while len(base_fn) > folder and _name_units(base_fn[folder:] + suffix + ext) > 255: # the name with its counter and extension must fit a file name
                 base_fn = base_fn[:-1]
             fn = base_fn + suffix
             counter += 1
         return fn + ext
 
-    def sanitize(self, filename, base: str | None = None, unique: bool = True):
+    def sanitize(self, filename, base: str | None = None, *, component=False, unique: bool = True):
         # starting reference: <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file>
         # base is a configured output folder: kept as given, only the path below it is sanitized
         # unique: number the name when it exists; without it the name is returned as it would be for a new file
@@ -234,18 +301,15 @@ class FilenameGenerator:
             "|?*^%$\u00A0\u2013\u2014\n\t\r"  # pipes, wildcards, percent, currency, NBSP, dashes, control chars
         )
         invalid_folder = ':'
-        invalid_files = ['CON', 'PRN', 'AUX', 'NUL', 'NULL', 'COM0', 'COM1', 'LPT0', 'LPT1']
         invalid_prefix = ', '
         invalid_suffix = '.,_ '
         prefix = os.path.join(base, '') if base else ''
         if not filename.startswith(prefix):
             prefix = ''
-        fn, ext = os.path.splitext(unicodedata.normalize('NFKC', filename[len(prefix):]))
-        # strip ' ', '-' from start/end of filename
-        fn = fn.strip('')
+        fn, ext = (filename.replace(invalid_folder, '_'), '') if component else os.path.splitext(unicodedata.normalize('NFKC', filename[len(prefix):]))
         ext = ext.strip()
-        max_length = max(256 - len(ext), os.statvfs(__file__).f_namemax - 32 if hasattr(os, 'statvfs') else 256 - len(ext))
-        parts = Path(fn).parts
+        max_length = None if component else max(256 - len(ext), os.statvfs(__file__).f_namemax - 32 if hasattr(os, 'statvfs') else 256 - len(ext))
+        parts = (fn,) if component else Path(fn).parts
         newparts = []
         for i, part in enumerate(parts):
             part = part.translate({ ord(x): '_' for x in invalid_chars })
@@ -253,12 +317,14 @@ class FilenameGenerator:
                 part = part.translate({ ord(x): '_' for x in invalid_folder })
             part = part.lstrip(invalid_prefix).rstrip(invalid_suffix)
             if part in invalid_files: # reserved names
-                [part := part.replace(word, '_') for word in invalid_files] # pylint: disable=expression-not-assigned
+                part = _replace_reserved_word(part)
+            if component:
+                return part
             last = i == len(parts) - 1
             limit = 255 - len(ext) if last else min(max_length, 255) # a file or folder name holds 255 bytes, the file's with its extension
             if len(os.fsencode(part)) > limit:
                 part = part[:limit]
-                while len(part) > 0 and name_size(part.replace('  ', ' ') + (ext if last else '')) > 255: # characters that take more than one byte: cut further, one whole character at a time; measured with double spaces joined, as the name is written below
+                while len(part) > 0 and _name_units(part.replace('  ', ' ') + (ext if last else '')) > 255: # characters that take more than one byte: cut further, one whole character at a time; measured with double spaces joined, as the name is written below
                     part = part[:-1]
             newparts.append(part)
         fn = str(Path(*newparts))
@@ -267,13 +333,74 @@ class FilenameGenerator:
         debug_log(f'Filename sanitize: input="{filename}" base="{base}" parts={parts} output="{fn}" ext={ext} max={max_length} len={len(fn)}')
         return fn
 
+    def image_path(self, folder, directories, stem, ext):
+        stem, first_ext = os.path.splitext(stem + ext) # retain the legacy spelling of dotfile collisions
+        parts = [clean for part in (*directories, stem) if (clean := self.sanitize(part, component=True))]
+        first_dirs = [part.replace('  ', ' ') for part in parts[:-1]]
+        stem = parts[-1].replace('  ', ' ').strip().rstrip('-.') if parts else ''
+        dot_ext = '' if first_ext else ext
+        stem = stem.removesuffix(dot_ext)
+        sidecar = len('.txt') if shared.opts.save_txt else 0
+
+        def destination(dirs, value, ending, number, *, check_devices=True):
+            path, checked_path, cuts = folder, folder, []
+            for kind, part in [*(('directory', directory) for directory in dirs), ('name', value)]:
+                extra = max(0, sidecar - _name_units(os.path.splitext(part + ending)[1])) if kind == 'name' and sidecar else 0
+                part, cut = _fit_component(part, _name_limit(path) - extra, number, ending if kind == 'name' else '')
+                path = os.path.join(path, part)
+                checked = _check_image_component(part) if check_devices else part
+                checked_path = os.path.join(checked_path, checked)
+                if cut:
+                    cuts.append((kind, checked))
+            return path, checked_path, cuts
+
+        def available(dirs, value, tail, ending, number='[seq]', *, check_devices=True):
+            # Collision detection applies to the image name only. Directories are reused as given:
+            # an existing folder is a destination, not a collision, so it never receives a -N suffix.
+            counter = 0
+            while True:
+                suffix = f'-{counter}' if counter else ''
+                path, checked, cuts = destination(dirs, value, tail + suffix + ending, number, check_devices=check_devices)
+                if not (os.path.isfile(path) or (checked != path and os.path.isfile(checked))):
+                    return checked, cuts, suffix
+                counter += 1
+
+        # Resolve device aliases after cleanup so trimming cannot erase their replacement.
+        filename, _cuts, suffix = available(first_dirs, stem, dot_ext, first_ext, check_devices=False)
+        explicit = any('[seq]' in part for part in (*first_dirs, stem))
+        first_stem = f'[seq]-{stem}' if shared.opts.save_images_add_number and not explicit else stem
+        first_ending = dot_ext + suffix + first_ext
+        stem, ending = os.path.splitext(first_stem + first_ending)
+        # Use the base's second cleanup for short paths. Long directories keep their first spelling.
+        limit = _name_limit(folder)
+        clean = [once if _name_units(raw) > limit else self.sanitize(once, component=True).replace('  ', ' ') for raw, once in zip(parts[:-1], first_dirs)]
+        clean = list(filter(None, (*clean, self.sanitize(stem, component=True).replace('  ', ' '))))
+        dirs, stem = clean[:-1], clean[-1].strip().rstrip('-.') if clean else ''
+        tail = ext + suffix if not ending else suffix if first_ext else ''
+        stem = stem.removesuffix(tail)
+        number = '[seq]'
+
+        def expand(value):
+            nonlocal number
+            number = value
+            expanded, checked, cuts = destination(dirs, stem, tail + ending, number)
+            source, checked_source, source_cuts = destination(first_dirs, first_stem, first_ending, number)
+            path, checked = (expanded, checked) if cuts or source_cuts else (source, checked_source)
+            return path if checked != path and os.path.exists(path) else checked
+
+        number = '[seq]' if self.sequence(filename, expand=expand, numbered=explicit or shared.opts.save_images_add_number) == filename else number
+        filename, cuts, _suffix = available(dirs, stem, tail, ending, number)
+        for kind, name in cuts:
+            log.warning(f'Filename truncated: {kind}="{name}" bytes={_name_units(name) * (2 if os.name == "nt" else 1)}')
+        return filename
+
     def safe_int(self, s):
         try:
             return int(s)
         except (ValueError, TypeError):
             return 0
 
-    def sequence(self, fn):
+    def sequence(self, fn, *, expand=None, numbered=None):
         global seq # pylint: disable=global-statement
         x = fn
         dirname = os.path.dirname(fn)
@@ -285,12 +412,13 @@ class FilenameGenerator:
             seq_nums = [self.safe_int(m.group(1)) for m in seq_nums if m is not None]
             seq_num = max(seq_nums) if len(seq_nums) > 0 else 0
             seq = max(seq_files, seq_num)
-        if shared.opts.save_images_add_number or '[seq]' in fn:
+
+        if numbered or (numbered is None and (shared.opts.save_images_add_number or '[seq]' in fn)):
             if '[seq]' not in fn:
                 fn = os.path.join(os.path.dirname(fn), f"[seq]-{os.path.basename(fn)}")
             for _i in range(99999): # 99999/000001
                 seq += 1
-                dst = fn.replace('[seq]', f'{seq:05}')
+                dst = fn.replace('[seq]', f'{seq:05}') if expand is None else expand(f'{seq:05}')
                 if not os.path.exists(dst):
                     x = dst
                     break

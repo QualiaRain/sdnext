@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import time
 from fastapi.exceptions import HTTPException
 from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
-from modules import errors, shared, processing_helpers, scripts_manager
+from modules import errors, shared, progress, processing_helpers, scripts_manager
 from modules.logger import log
 from modules.api import models, helpers, script
 from modules.control import run, processors
@@ -75,8 +75,8 @@ if not hasattr(ReqControl, "__config__"):
 
 
 class ResControl(BaseModel):
-    images: list[str] = Field(default=None, title="Images", description="Base64-encoded generated output images")
-    processed: list[str] = Field(default=None, title="Processed", description="Base64-encoded preprocessor output images (control maps)")
+    images: list[str] | None = Field(default=None, title="Images", description="Base64-encoded generated output images")
+    processed: list[str] | None = Field(default=None, title="Processed", description="Base64-encoded preprocessor output images (control maps)")
     saved_images: list[str] = Field(default_factory=list, exclude=True, title="Saved images", description="Internal paths of saved output images")
     params: dict = Field(default={}, title="Settings", description="Echo of the request parameters used for generation")
     info: str = Field(default="", title="Info", description="Generation info string with seed, sampler, and pipeline details")
@@ -306,8 +306,9 @@ class APIControl:
         # run
         with self.queue_lock:
             shared.mem_mon.reset()
-            jobid = shared.state.begin('API-CTL', api=True)
+            jobid = shared.state.begin('API-Control', api=True)
             try:
+                progress.start_task(jobid, job_name='API-Image')
                 started = time.perf_counter()
                 output_images = []
                 output_processed = []
@@ -335,9 +336,17 @@ class APIControl:
                         output_info += item
                     else:
                         pass
-                error = shared.state.error # read under the lock: the next job's begin clears it
-            finally:
-                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
+                if shared.state.error: # a failed stop carries its own message; interrupted/skipped flags alone report their status
+                    error = shared.state.error
+                elif shared.state.interrupted:
+                    error = 'interrupted'
+                elif shared.state.skipped:
+                    error = 'skipped'
+                else:
+                    error = ''
+            finally: # also when the request raises: a job left open reads as running until the next one begins
+                progress.finish_task(jobid)
+                shared.state.end(jobid, api=False)
             from modules.ui_control import return_stats
             stats = return_stats(started)
 

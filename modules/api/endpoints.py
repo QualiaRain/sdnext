@@ -1,10 +1,13 @@
+import os
 import threading
+from typing import Annotated
 from fastapi.exceptions import HTTPException
 from fastapi.responses import Response
 from fastapi import Query
 from modules import shared
 from modules.logger import log
 from modules.api import models, helpers
+from modules.image import IMAGE_EXTENSIONS
 
 
 def _format_tags(raw_tags):
@@ -27,15 +30,15 @@ def get_samplers():
 def get_sampler():
     """Return the active scheduler's class name and configuration for the currently loaded model."""
     if not shared.sd_loaded or shared.sd_model is None:
-        return {}
+        return models.ResSampler()
     if hasattr(shared.sd_model, 'scheduler'):
         scheduler = shared.sd_model.scheduler
         config = {k: v for k, v in scheduler.config.items() if not k.startswith('_')}
-        return {
-            'name': scheduler.__class__.__name__,
-            'options': config
-        }
-    return {}
+        return models.ResSampler(
+            name=scheduler.__class__.__name__,
+            options=config,
+        )
+    return models.ResSampler()
 
 def get_sd_vaes():
     """List available VAE models with their filenames."""
@@ -167,8 +170,10 @@ def get_extra_network_detail(page: str, name: str):
                 'name': item.get('name', ''),
                 'type': pg.name,
                 'title': item.get('title', None),
+                'fullname': item.get('fullname', None),
                 'filename': item.get('filename', None),
                 'hash': item.get('shorthash', None) or item.get('hash'),
+                'preview': item.get('preview', None),
                 'alias': item.get('alias', None),
                 'size': item.get('size', None),
                 'mtime': mtime,
@@ -177,9 +182,9 @@ def get_extra_network_detail(page: str, name: str):
                 'description': item.get('description', None),
                 'info': item.get('info', None) if isinstance(item.get('info'), dict) else None,
             }
-    return {}
+    raise HTTPException(status_code=404, detail=f"Extra network '{name}' not found on page '{page}'")
 
-def get_extra_network_details(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None, offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=0)): # pylint: disable=redefined-builtin
+def get_extra_network_details(page: str | None = None, name: str | None = None, filename: str | None = None, title: str | None = None, fullname: str | None = None, hash: str | None = None, offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=0)] = 50): # pylint: disable=redefined-builtin
     """Batch-fetch full detail for extra network items with optional filtering and pagination."""
     from datetime import datetime
     matched = []
@@ -229,15 +234,14 @@ def get_extra_network_details(page: str | None = None, name: str | None = None, 
 
 def get_schedulers():
     """List all available schedulers with their class names and options."""
-    from modules.sd_samplers import list_samplers
-    all_schedulers = list_samplers()
+    from modules import sd_samplers_diffusers
     return [
         {
             'name': scheduler.name,
-            'cls': scheduler.constructor.__name__ if scheduler.constructor is not None else None,
+            'cls': scheduler.constructor.__name__,
             'options': scheduler.options,
         }
-        for scheduler in all_schedulers
+        for scheduler in sd_samplers_diffusers.samplers_data_diffusers if scheduler.constructor is not None
     ]
 
 def post_unload_checkpoint():
@@ -293,28 +297,37 @@ def get_checkpoint():
             checkpoint['hash'] = shared.sd_model.sd_checkpoint_info.shorthash
     return checkpoint
 
-def set_checkpoint(sd_model_checkpoint: str, dtype: str | None = None, force: bool = False):
-    """Load a checkpoint by name. Optionally set dtype and force a clean reload."""
-    from modules import sd_models, sd_checkpoint, devices
+def set_checkpoint(req: models.ReqCheckpoint | None = None, sd_model_checkpoint: str | None = None, dtype: str | None = None, force: bool = False):
+    """Load a checkpoint by name.
+
+    Accepts a JSON body ({'model_name': ...} or the A1111-style {'sd_model_checkpoint': ...})
+    or legacy query parameters; body values take precedence over query values.
+    """
+    from modules import sd_checkpoint, sd_models, devices
     from modules.call_queue import queue_lock
+    name = (req.model_name if req else None) or (req.sd_model_checkpoint if req else None) or sd_model_checkpoint
+    dtype = dtype or (req.dtype if req else None)
+    force = bool(force or (req.force if req else False))
+    if not name:
+        raise HTTPException(status_code=400, detail="No checkpoint name provided")
     with queue_lock: # wait for a running generation, as ui model changes do: it would put the unloaded model back when it ends
         info = None
-        if sd_model_checkpoint != 'None' and len(sd_model_checkpoint) >= 3: # 'None' and shorter values select no checkpoint and unload the model
-            info = sd_checkpoint.select_checkpoint(op='model', sd_model_checkpoint=sd_model_checkpoint)
-            if info is None: # a name that matches nothing would unload the loaded model and stay in the option
-                raise HTTPException(status_code=404, detail=f"Checkpoint not found: {sd_model_checkpoint}")
+        if name != 'None' and not shared.cmd_opts.freeze: # frozen settings keep the configured checkpoint
+            info = sd_checkpoint.select_checkpoint(sd_model_checkpoint=name)
+            if info is None: # unknown name: keep the loaded model and the setting
+                return models.ResCheckpoint(ok=False)
         if force:
             sd_models.unload_model_weights(op='model')
         if dtype is not None:
             shared.opts.cuda_dtype = dtype
             devices.set_dtype()
-        shared.opts.sd_model_checkpoint = sd_model_checkpoint
-        requested = shared.opts.sd_model_checkpoint == sd_model_checkpoint # frozen settings keep the previous checkpoint
+        shared.opts.sd_model_checkpoint = name
+        requested = shared.opts.sd_model_checkpoint == name # frozen settings keep the previous checkpoint
         loaded = sd_models.model_data.sd_model
-        model = sd_models.reload_model_weights(info=info if requested else None) # the checkpoint found above: a second search could repeat a hub lookup or a download
+        model = sd_models.reload_model_weights(info=info)
         if model is None and requested and loaded is not None and sd_models.model_data.sd_model is loaded: # the reload returns no model when the requested checkpoint is the one loaded
             model = loaded
-    return { 'ok': model is not None }
+    return models.ResCheckpoint(ok=model is not None)
 
 def post_refresh_checkpoints():
     """Rescan checkpoint directories and update the available models list."""
@@ -376,11 +389,12 @@ def get_extensions_list():
 def get_file(file: str):
     from starlette.responses import FileResponse
     fn = helpers.validate_path(file)
+    if os.path.abspath(fn) == os.path.abspath(shared.secrets_filename): # secrets file holds provider tokens, never served raw
+        raise HTTPException(status_code=403, detail=f"file not allowed: {os.path.basename(fn)}")
     return FileResponse(fn, media_type='application/octet-stream', filename=fn)
 
 
-def get_deletefile(file: str):
-    import os
+def delete_file(file: str):
     fn = helpers.validate_path(file, allowed_folder=True)
     if os.path.isdir(fn) and helpers.is_protected_folder(fn):
         log.warning(f'Delete: folder="{fn}" not allowed')
@@ -400,10 +414,9 @@ def get_deletefile(file: str):
         log.error(f'Delete: file="{fn}" error: {e}')
         raise HTTPException(status_code=500, detail=f"error deleting file {fn}: {str(e)}") from e
 
-def get_deleteimage(file: str):
-    import os
+def delete_image(file: str):
     fn = helpers.validate_path(file)
-    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff"):
+    if os.path.splitext(fn)[1].lower() not in IMAGE_EXTENSIONS:
         raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     try:
         os.remove(fn)
@@ -413,23 +426,12 @@ def get_deleteimage(file: str):
         log.error(f'Delete: image="{fn}" error: {e}')
         raise HTTPException(status_code=500, detail=f"error deleting image {fn}: {str(e)}") from e
 
-def pnginfo_items(items: dict) -> dict:
-    from PIL.TiffImagePlugin import IFDRational
-    def plain(val): # tiff tags hold rationals such as the resolution, which json cannot encode
-        if isinstance(val, IFDRational):
-            return float(val) if val.denominator else None
-        if isinstance(val, tuple):
-            return tuple(plain(v) for v in val)
-        return val
-    return {key: plain(val) for key, val in items.items()}
-
 def get_pnginfo(file: str):
     """Extract generation parameters from a image file path. Returns raw info string and parsed parameters dict."""
-    import os
     from PIL import Image
     from modules import images, infotext
     fn = helpers.validate_path(file)
-    if os.path.splitext(fn)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tiff", ".tif", ".jp2", ".jxl", ".avif"):
+    if os.path.splitext(fn)[1].lower() not in IMAGE_EXTENSIONS:
         raise HTTPException(status_code=403, detail=f"file {fn}: not an image file")
     image = None
     try:
@@ -443,14 +445,14 @@ def get_pnginfo(file: str):
     if geninfo is None:
         geninfo = ""
     params = infotext.parse(geninfo)
-    return models.ResImageInfo(info=geninfo, items=pnginfo_items(items), parameters=params)
+    return models.ResImageInfo(info=geninfo, items=items, parameters=params)
 
 def post_pnginfo(req: models.ReqImageInfo):
     """Extract generation parameters from a PNG image's metadata. Returns raw info string and parsed parameters dict."""
     from modules import images, script_callbacks, infotext
     if not req.image.strip():
         return models.ResImageInfo(info="", items={}, parameters={})
-    image = helpers.decode_base64_to_image(req.image.strip(), metadata=True)
+    image = helpers.decode_base64_to_image(req.image.strip(), convert=False)
     if image is None:
         return models.ResImageInfo(info="", items={}, parameters={})
     geninfo, items = images.read_info_from_image(image)
@@ -458,7 +460,7 @@ def post_pnginfo(req: models.ReqImageInfo):
         geninfo = ""
     params = infotext.parse(geninfo)
     script_callbacks.infotext_pasted_callback(geninfo, params)
-    return models.ResImageInfo(info=geninfo, items=pnginfo_items(items), parameters=params)
+    return models.ResImageInfo(info=geninfo, items=items, parameters=params)
 
 def get_control_models(unit_type: str = "controlnet"):
     """
@@ -513,6 +515,8 @@ def get_latent_history():
 
 def post_latent_history(req: models.ReqLatentHistory):
     """Select a latent history entry by name. Returns the index of the selected entry."""
+    if shared.history.find(req.name) < 0:
+        raise HTTPException(status_code=404, detail=f"Latent '{req.name}' not found")
     return shared.history.select(req.name)
 
 def post_watermark(req: models.ReqWatermark):

@@ -9,7 +9,7 @@ if os.environ.get('SD_PASTE_DEBUG', None) is not None:
 else:
     debug = lambda *args, **kwargs: None # pylint: disable=unnecessary-lambda-assignment
 re_size = re.compile(r"^(\d+)x(\d+)$") # int x int
-re_param = re.compile(r'(?<![\w ])\s*(\w[\w ]*):\s*("(?:[^"\\]|\\.)+"|[^,]*)(?:,|$)', re.DOTALL) # multi-word: value; key start and quoted value must stay unambiguous or matching goes super-linear
+re_param = re.compile(r'(?<![\w -])\s*(\w[\w -]*):\s*("(?:[^"\\]|\\.)+"|[^,]*)(?:,|$)', re.DOTALL) # multi-word: value; key start and quoted value must stay unambiguous or matching goes super-linear
 re_lora = re.compile("<lora:([^:]+):")
 
 
@@ -35,7 +35,6 @@ def parse(infotext):
         return {}
     debug(f'Raw: {infotext}')
 
-    remaining = infotext.replace('\nSteps:', ' Steps:')
     params = ['steps: ', 'seed: ', 'width: ', 'height: ', 'sampler: ', 'size: ', 'cfg scale: ', 'pipeline: '] # first param is one of those
     prompts = ['negative prompt: ', 'template: ', 'negative template: '] # first prompt field is implied
     search = params + prompts
@@ -50,30 +49,44 @@ def parse(infotext):
         idxs = [text.lower().find(param) for param in search if param in text.lower()]
         idx = min(idxs) if len(idxs) > 0 else 0
         res = text[:idx]
-        text = text.replace(res, '')
-        res = res.strip("\n").strip()
+        text = text[idx:]
+        res = res.strip().strip(" ,\n") # legacy inline fields can have comma delimiters
         debug(f'Params extract: keyword="{keyword}" idx={idx} res="{res}"')
         return res, text
 
-    prompt, remaining = extract('', remaining) # prompt is always first
-    negative, remaining = extract('negative prompt', remaining)
-    template, remaining = extract('template', remaining)
-    negative_template, remaining = extract('negative template', remaining)
+    body, newline, remaining = infotext.rstrip().rpartition('\n')
+    prompt, negative_marker, negative = f'\n{body}'.partition('\nNegative prompt: ')
+    fields = negative if negative_marker else prompt
+    fields, _, negative_template = fields.partition('\nNegative template: ')
+    fields, _, template = fields.partition('\nTemplate: ')
+    prompt, negative = (prompt, fields) if negative_marker else (fields, '')
+    # Without the writer's negative header, keep legacy inline fields and continued parameter lists.
+    legacy_prompt = f'{prompt.rstrip().lower()} '
+    legacy = not negative_marker and (body.rstrip().endswith(',') or any(label in legacy_prompt for label in prompts))
+    if newline and remaining.startswith('Steps:') and not legacy:
+        prompt, negative, template, negative_template = (value.strip() for value in (prompt, negative, template, negative_template))
+    else:
+        remaining = infotext.replace('\nSteps:', ' Steps:')
+        prompt, remaining = extract('', remaining) # prompt is always first
+        negative, remaining = extract('negative prompt', remaining)
+        template, remaining = extract('template', remaining)
+        negative_template, remaining = extract('negative template', remaining)
 
     params = dict(re_param.findall(remaining))
     if len(list(params)) == 0:
         params['Prompt'] = infotext
         return params
-    params['Prompt'] = prompt if len(prompt) > 0 else None
-    params['Negative prompt'] = negative if len(negative) > 0 else None
-    if len(template) > 0 and template != params['Prompt']:
-        params['Template'] = template
-    if len(negative_template) > 0 and negative_template != params['Negative prompt']:
-        params['Negative template'] = negative_template
+    # Literal fields take precedence over serialized parameters with the same name.
+    text_fields = {'Prompt': prompt or None, 'Negative prompt': negative or None}
+    if template and template != prompt:
+        text_fields['Template'] = template
+    if negative_template and negative_template != negative:
+        text_fields['Negative template'] = negative_template
+    params.update(text_fields)
     debug(f'Params: {params}')
 
     for key, val in params.copy().items():
-        if key in ('Prompt', 'Negative prompt', 'Template', 'Negative template'):
+        if key in text_fields:
             continue # prompt text is kept as written: a trailing comma, quotes or digits are part of the prompt
         quoted = unquote(val)
         val = quoted if quoted is not val else quoted.strip(" ,\n").replace('\\\n', '') # a quoted value is exactly what quote() wrote

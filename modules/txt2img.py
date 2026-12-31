@@ -113,7 +113,7 @@ def txt2img(id_task, state,
     error = shared.state.error # of a failed pass, read while the request has the queue: the next job's begin clears it
     if processed is None:
         return [], '', '', 'Error: processing failed'
-    generation_info_js = processed.js() if processed is not None else ''
-    if processed is None:
+    generation_info_js = processed.js()
+    if not processed.images and not error:
         return [], generation_info_js, '', 'Error: no images'
     return processed.images, generation_info_js, processed.info, plaintext_to_html(f'Error: {error}\n{processed.comments}'.rstrip() if error else processed.comments) # shown under the gallery with the images made so far, as the api answer carries it

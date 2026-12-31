@@ -16,7 +16,7 @@ warned = False
 loaded_vae = None
 loaded_cls = None
 loaded_type = None
-fallback = False # the last decode asked for as tiny, remote or REPA-E ran the full vae instead: load_failed() was true, the remote call or the REPA-E loader gave nothing
+fallback = False # the last decode asked for as tiny ran the full vae instead: load_failed() was true
 dtype = devices.dtype_vae if (devices.dtype_vae != torch.bfloat16) else torch.float16 # taesd does not play nice with bfloat16
 
 
@@ -41,6 +41,15 @@ taesd_map = {
     # https://github.com/madebyollin/taem1
     'mochivideo': ('taem1', 'https://github.com/madebyollin/taem1/raw/refs/heads/main/taem1.pth'),
 }
+
+
+def unload():
+    global loaded_cls, loaded_vae, loaded_type # pylint: disable=global-statement
+    if loaded_vae is not None:
+        loaded_cls = None
+        loaded_vae = None
+        loaded_type = None
+        devices.torch_gc(force=True, reason='taesd:unload')
 
 
 def load_model():

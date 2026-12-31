@@ -3,7 +3,8 @@ import sys
 import html
 import threading
 import time
-from contextlib import contextmanager
+import concurrent.futures
+from contextlib import contextmanager, nullcontext
 from queue import SimpleQueue
 from modules import shared, progress, errors, timer
 from modules.logger import log
@@ -11,13 +12,33 @@ from modules.logger import log
 
 _queue_lock = threading.Lock() # internal
 _queue_debug = os.environ.get('SD_QUEUE_DEBUG', None) is not None
+_gpu_lock = threading.Lock() # two first calls at once would each start a gpu thread, and is_gpu_thread() would know only one of them
+_gpu_executor = None
+_gpu_thread = None
+
+
+def _extend_anyio_worker_idle():
+    # anyio evicts worker threads idle for more than 10s by default, so the next gradio call can land on a new thread
+    # this can cause repeated cuDNN benchmark searches since pytorch v8 benchmark cache is thread-local
+    try:
+        from anyio._backends import _asyncio # pylint: disable=import-outside-toplevel
+        _asyncio.WorkerThread.MAX_IDLE_TIME = max(int(_asyncio.WorkerThread.MAX_IDLE_TIME), 60)
+    except Exception:
+        pass
+
+
+_extend_anyio_worker_idle()
 
 
 class Queue:
-    holder = None # id of the thread that holds the queue, None while no request does
+    holder = None # id of the thread that runs the request holding the queue: the gpu thread while that request waits for a call there, None while no request holds it and between the steps of a pinned generator
+    nested = 0 # times the gpu thread entered the queue inside a call of the request that holds it
     hold = threading.local() # taken, released: the stop and skip counters when this thread last took and let go of the queue, which tell the scheduler a stop of its task from a stop of a request it waited behind
 
     def __enter__(self):
+        if is_gpu_thread() and holds_queue(): # the request that waits for this call holds the queue: waiting for it here would wait for itself
+            Queue.nested += 1
+            return _queue_lock
         _queue_lock.acquire()
         Queue.holder = threading.get_ident()
         shared.state.queue_requests = shared.state.interrupt_requests # a stop requested from here on is this request's: its generation steps check for one that a nested job cleared
@@ -28,6 +49,9 @@ class Queue:
         return _queue_lock
 
     def __exit__(self, exc_type, exc_val, exc_tb): # pylint: disable=unused-argument
+        if is_gpu_thread() and Queue.nested > 0:
+            Queue.nested -= 1
+            return
         Queue.hold.released = (shared.state.interrupt_requests, shared.state.skip_requests)
         shared.state.queue_requests = None
         Queue.holder = None
@@ -107,6 +131,67 @@ def held_queue():
             _reentry.held = False
 
 
+def get_gpu_executor():
+    # single long-lived worker thread, so thread-local state stays warm between generations
+    global _gpu_executor, _gpu_thread # pylint: disable=global-statement
+    with _gpu_lock:
+        if _gpu_executor is None:
+            _gpu_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='SDNextGPU')
+            _gpu_thread = _gpu_executor.submit(lambda: threading.current_thread()).result()
+            log.debug(f'Queue: GPU thread={_gpu_thread.name}')
+        return _gpu_executor
+
+
+def is_gpu_thread():
+    return _gpu_thread is not None and threading.current_thread() is _gpu_thread
+
+
+def _run_as_holder(func, *args, **kwargs):
+    # runs on the gpu thread for the request that holds the queue: jobs and queued calls nested in it are that request's own
+    holder = Queue.holder
+    Queue.holder = threading.get_ident()
+    try:
+        return func(*args, **kwargs)
+    finally:
+        Queue.holder = holder
+
+
+def run_on_gpu_thread(func, *args, **kwargs):
+    # pytorch cuDNN v8 keeps execution plans in a thread-local cache, so dispatching generations to any worker thread
+    # repeats the benchmark search for every conv shape; running on one pinned thread preserves the cached plans
+    if is_gpu_thread(): # already pinned, run inline to avoid nested dispatch
+        return func(*args, **kwargs)
+    if holds_queue():
+        return get_gpu_executor().submit(_run_as_holder, func, *args, **kwargs).result()
+    return get_gpu_executor().submit(func, *args, **kwargs).result() # func must not wait for the queue: the request that holds it may be waiting for the gpu thread
+
+
+def run_generator_on_gpu_thread(gen):
+    # pinned equivalent for generator functions: each step is resumed on the gpu thread so the cache stays warm
+    if is_gpu_thread():
+        yield from gen
+        return
+    held = holds_queue()
+    with nullcontext() if held else Queue(): # taken before the gpu thread: a step that waited for the queue there would block the thread that the request holding the queue waits for
+        if not held:
+            Queue.holder = None # gradio runs each step in a pool thread that serves other calls in between: the request runs on the gpu thread only
+        executor = get_gpu_executor()
+        try:
+            while True:
+                value = executor.submit(_run_as_holder, next, gen, _sentinel).result()
+                if value is _sentinel:
+                    return
+                yield value
+        finally: # closed on the gpu thread too: a generator abandoned halfway ends its job there, before the queue is released
+            if is_gpu_thread():
+                _run_as_holder(gen.close)
+            else:
+                executor.submit(_run_as_holder, gen.close).result()
+
+
+_sentinel = object() # default value passed to next() so generator exhaustion is detected
+
+
 def wrap_queued_call(func):
     def f(*args, **kwargs):
         if getattr(_reentry, 'held', False): # called inside held_queue(): waiting for the queue would wait for itself
@@ -155,9 +240,9 @@ def wrap_gradio_gpu_call(func, extra_outputs=None, name=None):
         else:
             id_task = None
         with Queue():
-            jobid = shared.state.begin(name if name is not None else func.__name__, task_id=id_task or 0) # once the request runs: begun while it waits for the queue, the job resets the counters and the stop flag of the request that is running
-            progress.start_task(id_task)
+            jobid = shared.state.begin(name, task_id=id_task or 0) # once the request runs: begun while it waits for the queue, the job resets the counters and the stop flag of the request that is running
             try:
+                progress.start_task(id_task, job_name=name)
                 res = func(*args, **kwargs)
                 progress.record_results(id_task, res)
             except Exception as e:

@@ -93,14 +93,10 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
             args["UNet hash"] = unet_hash[0:10] if unet_hash else None
 
     from modules.vae import sd_vae_taesd
-    if p.vae_type == 'Full' or p.vae_type == 'Micro' or (p.vae_type in ('Tiny', 'Remote', 'Repa') and sd_vae_taesd.fallback): # images have no micro decode, and a tiny, remote or REPA-E decoder that gave nothing falls back: both run the full decode
+    if p.vae_type in ('Full', 'Micro', 'Remote', 'Repa') or (p.vae_type == 'Tiny' and sd_vae_taesd.fallback): # images have no micro decode, the remote and REPA-E decoders no longer exist, and a tiny decoder that cannot be loaded falls back: all run the full decode
         args["VAE"] = (None if sd_vae.loaded_vae_file is None else os.path.splitext(os.path.basename(sd_vae.loaded_vae_file))[0])
     elif p.vae_type == 'Tiny':
         args["VAE"] = 'TAESD'
-    elif p.vae_type == 'Repa': # the decode type an sd_vae override of 'REPA-E' sets and the decode runs
-        args["VAE"] = 'REPA-E'
-    elif p.vae_type == 'Remote':
-        args["VAE"] = 'Remote'
     if grid is None and (p.n_iter > 1 or p.batch_size > 1) and index >= 0:
         args['Index'] = f'{p.iteration + 1}x{index + 1}'
     if grid is not None:
@@ -205,7 +201,9 @@ def create_infotext(p: StableDiffusionProcessing, all_prompts=None, all_seeds=No
     if getattr(p, 'sampler_name', None) is not None and p.sampler_name.lower() != 'default':
         _eta_delta = get_opt('eta_noise_seed_delta')
         args["Sampler eta delta"] = _eta_delta if _eta_delta != 0 and sd_samplers_common.is_sampler_using_eta_noise_seed_delta(p) else None
-        args['Sampler timesteps'] = get_opt('schedulers_timesteps') if get_opt('schedulers_timesteps') != shared.opts.data_labels.get('schedulers_timesteps').default else None
+        from modules.sd_samplers_diffusers import parse_timesteps
+        _timesteps = get_opt('schedulers_timesteps')
+        args['Sampler timesteps'] = _timesteps if len(parse_timesteps(_timesteps)) > 0 else None # only record override that is actually applied
         args['Sampler spacing'] = get_opt('schedulers_timestep_spacing') if get_opt('schedulers_timestep_spacing') != shared.opts.data_labels.get('schedulers_timestep_spacing').default else None
         args['Sampler sigma'] = get_opt('schedulers_sigma') if get_opt('schedulers_sigma') != shared.opts.data_labels.get('schedulers_sigma').default else None
         args['Sampler order'] = get_opt('schedulers_solver_order') if get_opt('schedulers_solver_order') != shared.opts.data_labels.get('schedulers_solver_order').default else None

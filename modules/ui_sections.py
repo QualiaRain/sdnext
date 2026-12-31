@@ -1,3 +1,4 @@
+import time
 import threading
 import gradio as gr
 from modules import shared, modelloader, ui_symbols, ui_common, sd_samplers
@@ -82,6 +83,8 @@ def create_toprow(
                 styles_btn_select.click(_js="applyStyles", fn=parse_style, inputs=[styles], outputs=[styles], show_progress='hidden')
                 styles_btn_apply.click(fn=apply_styles, inputs=[prompt, negative_prompt, styles], outputs=[prompt, negative_prompt, styles], show_progress='hidden')
                 styles_btn_save.click(fn=lambda: None, _js='() => quickSaveStyle()', inputs=[], outputs=[], show_progress='hidden')
+                styles_btn_clear = gr.Button(visible=False, elem_id=f"{id_part}_styles_clear")
+                styles_btn_clear.click(fn=lambda: gr.Dropdown.update(value=[]), inputs=[], outputs=[styles], show_progress='hidden')
     return prompt, styles, negative_prompt, submit, reprocess, button_paste, button_extra, token_counter, token_button, negative_token_counter, negative_token_button, schedule
 
 
@@ -146,7 +149,7 @@ def create_advanced_inputs(tab):
             with gr.Row():
                 clip_skip = gr.Slider(label='CLiP skip', value=1, minimum=0, maximum=12, step=0.1, elem_id=f"{tab}_clip_skip", interactive=shared.opts.clip_skip_enabled)
             with gr.Row(elem_id=f"{tab}_vae_options"):
-                vae_type = gr.Dropdown(label='VAE type', choices=['Full', 'Tiny', 'Remote'], value='Full', elem_id=f"{tab}_vae_type")
+                vae_type = gr.Dropdown(label='VAE type', choices=['Full', 'Tiny'], value='Full', elem_id=f"{tab}_vae_type")
             with gr.Row(elem_id=f"{tab}_advanced_options"):
                 tiling = gr.Checkbox(label='Texture tiling', value=False, elem_id=f"{tab}_tiling")
                 hidiffusion = gr.Checkbox(label='HiDiffusion', value=False, elem_id=f"{tab}_hidiffusion")
@@ -278,6 +281,16 @@ def save_with_debounce(delay=0.5):
         _save_timer.start()
 
 
+def connect_sampler_option(component, fn, inputs, delay=0.3):
+    # gradio drops an event while the previous one of the same component is pending, so .then sends the current value once more
+    # delay keeps .change pending until any earlier .then is done, otherwise the last .then could be dropped or overtaken
+    def apply_and_wait(*args):
+        fn(*args)
+        time.sleep(delay)
+
+    component.change(fn=apply_and_wait, inputs=inputs, outputs=[], queue=False).then(fn=fn, inputs=inputs, outputs=[], queue=False)
+
+
 def sampler_ui_defaults(name):
     from modules import sd_samplers_diffusers
 
@@ -316,8 +329,6 @@ def sampler_ui_defaults(name):
     defaults.update(model_defaults)
     defaults.update(sd_samplers_diffusers.config.get(name, {}))
     defaults.update(sampler.options)
-    if 'num_train_timesteps' in defaults:
-        values['schedulers_timesteps'] = str(defaults['num_train_timesteps'])
     if 'prediction_type' in defaults and 'Flow' in name and name not in sd_samplers_diffusers.flow_exclude:
         defaults['prediction_type'] = 'flow_prediction'
     if 'SGM' in name:
@@ -546,20 +557,20 @@ def create_sampler_options(tabname):
     sampler_sigma.change(fn=set_sampler_sigma, inputs=[sampler_sigma], outputs=[])
     sampler_spacing.change(fn=set_sampler_spacing, inputs=[sampler_spacing], outputs=[])
     sampler_presets.change(fn=set_sampler_preset, inputs=[sampler_presets], outputs=[sampler_timesteps])
-    sampler_timesteps.change(fn=set_sampler_timesteps, inputs=[sampler_timesteps], outputs=[])
+    connect_sampler_option(sampler_timesteps, fn=set_sampler_timesteps, inputs=[sampler_timesteps])
     sampler_prediction.change(fn=set_sampler_prediction, inputs=[sampler_prediction], outputs=[])
     sampler_beta.change(fn=set_sampler_beta, inputs=[sampler_beta], outputs=[])
-    sampler_order.change(fn=set_sampler_order, inputs=[sampler_order], outputs=[])
-    sampler_shift.change(fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift], outputs=[])
-    sampler_base_shift.change(fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift], outputs=[])
-    sampler_max_shift.change(fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift], outputs=[])
+    connect_sampler_option(sampler_order, fn=set_sampler_order, inputs=[sampler_order])
+    connect_sampler_option(sampler_shift, fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift])
+    connect_sampler_option(sampler_base_shift, fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift])
+    connect_sampler_option(sampler_max_shift, fn=set_sampler_shift, inputs=[sampler_shift, sampler_base_shift, sampler_max_shift])
     sampler_options.change(fn=set_sampler_options, inputs=[sampler_options], outputs=[])
     sampler_fallback.change(fn=set_sampler_fallback, inputs=[sampler_fallback], outputs=[])
-    sampler_sigma_adjust_val.change(fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max], outputs=[])
-    sampler_sigma_adjust_min.change(fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max], outputs=[])
-    sampler_sigma_adjust_max.change(fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max], outputs=[])
-    sampler_base_image_seq_len.change(fn=set_sampler_seq_lens, inputs=[sampler_base_image_seq_len, sampler_max_image_seq_len], outputs=[])
-    sampler_max_image_seq_len.change(fn=set_sampler_seq_lens, inputs=[sampler_base_image_seq_len, sampler_max_image_seq_len], outputs=[])
+    connect_sampler_option(sampler_sigma_adjust_val, fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max])
+    connect_sampler_option(sampler_sigma_adjust_min, fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max])
+    connect_sampler_option(sampler_sigma_adjust_max, fn=set_sigma_adjust, inputs=[sampler_sigma_adjust_val, sampler_sigma_adjust_min, sampler_sigma_adjust_max])
+    connect_sampler_option(sampler_base_image_seq_len, fn=set_sampler_seq_lens, inputs=[sampler_base_image_seq_len, sampler_max_image_seq_len])
+    connect_sampler_option(sampler_max_image_seq_len, fn=set_sampler_seq_lens, inputs=[sampler_base_image_seq_len, sampler_max_image_seq_len])
 
 
 def create_hires_inputs(tab):

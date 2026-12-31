@@ -24,7 +24,7 @@ def process_boolean_tag(tag):
 
 
 def process_list_tag(tag):
-    return [x.strip() for x in tag.split(',') if len(x.strip()) > 0]
+    return [x.strip() for x in tag.split(",") if len(x.strip()) > 0]
 
 
 prompt_tags = {
@@ -76,6 +76,8 @@ def cmdargs(line):
         val = args[pos+1]
         if tag == "sampler_name":
             val = sd_samplers.samplers_map.get(val.lower(), None)
+        if tag == "detailer":
+            tag = "detailer_enabled" # name of the processing attribute
         res[tag] = func(val)
         pos += 2
     return res
@@ -140,12 +142,11 @@ class PromptsFromFileScript(scripts_manager.Script):
         infotexts = []
         for args in jobs:
             copy_p = copy.copy(p)
-            copy_p.override_settings = dict(copy_p.override_settings) # processing pops the overrides it consumes (a decode-type vae, an unknown checkpoint) from the dict: each line starts from the request's own
+            copy_p.override_settings = dict(getattr(p, 'override_settings', None) or {}) # processing pops the overrides it consumes (a decode-type vae, an unknown checkpoint) from the dict: each line starts from the request's own
+            copy_p.extra_generation_params = copy.copy(p.extra_generation_params) # processing writes per-image keys, such as the loaded loras, into it
             for k, v in args.items():
                 if k == 'sd_model': # checkpoint for this line only, as a request override
                     copy_p.override_settings = {**copy_p.override_settings, 'sd_model_checkpoint': v}
-                elif k == 'detailer':
-                    copy_p.detailer_enabled = v
                 else:
                     setattr(copy_p, k, v)
             proc = process_images(copy_p)

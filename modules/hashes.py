@@ -31,6 +31,7 @@ progress_ok = True
 # defaultdict allows for easily using new stores without needing to define them ahead of time
 _data: defaultdict[str, HashStore] = defaultdict(HashStore)
 cache_lock = threading.Lock()
+dirty_stores: set[str | None] = set() # stores with unsaved changes; empty means untracked (write-on-save)
 
 
 def load_cache():
@@ -38,9 +39,22 @@ def load_cache():
         for store, data in readfile(cache_filename, lock=True, as_type="dict").items():
             _data[store] = HashStore(data)
 
+def mark_dirty(store: KnownHashStores | str | None = None):
+    """Flag a hash store as changed so the next save_cache() will write it."""
+    dirty_stores.add(store)
 
-def save_cache():
+
+def flush_cache():
+    """Write the hash cache to disk once and clear the dirty tracking. Used to batch backfill writes."""
+    mark_dirty()
+    save_cache()
+
+
+def save_cache(force: bool = False):
     with cache_lock:  # snapshot and write together, so a later save never lands under an earlier snapshot
+        if not force and len(dirty_stores) == 0:
+            return # nothing changed since the last write
+        dirty_stores.clear() # before the snapshot: a store marked while the file is written is left for the save that waits on the lock
         snapshot = {store: dict(data) for store, data in list(_data.items()) if len(data) > 0}  # dict() of a store runs under the GIL, so add_hash from another thread cannot interrupt it
         writefile(snapshot, cache_filename)
 
@@ -80,9 +94,8 @@ def sha256_from_cache(filename: str, title: str, *, store: KnownHashStores | str
     if title not in hashes:
         return None
     cached = hashes[title]
-    if not cached["sha256"]:
-        return None
-    if os.path.isfile(filename) and os.path.getmtime(filename) != cached["mtime"]: # any change, also to an older time, as for a file restored from a backup or copied with its times
+    # Keep cache hits for UNet names in infotext and for Hub snapshot directories.
+    if not cached["sha256"] or (os.path.isfile(filename) and os.path.getmtime(filename) != cached["mtime"]):
         return None
     return cached["sha256"]
 
@@ -99,6 +112,7 @@ def sha256(filename: str, title: str, *, store: KnownHashStores | str | None = N
     if ('models--' in filename) and ('snapshot' in filename): # use hf_hub assigned hash
         sha256_value = os.path.basename(filename)
         cache(store).add_hash(title, os.path.getmtime(filename), sha256_value)
+        mark_dirty(store)
         save_cache()
         return sha256_value
 
@@ -122,6 +136,7 @@ def sha256(filename: str, title: str, *, store: KnownHashStores | str | None = N
         else:
             sha256_value = calculate_sha256(filename)
         cache(store).add_hash(title, os.path.getmtime(filename), sha256_value)
+        mark_dirty(store)
     finally: # also when the file cannot be read: a job left open reads as running until the next one begins
         if job is not None:
             job.end()

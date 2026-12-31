@@ -2,20 +2,44 @@ import io
 import re
 import json
 from PIL import Image, ExifTags, TiffTags
+from PIL.TiffImagePlugin import IFDRational
 
 
-def safe_decode_string(s: bytes, keep_controls: bool = False):
-    remove_prefix = lambda text, prefix: text[len(prefix):] if text.startswith(prefix) else text  # pylint: disable=unnecessary-lambda-assignment
-    s = remove_prefix(s, b'UNICODE')
-    s = remove_prefix(s, b'ASCII')
-    s = remove_prefix(s, b'\x00')
-    for encoding in ["utf-16-le", "utf-16-be", "utf-8", "utf-16", "ascii", "latin_1", "cp1252", "cp437"]: # try different encodings
+_UNESCAPE_RE = re.compile(r'\\x([0-9a-fA-F]{1,2})|\\u([0-9a-fA-F]{4})')
+
+
+def unescape_ascii_metadata(text: str) -> str:
+    """Reverses the backslashreplace cast from the EXR writer; plain text passes through untouched."""
+    def convert(match: re.Match) -> str:
+        if match.group(1) is not None:
+            return chr(int(match.group(1), 16))
+        return chr(int(match.group(2), 16))
+    return _UNESCAPE_RE.sub(convert, text)
+
+
+def safe_decode_string(s: bytes, *, ascii_tag: bool = False, exif_tag: bool = True):
+    preferred = {
+        b'ASCII\x00\x00\x00': ('ascii',),
+        b'UNICODE\x00': (), # use the BOM or the existing UTF-16 byte-order checks below
+        b'JIS\x00\x00\x00\x00\x00': ('iso2022_jp', 'shift_jis'), # escaped JIS and the piexif encoding
+        b'\x00' * 8: (), # undefined charset, use the fallback order
+    }.get(s[:8]) if exif_tag else None
+    if ascii_tag and s.isascii():
+        preferred = ('ascii',)
+    elif preferred is not None:
+        s = s[8:]
+    else:
+        preferred = ()
+        s = s.removeprefix(b'UNICODE').removeprefix(b'ASCII').removeprefix(b'\x00') # legacy prefixes
+    if s.startswith((b'\xff\xfe', b'\xfe\xff')):
+        preferred += ('utf-16',)
+    for encoding in (*preferred, "utf-16-le", "utf-16-be", "utf-8", "utf-16", "ascii", "latin_1", "cp1252", "cp437"):
         try:
             if encoding == "utf-16-le":
                 if not (len(s) >= 2 and len(s) % 2 == 0 and all(b == 0 for b in s[1 : min(len(s), 20) : 2])): # not utf-16-le
                     continue
             val = s.decode(encoding, errors="strict")
-            val = re.sub(r'\x00' if keep_controls else r'[\x00-\x09]', '', val).strip() # remove remaining special characters; text such as the infotext keeps its tabs and drops only nul padding
+            val = re.sub(r'[\x00-\x08]', '', val).strip() # remove padding while preserving internal tabs
             if len(val) == 0: # remove empty strings
                 val = None
             # debug(f'Metadata: decode="{val}" encoding="{encoding}"')
@@ -116,6 +140,20 @@ def parse_xmp_metadata(data: dict):
     return ''
 
 
+def _decode_tiff_value(key, value):
+    if isinstance(value, IFDRational):
+        return float(value) if value.denominator else None
+    if isinstance(value, tuple):
+        return tuple(_decode_tiff_value(key, item) for item in value)
+    if key == 'UserComment' and isinstance(value, bytes):
+        from piexif.helper import UserComment
+        try:
+            return UserComment.load(value)
+        except ValueError:
+            return safe_decode_string(value)
+    return value
+
+
 def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> tuple[str, dict]:
     if image is None:
         return '', {}
@@ -125,6 +163,10 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
             image.load()
         except Exception:
             return '', {}
+    try:
+        image.load() # metadata such as png text chunks is only populated into image.info after load
+    except Exception:
+        pass
 
     tags = {TiffTags.TAGS.get(tag): image.tag_v2[tag] for tag in image.tag_v2} if hasattr(image, 'tag_v2') else {} # ty: ignore[not-iterable]
     description = tags.get('ImageDescription')
@@ -136,6 +178,8 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
     items = dict(image.info) if image.info else {}  # copy so popping doesn't mutate the source image's info dict
     # extend items with tags
     items.update(tags)
+    if hasattr(image, 'tag_v2'): # Pillow can also put rationals in image.info['resolution']
+        items = {key: _decode_tiff_value(key, value) for key, value in items.items()}
 
     geninfo = items.pop('parameters', None) or items.pop('UserComment', None) or items.pop('ImageDescription', None) or ''
     if isinstance(geninfo, dict):
@@ -154,12 +198,14 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
             exif = piexif.load(items["exif"])
         except Exception:
             exif = {}
-        for _key, subkey in exif.items():
-            # debug(f'Metadata EXIF: key="{_key}" subkey="{subkey}" type="{type(subkey)}"')
+        for ifd, subkey in exif.items():
+            # debug(f'Metadata EXIF: key="{ifd}" subkey="{subkey}" type="{type(subkey)}"')
             if isinstance(subkey, dict):
+                exif_tags = piexif.TAGS.get(ifd, {})
                 for key, val in subkey.items():
                     if isinstance(val, bytes): # decode bytestring
-                        val = safe_decode_string(val, keep_controls=ExifTags.TAGS.get(key) == 'UserComment')
+                        ascii_tag = exif_tags.get(key, {}).get('type') == piexif.TYPES.Ascii
+                        val = safe_decode_string(val, ascii_tag=ascii_tag)
                     if isinstance(val, tuple) and isinstance(val[0], int) and isinstance(val[1], int) and val[1] > 0: # convert camera ratios
                         val = round(val[0] / val[1], 2)
                     if val is not None and key in ExifTags.TAGS: # add known tags
@@ -181,7 +227,7 @@ def read_info_from_image(image: Image.Image | str, watermark: bool = False) -> t
 
     for key, val in items.items():
         if isinstance(val, bytes): # decode bytestring
-            items[key] = safe_decode_string(val)
+            items[key] = safe_decode_string(val, exif_tag=key in tags)
             # debug(f'Metadata: key="{key}" value="{items[key]}"')
 
     geninfo += parse_comfy_metadata(items)

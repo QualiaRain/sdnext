@@ -310,6 +310,7 @@ class ControlNet():
     def load(self, model_id: str | None = None, force: bool = False) -> str:
         job = None
         with load_lock:
+            jobid = None
             try:
                 t0 = time.time()
                 model_id = model_id or self.model_id
@@ -394,8 +395,6 @@ class ControlNet():
                 t1 = time.time()
                 self.model_id = model_id
                 log.info(f'Control {what} model loaded: id="{self.model_id}" path="{model_path}" cls={cls.__name__} time={t1-t0:.2f}')
-                if job is None:
-                    state.end(jobid)
                 return f'{what} loaded model: {self.model_id}'
             except Exception as e:
                 log.error(f'Control {what} model load: id="{model_id}" {e}')
@@ -404,6 +403,8 @@ class ControlNet():
             finally:
                 if job is not None: # also on an early return or a failed load: a job left open reads as running until the next one begins
                     job.end()
+                elif jobid is not None:
+                    state.end(jobid)
 
 
 class ControlNetPipeline():

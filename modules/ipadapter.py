@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 clip_loaded = None
 adapters_loaded = []
+adapters_applied = False
 CLIP_ID = "h94/IP-Adapter"
 OPEN_ID = "openai/clip-vit-large-patch14"
 SIGLIP_ID = 'google/siglip-so400m-patch14-384'
@@ -155,7 +156,8 @@ def group_offload_strip(pipe) -> bool:
 
 
 def unapply(pipe, unload: bool = False): # pylint: disable=arguments-differ
-    if len(adapters_loaded) == 0:
+    global adapters_applied # pylint: disable=global-statement
+    if len(adapters_loaded) == 0 or not adapters_applied:
         return
     stripped = group_offload_strip(pipe)
     try:
@@ -185,6 +187,7 @@ def unapply(pipe, unload: bool = False): # pylint: disable=arguments-differ
             module.set_default_attn_processor()
     except Exception as e:
         log.error(f'IP adapter unapply: {e}')
+    adapters_applied = False
     if stripped:
         sd_models.set_diffuser_offload(pipe, op='model')
 
@@ -238,6 +241,7 @@ def load_image_encoder(pipe: DiffusionPipeline, adapter_names: list[str]):
             clip_loaded = f'{clip_repo}/{clip_subfolder}'
             pipe = sd_models.apply_balanced_offload(pipe, force=True)
         except Exception as e:
+            shared.state.end(jobid)
             log.error(f'IP adapter load: encoder="{clip_repo}/{clip_subfolder}" {e}')
             errors.display(e, 'IP adapter: type=encoder')
             return False
@@ -252,6 +256,7 @@ def load_image_encoder(pipe: DiffusionPipeline, adapter_names: list[str]):
 def load_feature_extractor(pipe):
     # load feature extractor used by ip adapter
     if pipe.feature_extractor is None:
+        jobid = None
         try:
             jobid = shared.state.begin('Load extractor')
             offline_config = { 'local_files_only': True } if shared.opts.offline_mode else {}
@@ -266,6 +271,8 @@ def load_feature_extractor(pipe):
             pipe = sd_models.apply_balanced_offload(pipe, force=True, silent=True)
             log.debug(f'IP adapter load: extractor={pipe.feature_extractor.__class__.__name__}')
         except Exception as e:
+            if jobid is not None:
+                shared.state.end(jobid)
             log.error(f'IP adapter load: extractor {e}')
             errors.display(e, 'IP adapter: type=extractor')
             return False
@@ -351,7 +358,7 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         adapter_scales = [1.0]
     if adapter_names is None:
         adapter_names = []
-    global adapters_loaded # pylint: disable=global-statement
+    global adapters_loaded, adapters_applied # pylint: disable=global-statement
     # overrides
     if hasattr(p, 'ip_adapter_names'):
         if isinstance(p.ip_adapter_names, str):
@@ -404,6 +411,7 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
 
     # main code
     stripped = False
+    changed = False
     try:
         t0 = time.time()
         repos = [adapter.get('repo', None) for adapter in adapters if adapter.get('repo', 'none') != 'none']
@@ -426,6 +434,7 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         unet = getattr(pipe, 'unet', None)
         if unet is not None and hasattr(unet, 'attn_processors') and not any(type(proc).__name__.startswith('IPAdapter') for proc in unet.attn_processors.values()):
             unet.ip_adapter_saved_processors = unet.attn_processors # restored by unapply
+        changed = True # before the load: one that fails partway leaves the UNet patched, and unapply has to restore it
         pipe.load_ip_adapter(repos, **kwargs)
         adapters_loaded = names
         if hasattr(p, 'ip_adapter_layers'):
@@ -459,6 +468,8 @@ def apply(pipe, p: processing.StableDiffusionProcessing, adapter_names=None, ada
         log.error(f'IP adapter load: adapters={adapter_names} repo={repos} folders={subfolders} names={names} {e}')
         errors.display(e, 'IP adapter: type=adapter')
     finally:
+        if changed:
+            adapters_applied = True
         if stripped:
             sd_models.set_diffuser_offload(pipe, op='model')
     return True

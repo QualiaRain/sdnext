@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 from pathlib import Path
@@ -31,8 +32,14 @@ class ResUpload(BaseModel):
     overwrite: bool
 
 
+def is_within_path(path: Path, parent: Path) -> bool:
+    path_parts = tuple(part.casefold() for part in path.parts)
+    parent_parts = tuple(part.casefold() for part in parent.parts)
+    return len(path_parts) >= len(parent_parts) and path_parts[:len(parent_parts)] == parent_parts
+
+
 def check_file(filename, path, overwrite):
-    if len(path) > 0 and (os.path.isabs(path) or not os.path.isdir(os.path.join(paths.data_path, path))): # relative to the data folder, where the file is stored
+    if len(path) > 0 and (os.path.isabs(path) or '\x00' in path):
         raise HTTPException(status_code=400, detail="Invalid path")
     fn = os.path.basename(filename)
     if not fn or fn in {'.', '..'} or '\x00' in fn: # a NUL byte makes every later file system call raise
@@ -46,25 +53,30 @@ def check_file(filename, path, overwrite):
         raise HTTPException(status_code=400, detail="Absolute paths are not allowed")
     if len(Path(fn).parts) < parts: # the file name sanitized to nothing: the folder would be taken as the name
         raise HTTPException(status_code=400, detail="Invalid filename")
+    if path and (Path(fn).anchor or Path(fn).parent != Path(path)):
+        raise HTTPException(status_code=400, detail="Invalid path")
     name = fn
     if Path(fn).parent == Path('.'): # just filename, no path
         fn = os.path.join(tempfile.gettempdir(), fn)
     else:
         fn = os.path.join(paths.data_path, fn)
+    target = Path(fn).resolve()
+    protected_folders = {'extensions', 'extensions-builtin', 'scripts', 'modules', 'pipelines'}
+    protected_paths = (
+        (Path(root) / folder).resolve()
+        for root in (paths.script_path, paths.data_path)
+        for folder in protected_folders
+    )
+    protected_paths = (*protected_paths, Path(paths.extensions_dir).resolve())
+    if any(is_within_path(target, folder) for folder in protected_paths):
+        raise HTTPException(status_code=400, detail="Uploads to executable folders are not allowed")
     from modules.api import helpers
-    cut = helpers.sanitize_filename(fn) # the path check cuts a long path to this
     too_long = len(os.path.abspath(fn)) > 256 # the path check cuts a path only above this length
-    requested = Path(os.path.dirname(fn)).resolve()
     fn = helpers.validate_path(fn, allowed_file=True)
-    if Path(cut).parent.resolve() != requested or os.path.basename(cut) == os.path.splitext(os.path.basename(name))[1]: # the path limit cut the whole name, or into the folder
-        raise HTTPException(status_code=400, detail="Path too long" if too_long else "Invalid filename") # a short path that loses its name has a name the path check strips, such as CON
-    if len(path) > 0 and Path(name).parent != Path('.'):
-        try:
-            same = os.path.samefile(os.path.join(paths.data_path, path), os.path.join(paths.data_path, Path(name).parent))
-        except (OSError, ValueError):
-            same = False
-        if not same: # the path check changed the name of the requested folder: the file would land in another folder, or in none
-            raise HTTPException(status_code=400, detail="Invalid path")
+    if Path(fn).parent != target.parent or os.path.basename(fn) == os.path.splitext(os.path.basename(name))[1]: # the path check changed the folder, or its length limit cut into the folder or left only the extension
+        raise HTTPException(status_code=400, detail="Path too long" if too_long else "Invalid path" if os.path.basename(fn) == os.path.basename(name) else "Invalid filename") # a short path that loses its name has a name the path check strips, such as CON
+    if path and not os.path.isdir(target.parent):
+        raise HTTPException(status_code=400, detail="Invalid path")
     stem, ext = os.path.splitext(os.path.basename(fn))
     if os.path.basename(fn) != os.path.basename(name) and os.path.basename(name).startswith(stem) and os.path.basename(name).endswith(ext) and len(overwrite) == 0: # the path limit cut the name again, after sanitize looked for a free name: number the stored name by the same test
         folder, counter = os.path.join(paths.data_path, os.path.dirname(name)), 1
@@ -76,18 +88,16 @@ def check_file(filename, path, overwrite):
         raise HTTPException(status_code=400, detail="File exists")
     return fn
 
-def put_upload(request: Request,
-               filename: str = Header(''),
-               filetype: str = Header('application/octet-stream'),
-               overwrite: str = Header(''),
-               path: str = Header('')
-              ) -> ResUpload:
-    fn = check_file(filename, path, overwrite)
+async def put_upload(request: Request,
+                     filename: str = Header(''),
+                     filetype: str = Header('application/octet-stream'),
+                     overwrite: str = Header(''),
+                     path: str = Header('')
+                    ) -> ResUpload:
+    fn = await asyncio.to_thread(check_file, filename, path, overwrite)
     try:
-        from anyio import from_thread
-        content = from_thread.run(request.body) # read on the server loop: a new loop in this worker thread waits forever when the body arrives after the headers
-        with open(fn, 'wb') as f:
-            f.write(content)
+        content = await request.body()
+        await asyncio.to_thread(Path(fn).write_bytes, content)
         res = ResUpload(input=filename, output=fn, mime=filetype, size=len(content), overwrite=len(overwrite) > 0)
         log.trace(f'API upload: {res.dict()}')
         return res
@@ -95,6 +105,8 @@ def put_upload(request: Request,
         raise HTTPException(status_code=400, detail="Upload failed") from e
 
 def post_upload(file: UploadFile, overwrite: str = Form(''), path: str = Form('')) -> ResUpload:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing filename")
     fn = check_file(file.filename, path, overwrite)
     try:
         content = file.file.read()
@@ -108,7 +120,9 @@ def post_upload(file: UploadFile, overwrite: str = Form(''), path: str = Form(''
     except Exception as e:
         raise HTTPException(status_code=400, detail="Upload failed") from e
 
-def register_api():
-    from modules.shared import api
+def register_api(api=None):
+    if api is None: # fallback for callers relying on the shared global
+        from modules.shared import api as shared_api
+        api = shared_api
     api.add_api_route("/sdapi/v1/upload", post_upload, methods=["POST"], response_model=ResUpload, tags=["Upload"])
     api.add_api_route("/sdapi/v1/upload", put_upload, methods=["PUT"], response_model=ResUpload, tags=["Upload"])

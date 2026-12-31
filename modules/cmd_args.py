@@ -44,6 +44,7 @@ def add_compute_args(p):
     p.add_argument("--use-rocm", default=env_flag("SD_USEROCM", False), action='store_true', help="Force use AMD ROCm backend, default: %(default)s")
     p.add_argument('--use-zluda', default=env_flag("SD_USEZLUDA", False), action='store_true', help="Force use ZLUDA, AMD GPUs only, default: %(default)s")
     p.add_argument("--use-openvino", default=env_flag("SD_USEOPENVINO", False), action='store_true', help="Use Intel OpenVINO backend, default: %(default)s")
+    p.add_argument("--use-vulkan", default=env_flag("SD_USEVULKAN", False), action='store_true', help="Use Vulkan backend via torchvulkan, any GPU with a Vulkan driver, default: %(default)s")
     p.add_argument("--use-xformers", default=env_flag("SD_USEXFORMERS", False), action='store_true', help="Force use xFormers cross-optimization, default: %(default)s")
     p.add_argument("--use-nightly", default=env_flag("SD_USENIGHTLY", False), action='store_true', help="Force use nightly torch builds, default: %(default)s")
     p.add_argument("--no-half", default=env_flag("SD_NOHALF", False), action='store_true', help="Do not switch the model to 16-bit float, default: %(default)s")
@@ -71,7 +72,7 @@ def add_network_args(p):
     p.add_argument("--allowed-paths", nargs='+', default=[], type=str, required=False, help="add additional paths to paths allowed for web access")
     p.add_argument("--insecure", default=env_flag("SD_INSECURE", False), action='store_true', help="Enable extensions tab regardless of other options, default: %(default)s")
     p.add_argument("--listen", default=env_flag("SD_LISTEN", False), action='store_true', help="Launch web server using public IP address, default: %(default)s")
-    p.add_argument("--port", type=int, default=env_value("SD_PORT", 7860), help="Launch web server with given server port, default: %(default)s")
+    p.add_argument("--port", type=int, default=env_value("SD_PORT", "7860"), help="Launch web server with given server port, default: %(default)s")
 
 
 def add_diag_args(p):

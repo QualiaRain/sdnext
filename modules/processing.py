@@ -1,11 +1,10 @@
 import os
 import json
 import time
-import zlib
 from collections import defaultdict
 import numpy as np
 from PIL import Image, ImageOps
-from modules import shared, devices, errors, images, scripts_manager, memstats, script_callbacks, extra_networks, sd_models, sd_checkpoint, sd_vae, processing_helpers, processing_grading, timer, masking
+from modules import shared, devices, errors, images, scripts_manager, memstats, script_callbacks, extra_networks, sd_models, sd_checkpoint, sd_vae, processing_helpers, processing_grading, processing_vae, timer, masking
 from modules.logger import log
 from modules.attention import context as attention_context
 from modules.sd_hijack_hypertile import context_hypertile_vae, context_hypertile_unet
@@ -136,6 +135,11 @@ def get_processed(*args, **kwargs):
 
 
 def process_images(p: StableDiffusionProcessing) -> Processed | None:
+    from modules import call_queue # pylint: disable=import-outside-toplevel
+    return call_queue.run_on_gpu_thread(_process_images, p)
+
+
+def _process_images(p: StableDiffusionProcessing) -> Processed | None:
     timer.process.reset()
     debug(f'Process images: class={p.__class__.__name__} {vars(p)}')
     if shared.sd_model is None:
@@ -189,11 +193,8 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
             if p.override_settings.get('sd_vae', None) == 'TAESD':
                 p.vae_type = 'Tiny'
                 p.override_settings.pop('sd_vae', None)
-            if p.override_settings.get('sd_vae', None) == 'REPA-E':
-                p.vae_type = 'Repa'
-                p.override_settings.pop('sd_vae', None)
-            if p.override_settings.get('sd_vae', None) in ('Micro', 'Remote') and p.override_settings['sd_vae'] not in sd_vae.vae_dict: # the other decode-type words the infotext writes; a vae file with that name is selected, as styles do
-                p.vae_type = p.override_settings.pop('sd_vae')
+            if p.override_settings.get('sd_vae', None) in ('Micro', 'Remote', 'REPA-E') and p.override_settings['sd_vae'] not in sd_vae.vae_dict: # the other decode-type words an infotext can hold; a vae file with that name is selected, as styles do
+                p.vae_type = 'Micro' if p.override_settings.pop('sd_vae') == 'Micro' else 'Full' # the remote and REPA-E decoders no longer exist: the full decode with the selected vae
         if p.override_settings.get('Hires upscaler', None) is not None:
             p.enable_hr = True
         if len(p.override_settings.keys()) > 0:
@@ -261,6 +262,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed | None:
         attention_context.end()
         if shared.sd_loaded:
             sd_models.offload_ondemand(shared.sd_model, reason='end') # a pass that raised or was interrupted inside an entry point skipped the seam that returns its component
+            processing_vae.restore_vae_dtype(shared.sd_model) # undo the job-scoped VAE upcast so the next job does not inherit fp32 weights
         script_callbacks.after_process_callback(p)
 
         if p.override_settings_restore_afterwards: # restore opts to original state
@@ -314,9 +316,9 @@ def process_init(p: StableDiffusionProcessing):
             else:
                 p.all_seeds = []
                 if p.all_prompts is not None:
+                    random_seed = get_fixed_seed(p.seed) # resolve the random base once so batch items derive from it deterministically
                     for i in range(len(p.all_prompts)):
-                        seed = get_fixed_seed(p.seed)
-                        p.all_seeds.append(int(seed) + i)
+                        p.all_seeds.append(int(random_seed) + i)
     if reset_prompts:
         if not hasattr(p, 'keep_prompts'):
             p.all_prompts, p.all_negative_prompts = shared.prompt_styles.apply_styles_to_prompts(p.all_prompts, p.all_negative_prompts, p.styles, p.all_seeds, p=p)
@@ -347,6 +349,10 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
     if not isinstance(samples, list):
         return samples, []
     job_offset = p.iteration * p.batch_size if len(samples) <= p.batch_size else 0 # position of the batch in the request; a caller that passes every image of the request (dlss) already counts from its start
+
+    def get_info(idx): # built for each use: the operations, the size after resize and the generation parameters it lists change between the stages of an image
+        return create_infotext(p, p.prompts, p.seeds, index=idx, job_index=job_offset + idx)
+
     for i, sample in enumerate(samples):
         debug(f'Processing result: index={i+1}/{len(samples)} sample={type(sample)}')
         sample = validate_sample(sample)
@@ -367,9 +373,9 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if p.detailer_enabled:
                 p.ops.append('detailer')
                 if not p.do_not_save_samples and get_opt(p, 'save_images_before_detailer'):
-                    info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
+                    info = get_info(i)
                     images.save_image(image, path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=get_opt(p, 'samples_format'), info=info, p=p, suffix="-before-detailer")
-                sample = shared.detailer.restore(sample, p)
+                sample, detailer_raw = shared.detailer.restore(sample, p, raw_image=samples[i])
                 if isinstance(sample, list):
                     if len(sample) > 0:
                         image = sample[0] if isinstance(sample[0], Image.Image) else Image.fromarray(sample[0])
@@ -379,12 +385,14 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
                         out_infotexts.append("Detailer annotations")
                 elif sample is not None:
                     image = sample if isinstance(sample, Image.Image) else Image.fromarray(sample)
+                if detailer_raw is not None:
+                    samples[i] = detailer_raw
 
             if p.color_corrections is not None and i < len(p.color_corrections):
                 p.ops.append('color')
                 if not p.do_not_save_samples and get_opt(p, 'save_images_before_color_correction'):
                     image_without_cc = apply_overlay(image, p.paste_to, i, p.overlay_images)
-                    info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
+                    info = get_info(i)
                     images.save_image(image_without_cc, path=p.outpath_samples, basename="", seed=p.seeds[i], prompt=p.prompts[i], extension=get_opt(p, 'samples_format'), info=info, p=p, suffix="-before-color-correct")
                 method = p.color_correction_method if p.color_correction_method is not None else getattr(shared.opts, 'color_correction_method', 'histogram')
                 image = apply_color_correction(p.color_corrections[i], image, method=method)
@@ -444,7 +452,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if _inc_mask is None:
                 _inc_mask = shared.opts.include_mask
             if _inc_mask:
-                info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
+                info = get_info(i)
                 if _overlay and p.overlay_images is not None and len(p.overlay_images) > 0:
                     if p.overlay_images[0].mode == 'RGBA': # the overlay alpha is the unmasked area, also when it is fully opaque because nothing is masked
                         p.image_mask = p.overlay_images[0].split()[-1].convert("L").point(lambda x: 255 if x > 128 else 0)
@@ -466,7 +474,7 @@ def process_samples(p: StableDiffusionProcessing, samples, skip_postprocess_imag
             if p.resize_mode_after != 0 and p.resize_name_after != 'None':
                 image = images.resize_image(p.resize_mode_after, image, p.width_after, p.height_after, p.resize_name_after, context=p.resize_context_after)
 
-        info = create_infotext(p, p.prompts, p.seeds, index=i, job_index=job_offset + i)
+        info = get_info(i)
         if get_opt(p, 'samples_save') and not p.do_not_save_samples and p.outpath_samples is not None:
             saved_path, _, _ = images.save_image(image, p.outpath_samples, "", p.seeds[i], p.prompts[i], get_opt(p, 'samples_format'), info=info, p=p, raw=samples[i]) # main save image
             if saved_path:
@@ -503,24 +511,6 @@ def print_stats():
         timer.blocks.reset()
 
 
-def contains_image(items: list, image, digests: dict) -> bool:
-    # same result as `image in items`, but reads each image's pixels once instead of once per compared pair: video frames share mode, size and info, so Image.__eq__ compares every pair byte by byte
-    if not isinstance(image, Image.Image):
-        return image in items
-    for other in items:
-        if other is image:
-            return True
-        if type(other) is type(image) and other.mode == image.mode and other.size == image.size and other.info == image.info:
-            for im in (other, image):
-                if id(im) not in digests:
-                    digests[id(im)] = zlib.crc32(im.tobytes())
-            if digests[id(other)] != digests[id(image)]:
-                continue # pixels differ, so other == image is False
-        if other == image:
-            return True
-    return False
-
-
 def process_images_inner(p: StableDiffusionProcessing) -> Processed:
     t0 = time.time()
     if type(p.prompt) == list:
@@ -531,6 +521,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
     comments = {}
     infotexts = []
     output_images = []
+    seen_image_ids = set()
     output_binary = None
     audio = None
     script_lists = {} # the seed and prompt of each image a script made itself
@@ -592,6 +583,7 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
                     samples = results.images
                     script_images = True # finished images: each went through the per-image steps in the generation the script ran for it
                     for script_image, script_infotext in zip(results.images, results.infotexts, strict=False):
+                        seen_image_ids.add(id(script_image)) # process_samples returns the same images below
                         output_images.append(script_image)
                         infotexts.append(script_infotext)
                     if len(results.all_seeds) >= len(results.images) and len(results.all_prompts) >= len(results.images): # one entry per image in the order of the images, as the xyz grid builds them: the request's own lists hold what it asked for, one seed for a whole grid. a cell that failed has none and reports the request's
@@ -636,9 +628,9 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
                 output_binary = samples.bytes
             else:
                 batch_images, batch_infotexts = process_samples(p, samples, save_only=script_images)
-                digests = {} # keyed by id, valid while both lists hold the images
                 for batch_image, batch_infotext in zip(batch_images, batch_infotexts, strict=False):
-                    if batch_image is not None and not contains_image(output_images, batch_image, digests):
+                    if batch_image is not None and id(batch_image) not in seen_image_ids: # identity set keeps dedup linear instead of list-scan
+                        seen_image_ids.add(id(batch_image))
                         output_images.append(batch_image)
                         infotexts.append(batch_infotext)
 

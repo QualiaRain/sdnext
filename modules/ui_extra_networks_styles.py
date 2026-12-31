@@ -105,7 +105,8 @@ class ExtraNetworksPageStyles(ui_extra_networks.ExtraNetworksPage):
         items = [self.create_item(k) for k in list(shared.prompt_styles.styles)]
         items = [item for item in items if item is not None]
         self.update_all_previews(items)
-        return items
+        default = self.create_action_item('Clear all', 'return clearAllStyles()')
+        return [default, *items]
 
     def create_html(self, item, tabname: str):
         url = ui_extra_networks.embedded_preview_url(item.get('preview', None))

@@ -1,9 +1,10 @@
 from threading import Lock
+from uuid import uuid4
 from pydantic import BaseModel, Field # pylint: disable=no-name-in-module
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import HTTPException
 from modules.api.helpers import decode_base64_to_image, encode_pil_to_base64
-from modules import errors, shared, postprocessing, call_queue
+from modules import errors, shared, postprocessing, call_queue, progress
 from modules.ui_common import infotext_to_html
 from modules.api import models, helpers
 
@@ -78,23 +79,23 @@ class APIProcess:
         if model not in processors_list:
             return JSONResponse(status_code=400, content={"error": f"Processor model not found: id={req.model}"})
         image = decode_base64_to_image(req.image)
-        if processor is None or processor.processor_id != model or (processor.model is None and model != 'None'): # also after a load that failed: the next request tries again
-            with self.queue_lock:
-                processor = processors.Processor(model)
         for k, v in (req.params or {}).items():
-            if model != 'None' and k not in processors.config[processor.processor_id]['params']: # 'None' has no settings and hands the input back, whatever is sent
+            if model != 'None' and k not in processors.config[model]['params']: # 'None' has no settings and hands the input back, whatever is sent
                 return JSONResponse(status_code=400, content={"error": f"Processor invalid parameter: id={req.model} {k}={v}"})
-        if processor.model is None and model != 'None': # the load failed and was logged: a processor without its model hands the input image back
+        with self.queue_lock:
+            jobid = shared.state.begin('API-PreProcess', api=True) # once the request has the queue: begun while it waits, the job resets the state of the request that is running
+            try:
+                if processor is None or processor.processor_id != model or (processor.model is None and model != 'None'): # also after a load that failed: the next request tries again
+                    processor = processors.Processor(model)
+                loaded = processor.model is not None or model == 'None'
+                processed = processor(image, local_config=req.params) if loaded else None
+            finally:
+                shared.state.end(jobid, api=False) # also when the request raises: a job left open reads as running until the next one begins
+        if not loaded: # the load failed and was logged: a processor without its model hands the input image back
             return JSONResponse(status_code=500, content={"error": f"Processor failed to load: id={req.model}"})
-        job = call_queue.SideJob('API-PRE', api=True) # the processor runs beside a queued request, whose job state is left as it is
-        try:
-            processed = processor(image, local_config=req.params)
-            failed = processed is image and model != 'None' # a run that fails, which the processor logs, also hands the input image back
-            image = encode_pil_to_base64(processed)
-        finally:
-            job.end(api=False) # also when the request raises: a job left open reads as running until the next one begins
-        if failed:
+        if processed is image and model != 'None': # a run that fails, which the processor logs, also hands the input image back
             return JSONResponse(status_code=500, content={"error": f"Processor failed: id={req.model}"})
+        image = encode_pil_to_base64(processed)
         return ResPreprocess(model=processor.processor_id, image=image)
 
     def get_mask(self):
@@ -117,13 +118,16 @@ class APIProcess:
         for k, v in (req.params or {}).items():
             if not hasattr(masking.opts, k):
                 return JSONResponse(status_code=400, content={"error": f"Mask invalid parameter: {k}={v}"})
-            else:
-                setattr(masking.opts, k, v)
         with self.queue_lock:
-            jobid = shared.state.begin('API-MASK', api=True) # once the request has the queue: begun while it waits, the job resets the state of the request that is running
+            jobid = shared.state.begin('API-Mask', api=True) # once the request has the queue, as above
+            original_opts = {k: getattr(masking.opts, k) for k in (req.params or {})} # set and restored while it holds the queue: the request that is running reads them too
             try:
+                for k, v in (req.params or {}).items():
+                    setattr(masking.opts, k, v)
                 processed = masking.run_mask(input_image=image, input_mask=mask, return_type=req.type)
             finally:
+                for k, v in original_opts.items():
+                    setattr(masking.opts, k, v)
                 shared.state.end(jobid, api=False)
         if processed is None:
             return JSONResponse(status_code=400, content={"error": "Mask is none"})
@@ -142,15 +146,17 @@ class APIProcess:
         boxes = []
         labels = []
         with self.queue_lock:
-            jobid = shared.state.begin('API-FACE', api=True) # once the request has the queue, as above
+            jobid = shared.state.begin('API-Face', api=True) # once the request has the queue, as above
             try:
                 items = shared.detailer.predict(req.model or '', req.model, image) # without a name the default detector runs, as it does for an empty name
                 for item in items:
+                    if item.item is None: # a detector may report a box without a crop
+                        continue
                     images.append(encode_pil_to_base64(item.item))
                     scores.append(item.score)
                     classes.append(item.cls)
                     labels.append(item.label)
-                    boxes.append(item.box)
+                    boxes.append([int(coord) for coord in item.box])
             finally:
                 shared.state.end(jobid, api=False)
         if is_yolo and len(items) == 0:
@@ -209,7 +215,7 @@ class APIProcess:
                 overrides[p_attr] = val
 
         with self.queue_lock:
-            jobid = shared.state.begin('API-DETAIL', api=True) # once the request has the queue, as above
+            jobid = shared.state.begin('API-Detail', api=True) # once the request has the queue, as above
             try:
                 p = shared.detailer.make_processing(
                     image,
@@ -222,7 +228,7 @@ class APIProcess:
                     classes=req.detailer_classes if req.detailer_classes is not None else None,
                     overrides=overrides,
                 )
-                result = shared.detailer.restore(np.array(image), p)
+                result, _raw = call_queue.run_on_gpu_thread(shared.detailer.restore, np.array(image), p)
             finally:
                 shared.state.end(jobid, api=False)
         loaded = getattr(p, 'detailer_loaded', None) or {}
@@ -256,33 +262,33 @@ class APIProcess:
             raise HTTPException(status_code=500, detail="Prompt enhancement script not found")
         instance = instance[0]
         decoded = decode_base64_to_image(req.image) if req.image else None
-        prompt = instance.enhance(
-            model=model,
-            prompt=req.prompt,
-            system=req.system_prompt,
-            prefix=req.prefix,
-            suffix=req.suffix,
-            sample=req.do_sample,
-            min_tokens=req.min_tokens,
-            max_tokens=req.max_tokens,
-            temperature=req.temperature,
-            penalty=req.repetition_penalty,
-            top_k=req.top_k,
-            top_p=req.top_p,
-            thinking=req.thinking,
-            keep_thinking=req.keep_thinking,
-            use_vision=req.use_vision,
-            prefill=req.prefill or '',
-            keep_prefill=req.keep_prefill,
-            image=decoded,
-            seed=seed,
-            nsfw=req.nsfw,
-            custom_args=req.custom_args,
-            process_words=req.process_words,
-            semantic_threshold=req.semantic_threshold,
-            embedding_similarity=req.embedding_similarity,
-            use_openai=req.use_openai
-        )
+        with self.queue_lock: # serialize with generations so the enhance model does not compete for gpu/VRAM mid-sampling
+            prompt = instance.enhance(
+                model=model,
+                prompt=req.prompt,
+                system=req.system_prompt,
+                prefix=req.prefix,
+                suffix=req.suffix,
+                sample=req.do_sample,
+                min_tokens=req.min_tokens,
+                max_tokens=req.max_tokens,
+                temperature=req.temperature,
+                penalty=req.repetition_penalty,
+                top_k=req.top_k,
+                top_p=req.top_p,
+                thinking=req.thinking,
+                keep_thinking=req.keep_thinking,
+                use_vision=req.use_vision,
+                prefill=req.prefill or '',
+                keep_prefill=req.keep_prefill,
+                image=decoded,
+                seed=seed,
+                nsfw=req.nsfw,
+                custom_args=req.custom_args,
+                process_words=req.process_words,
+                semantic_threshold=req.semantic_threshold,
+                embedding_similarity=req.embedding_similarity
+            )
         res = models.ResPromptEnhance(prompt=prompt, seed=seed)
         return res
 
@@ -305,20 +311,39 @@ class APIProcess:
         return result
 
     def set_upscalers(self, req: dict):
-        for name in (req.upscaler_1, req.upscaler_2 if req.extras_upscaler_2_visibility > 0 else None): # an upscaler that cannot run would answer 200 with the image unchanged
-            if name in (None, '', 'None'):
-                continue
-            key = name.lower().replace('-', ' ')
-            if key not in [x.name.lower().replace('-', ' ') for x in shared.sd_upscalers]:
-                from modules.modelloader import load_upscalers # pick up model files added since the list was built
-                load_upscalers()
-            usable = [x.name for x in shared.sd_upscalers if not x.name.lower().startswith('latent')]
-            if key not in [x.lower().replace('-', ' ') for x in usable]:
-                raise HTTPException(status_code=400, detail=f"Invalid upscaler: {name}, needs to be one of these: {' , '.join(usable)}")
         reqDict = vars(req)
         script_args = reqDict.pop('script_args', None)
-        reqDict['extras_upscaler_1'] = reqDict.pop('upscaler_1', None)
-        reqDict['extras_upscaler_2'] = reqDict.pop('upscaler_2', None)
+        primary = reqDict.pop('upscaler_1', None)
+        secondary = reqDict.pop('upscaler_2', None)
+        visibility = reqDict['extras_upscaler_2_visibility']
+        if script_args and script_args.get('Upscale'):
+            # run_extras applies script overrides last. Consume the names here so they cannot undo validation.
+            if not isinstance(script_args['Upscale'], dict):
+                raise HTTPException(status_code=400, detail="Invalid Upscale arguments")
+            upscale = script_args['Upscale'].copy()
+            script_args['Upscale'] = upscale
+            primary = upscale.pop('upscaler_1_name', primary)
+            secondary = upscale.pop('upscaler_2_name', secondary)
+            visibility = upscale.get('upscaler_2_visibility', visibility)
+        names = [x.name for x in shared.sd_upscalers if not x.name.lower().startswith('latent')] # a latent upscaler takes latents, not images: the answer would be 200 with the image unchanged
+
+        def validate_name(name):
+            try:
+                return helpers.validate_upscaler_name(name, names)
+            except HTTPException:
+                similar = [x for x in names if isinstance(name, str) and x.lower().replace('-', ' ') == name.lower().replace('-', ' ')] # as resize_image matches names
+                if len(similar) == 0:
+                    raise
+                return similar[0]
+
+        primary = validate_name(primary)
+        if primary and primary != 'None' and secondary and secondary != 'None':
+            if not isinstance(visibility, (int, float)) or not 0 <= visibility <= 1:
+                raise HTTPException(status_code=400, detail="Invalid upscaler visibility")
+            if visibility > 0:
+                secondary = validate_name(secondary)
+        reqDict['extras_upscaler_1'] = primary
+        reqDict['extras_upscaler_2'] = secondary
         return reqDict, script_args
 
     def extras_single_image_api(self, req: models.ReqProcessImage):
@@ -326,7 +351,13 @@ class APIProcess:
         reqDict, script_args = self.set_upscalers(req)
         reqDict['image'] = helpers.decode_base64_to_image(reqDict['image'])
         with self.queue_lock:
-            result = postprocessing.run_extras(extras_mode=0, image_folder="", input_dir="", output_dir="", video="", save_output=False, script_args=script_args, **reqDict)
+            result = call_queue.run_on_gpu_thread(
+                progress.run_tracked_task,
+                f'task(api-process-{uuid4().hex})',
+                'Process',
+                postprocessing.run_extras,
+                extras_mode=0, image_folder="", input_dir="", output_dir="", video="", save_output=False, script_args=script_args, **reqDict,
+            )
         if len(result) != 4:
             raise HTTPException(status_code=500, detail="Invalid processing response")
         outputs, _video, info, _params = result
@@ -342,7 +373,13 @@ class APIProcess:
             raise HTTPException(status_code=400, detail="Image list is empty")
         image_folder = [helpers.decode_base64_to_image(x.data) for x in image_list]
         with self.queue_lock:
-            result = postprocessing.run_extras(extras_mode=1, image_folder=image_folder, image="", input_dir="", output_dir="", video="", save_output=False, script_args=script_args, **reqDict)
+            result = call_queue.run_on_gpu_thread(
+                progress.run_tracked_task,
+                f'task(api-process-{uuid4().hex})',
+                'Process',
+                postprocessing.run_extras,
+                extras_mode=1, image_folder=image_folder, image="", input_dir="", output_dir="", video="", save_output=False, script_args=script_args, **reqDict,
+            )
         if len(result) != 4:
             raise HTTPException(status_code=500, detail="Invalid processing response")
         outputs, _video, info, _params = result

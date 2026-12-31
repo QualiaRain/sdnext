@@ -86,7 +86,7 @@ def load_vae_dict(filename: str):
 
 
 def get_filename(filepath: str):
-    if filepath.endswith(".json"):
+    if filepath.lower().endswith(".json"):
         return os.path.basename(os.path.dirname(filepath))
     else:
         return os.path.basename(filepath)
@@ -98,24 +98,25 @@ def refresh_vae_list():
     vae_dict.clear()
     vae_paths = []
     if sd_models.model_path is not None and os.path.isdir(sd_models.model_path):
-        vae_paths += [os.path.join(sd_models.model_path, 'VAE', '**/*.vae.safetensors')]
+        vae_paths.append((os.path.join(sd_models.model_path, 'VAE'), '.vae.safetensors'))
     if shared.opts.ckpt_dir is not None and os.path.isdir(shared.opts.ckpt_dir):
-        vae_paths += [os.path.join(shared.opts.ckpt_dir, '**/*.vae.safetensors')]
+        vae_paths.append((shared.opts.ckpt_dir, '.vae.safetensors'))
     if vae_path is not None and os.path.isdir(vae_path):
-        vae_paths += [os.path.join(vae_path, '**/*.safetensors')]
+        vae_paths.append((vae_path, '.safetensors'))
     vae_paths += [
-        os.path.join(sd_models.model_path, 'VAE', '**/*.json'),
-        os.path.join(vae_path, '**/*.json'),
+        (os.path.join(sd_models.model_path, 'VAE'), '.json'),
+        (vae_path, '.json'),
     ]
     candidates = []
-    for path in vae_paths:
-        candidates += glob.iglob(path, recursive=True)
+    for directory, suffix in vae_paths:
+        suffix_pattern = ''.join(f'[{char}{char.upper()}]' if char.isalpha() else char for char in suffix)
+        candidates += glob.iglob(os.path.join(directory, f'**/*{suffix_pattern}'), recursive=True)
     candidates = [os.path.abspath(path) for path in candidates]
     for filepath in candidates:
         name = get_filename(filepath)
         if name == 'VAE':
             continue
-        if filepath.endswith(".json"):
+        if filepath.lower().endswith(".json"):
             vae_dict[name] = os.path.dirname(filepath)
         else:
             vae_dict[name] = filepath
@@ -199,6 +200,8 @@ def load_vae(model_file: str, vae_file: str | None = None, vae_source: str | Non
         diffusers_load_config['variant'] = shared.opts.diffusers_vae_load_variant
     if shared.opts.diffusers_vae_upcast != 'default':
         diffusers_load_config['force_upcast'] = True if shared.opts.diffusers_vae_upcast == 'true' else False
+    elif shared.opts.no_half_vae: # make the pipeline-level upcast_vae fast path apply so decode/encode skip manual weight casts
+        diffusers_load_config['force_upcast'] = True
     _pipeline, model_type = sd_detect.detect_pipeline(model_file, 'vae')
     vae_config = sd_detect.get_load_config(model_file, model_type, config_type='json')
     if vae_config is not None:
@@ -272,7 +275,9 @@ def load_model_vae(sd_model: DiffusionPipeline):
     return vae
 
 
-def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = unspecified):
+def reload_vae_weights(sd_model: DiffusionPipeline | None = None, vae_file = unspecified, force: bool = True):
+    if not shared.sd_loaded and not force:
+        return None
     if not sd_model:
         sd_model = shared.sd_model
     if sd_model is None:

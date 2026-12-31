@@ -4,6 +4,7 @@ import sys
 import logging
 import socket
 import json
+import copy
 from functools import partial, partialmethod
 from logging.handlers import RotatingFileHandler
 
@@ -101,10 +102,10 @@ def install_traceback(suppress: list | None = None):
         extra_lines=int(os.environ.get("SD_TRACELINES", 1)),
         max_frames=int(os.environ.get("SD_TRACEFRAMES", 16)),
         width=width,
-        word_wrap=str_to_bool(os.environ.get("SD_TRACEWRAP", False)),
-        indent_guides=str_to_bool(os.environ.get("SD_TRACEINDENT", False)),
-        show_locals=str_to_bool(os.environ.get("SD_TRACELOCALS", False)),
-        locals_hide_dunder=str_to_bool(os.environ.get("SD_TRACEDUNDER", True)),
+        word_wrap=str_to_bool(os.environ.get("SD_TRACEWRAP", "False")),
+        indent_guides=str_to_bool(os.environ.get("SD_TRACEINDENT", "False")),
+        show_locals=str_to_bool(os.environ.get("SD_TRACELOCALS", "False")),
+        locals_hide_dunder=str_to_bool(os.environ.get("SD_TRACEDUNDER", "True")),
         locals_hide_sunder=str_to_bool(os.environ.get("SD_TRACESUNDER", None)),
         suppress=suppress,
     )
@@ -119,7 +120,7 @@ def setup_logging(debug=None, trace=None, filename=None):
 
     def patch_traceback_panel():
         # Rich traceback always wraps output in Panel; replace only traceback-local Panel with passthrough.
-        if str_to_bool(os.environ.get("SD_TRACEBOX", False)):
+        if str_to_bool(os.environ.get("SD_TRACEBOX", "False")):
             return
         try:
             import rich.traceback as rich_traceback
@@ -150,7 +151,7 @@ def setup_logging(debug=None, trace=None, filename=None):
             super().__init__()
             self.capacity = capacity
             self.buffer = []
-            self.formatter = logging.Formatter('{ "asctime":"%(asctime)s", "created":%(created)f, "facility":"%(name)s", "pid":%(process)d, "tid":%(thread)d, "level":"%(levelname)s", "module":"%(module)s", "func":"%(funcName)s", "msg":"%(message)s" }')
+            self.formatter = logging.Formatter()
 
         def strip(self, line):
             if line is None:
@@ -165,7 +166,6 @@ def setup_logging(debug=None, trace=None, filename=None):
                 msg = record.getMessage()
             except Exception:
                 return
-            msg = msg.replace('"', "'")
             msg = self.strip(msg)
             try:
                 if '❱ ' in msg: # only last 3 lines of traceback
@@ -182,11 +182,17 @@ def setup_logging(debug=None, trace=None, filename=None):
                     msg = msg[:1024] + '...'
             except Exception:
                 pass
-            record.msg = msg
-            record.args = () # msg is already formatted: format() would apply the % arguments a second time
             try:
-                formatted = self.format(record)
-                self.buffer.append(formatted)
+                if record.exc_info or record.exc_text or record.stack_info:
+                    buffered = copy.copy(record)
+                    buffered.msg, buffered.args = msg, ()
+                    msg = self.format(buffered)
+                self.buffer.append(
+                    f'{{ "asctime":{json.dumps(self.formatter.formatTime(record))}, "created":{record.created:f}, '
+                    f'"facility":{json.dumps(str(record.name))}, "pid":{record.process:d}, "tid":{record.thread:d}, '
+                    f'"level":{json.dumps(str(record.levelname))}, "module":{json.dumps(str(record.module))}, '
+                    f'"func":{json.dumps(str(record.funcName))}, "msg":{json.dumps(msg)} }}'
+                )
             except Exception:
                 pass
             if len(self.buffer) > self.capacity:

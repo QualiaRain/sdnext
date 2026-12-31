@@ -67,17 +67,20 @@ class UpscalerSwinIR(Upscaler):
                     log.error(f'Upscaler invalid parameters: type="{self.name}" model="{info.local_data_path}" error="{e}"')
         return None # no architecture matched: do_upscale returns the input instead of running an untrained model
 
+    def unload_model(self, path):
+        info = self.find_model(path, download=False)
+        if info is not None:
+            model = self.models.pop(info.local_data_path, None)
+            if model is not None:
+                model.to(devices.cpu)
+                devices.torch_gc(force=True)
+
     def do_upscale(self, img, selected_model): # pylint: disable=arguments-differ
         model = self.load_model(selected_model)
         if model is None:
             return img
         model = model.to(devices.device, dtype=devices.dtype)
         img = upscale(img, model)
-        info = self.find_model(selected_model) if shared.opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
-        if info is not None and info.local_data_path in self.models:
-            del self.models[info.local_data_path]
-            log.debug(f"Upscaler unloaded: type={self.name} model={selected_model}")
-            devices.torch_gc(force=True)
         return img
 
 

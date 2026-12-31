@@ -34,8 +34,12 @@ def get_model_type_name(name: str):
         model_type = 'sd' # instaflow is compatible with sd
     elif "AnimateDiffPipeline" in name:
         model_type = 'sd' # animatediff is compatible with sd
+    elif "IFPipeline" in name:
+        model_type = 'deepfloyd' # IF is pixel-space and has no vae
     elif "Kandinsky5" in name and '2I' in name:
         model_type = 'kandinsky5'
+    elif "Kandinsky5" in name and '2V' in name:
+        model_type = 'kandinsky5video'
     elif "Kandinsky3" in name:
         model_type = 'kandinsky3'
     elif "Kandinsky" in name:
@@ -62,6 +66,8 @@ def get_model_type_name(name: str):
         model_type = 'f1'
     elif "ZImage" in name or "Z-Image" in name:
         model_type = 'zimage'
+    elif "Ideogram46" in name:
+        model_type = 'ideogram46'
     elif "Ideogram4" in name:
         model_type = 'ideogram4'
     elif "Krea2" in name:
@@ -122,12 +128,12 @@ def get_model_type_name(name: str):
         model_type = 'ernieimage'
     elif 'NucleusMoEImage' in name or 'Nucleus-Image' in name:
         model_type = 'nucleusimage'
-    elif 'NextStep' in name:
-        model_type = 'nextstep'
     elif 'XOmni' in name or 'X-Omni' in name:
         model_type = 'x-omni'
     elif 'PRXPixel' in name:
         model_type = 'prxpixel'
+    elif 'PRX' in name:
+        model_type = 'prx'
     elif 'Photoroom' in name:
         model_type = 'prx'
     elif 'LongCat' in name:
@@ -152,7 +158,7 @@ def get_model_type_name(name: str):
         model_type = 'hunyuanimage3'
     elif 'HunyuanImage' in name:
         model_type = 'hunyuanimage'
-    elif 'sdxs-1b' in name:
+    elif 'sdxs-1b' in name or 'SDXS' in name:
         model_type = 'sdxs'
     elif 'SeFi' in name:
         model_type = 'sefi'
@@ -161,8 +167,6 @@ def get_model_type_name(name: str):
     elif 'ObjectClear' in name:
         model_type = 'sdxl'
     # video models
-    elif "Kandinsky5" in name and '2V' in name:
-        model_type = 'kandinsky5video'
     elif "CogVideo" in name:
         model_type = 'cogvideo'
     elif 'HunyuanVideo15' in name:

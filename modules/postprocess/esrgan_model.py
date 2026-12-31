@@ -131,11 +131,6 @@ class UpscalerESRGAN(Upscaler):
             return img
         model.to(devices.device)
         img = esrgan_upscale(model, img)
-        info = self.find_model(selected_model) if shared.opts.upscaler_unload else None # cache is keyed by resolved file, not by the name or url callers pass
-        if info is not None and info.local_data_path in self.models:
-            del self.models[info.local_data_path]
-            log.debug(f"Upscaler unloaded: type={self.name} model={selected_model}")
-            devices.torch_gc(force=True)
         return img
 
     def load_model(self, path: str):
@@ -159,7 +154,6 @@ class UpscalerESRGAN(Upscaler):
             model = compile_upscaler(model)
             self.models[info.local_data_path] = model
             return self.models[info.local_data_path]
-
         if "body.0.rdb1.conv1.weight" in state_dict and "conv_first.weight" in state_dict:
             nb = 6 if "RealESRGAN_x4plus_anime_6B" in info.local_data_path else 23
             state_dict = resrgan2normal(state_dict, nb)
@@ -174,6 +168,14 @@ class UpscalerESRGAN(Upscaler):
         model = compile_upscaler(model)
         self.models[info.local_data_path] = model
         return self.models[info.local_data_path]
+
+    def unload_model(self, path):
+        info = self.find_model(path, download=False)
+        if info is not None:
+            model = self.models.pop(info.local_data_path, None)
+            if model is not None:
+                model.to(devices.cpu)
+                devices.torch_gc(force=True)
 
 
 def upscale_without_tiling(model, img):

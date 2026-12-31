@@ -240,10 +240,10 @@ def enqueue_video_request(surface, *args, **kwargs):
         encoded = _encode_value(named, image_blobs)
         parameters = {'video': {'surface': surface, 'arguments': encoded}}
         model_name = named.get('model') or named.get('variant')
-        if model_name:
-            parameters['model'] = str(model_name)
-        _capture_model_options(parameters)
-        parameters['model'] = str(model_name or parameters['model'])
+        if not model_name:
+            _capture_model_options(parameters)
+            model_name = parameters.get('model')
+        parameters['model'] = str(model_name) if model_name is not None else None
         task_id = scheduler_db.create_task(parameters, image_blobs=image_blobs, max_attempts=_task_max_attempts, mode=_task_mode('video', named))
         log.info(f'Scheduler: queued task=Video surface={surface} id={task_id}')
         debug_log(f'Scheduler: captured video task id={task_id} surface={surface} fields={len(named)} media={len(image_blobs)}')
@@ -387,12 +387,20 @@ def _run_task(task, lock):
 
 def _execute_task(task):
     if task.get('mode', 'control') == 'video':
-        _execute_video_task(task)
+        video_request = task['parameters']['video']
+        if video_request['surface'] == 'video':
+            from modules import progress
+            task_id = f'task(scheduler-{task["id"]})'
+            progress.run_tracked_task(task_id, 'Scheduled Video', _execute_video_task, task)
+        else:
+            _execute_video_task(task)
         return
-    from modules import shared
-    jobid = shared.state.begin('Control', task_id=f'task(scheduler-{task["id"]})') # as the ui and api jobs do: control checks the interrupt flag before any pass begins, so a flag left by a failed or stopped job would end the task
+    from modules import progress, shared
+    task_id = f'task(scheduler-{task["id"]})'
+    job_name = f'Scheduled {task.get("mode", "control").title()}'
+    jobid = shared.state.begin('Control', task_id=task_id) # as the ui and api jobs do: control checks the interrupt flag before any pass begins, so a flag left by a failed or stopped job would end the task
     try:
-        _execute_control_task(task)
+        progress.run_tracked_task(task_id, job_name, _execute_control_task, task)
     finally:
         shared.state.end(jobid)
 

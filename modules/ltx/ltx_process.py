@@ -1,5 +1,6 @@
 import os
 import time
+import functools
 import torch
 from PIL import Image
 
@@ -676,7 +677,12 @@ def run(model: str, *,
             p.close()
 
 
-def run_ltx(task_id,
+def run_ltx(*args, **kwargs):
+    # gradio adapter wrapper: pinned so the pipe and upscaler convs share one cuDNN thread-local plan cache
+    yield from call_queue.run_generator_on_gpu_thread(_run_ltx(*args, **kwargs))
+
+
+def _run_ltx(task_id,
             _ui_state,
             model: str,
             prompt: str,
@@ -724,15 +730,22 @@ def run_ltx(task_id,
     # gradio adapter around run(): the signature is frozen since external callers bind to it by keyword
     progress.add_task_to_queue(task_id)
     with call_queue.get_lock():
-        progress.start_task(task_id)
-        memstats.reset_stats()
-        timer.process.reset()
-        yield None, 'LTX: Loading...'
-        videojob = shared.state.begin('Video', task_id=task_id)
-        shared.state.job_count = 1
-        err = None
-        res = None
-        t0 = time.time()
+        videojob = None
+        try:
+            progress.start_task(task_id, job_name='LTX')
+            memstats.reset_stats()
+            timer.process.reset()
+            yield None, 'LTX: Loading...'
+            videojob = shared.state.begin('Video', task_id=task_id)
+            shared.state.job_count = 1
+            err = None
+            res = None
+            t0 = time.time()
+        except (Exception, GeneratorExit):
+            progress.finish_task(task_id)
+            if videojob is not None:
+                shared.state.end(videojob)
+            raise
         try:
             res = run(model,
                       prompt=prompt,
@@ -792,3 +805,7 @@ def run_ltx(task_id,
         summary = timer.process.summary(min_time=0.25, total=False).replace('=', ' ')
         memory = shared.mem_mon.summary()
         yield res.video_path, f'Video | File {res.video_path} | Frames {res.num_frames} | Resolution {resolution} | f/s {fps} | it/s {its} ' + f"<div class='performance'><p>{summary} {memory}</p></div>"
+
+
+# expose the real signature to inspect-based argument binding (gradio, scheduler)
+functools.update_wrapper(run_ltx, _run_ltx)

@@ -95,21 +95,22 @@ class IPAdapterScript(scripts_manager.Script):
             return
         units = args.pop(0)
         unload = args.pop(0)
-        if getattr(p, 'ip_adapter_names', []) == []:
-            p.ip_adapter_names = args[:MAX_ADAPTERS][:units]
-        if getattr(p, 'ip_adapter_scales', [0.0]) == [0.0] and getattr(p, 'ip_adapter_images', []) == []: # a caller that gives the images (api) gives their scales too, and 0.0 is a valid one
-            p.ip_adapter_scales = args[MAX_ADAPTERS:MAX_ADAPTERS*2][:units]
-        if getattr(p, 'ip_adapter_images', []) == []:
-            p.ip_adapter_images = args[MAX_ADAPTERS*2:MAX_ADAPTERS*3][:units]
-        if getattr(p, 'ip_adapter_crops', []) == []:
-            p.ip_adapter_crops = args[MAX_ADAPTERS*3:MAX_ADAPTERS*4][:units]
-        if getattr(p, 'ip_adapter_starts', [0.0]) == [0.0]:
-            p.ip_adapter_starts = args[MAX_ADAPTERS*4:MAX_ADAPTERS*5][:units]
-        if getattr(p, 'ip_adapter_ends', [1.0]) == [1.0]:
-            p.ip_adapter_ends = args[MAX_ADAPTERS*5:MAX_ADAPTERS*6][:units]
-        if getattr(p, 'ip_adapter_masks', []) == []:
-            p.ip_adapter_masks = args[MAX_ADAPTERS*6:MAX_ADAPTERS*7][:units]
-            p.ip_adapter_masks = [x for x in p.ip_adapter_masks if x]
+        if not hasattr(p, 'ip_adapter_given'): # values the caller set before the first run win over the script args: an api request sets all of them together with the images, an xyz axis sets one
+            defaults = { 'ip_adapter_names': [], 'ip_adapter_scales': [0.0], 'ip_adapter_images': [], 'ip_adapter_crops': [], 'ip_adapter_starts': [0.0], 'ip_adapter_ends': [1.0], 'ip_adapter_masks': [] }
+            has_images = getattr(p, 'ip_adapter_images', []) != []
+            p.ip_adapter_given = { k: getattr(p, k, v) for k, v in defaults.items() if has_images or getattr(p, k, v) != v }
+        # assign unconditionally from this request so stale values from a previous run
+        # on a reused processing object do not leak into later generations
+        p.ip_adapter_names = args[:MAX_ADAPTERS][:units]
+        p.ip_adapter_scales = args[MAX_ADAPTERS:MAX_ADAPTERS*2][:units]
+        p.ip_adapter_images = args[MAX_ADAPTERS*2:MAX_ADAPTERS*3][:units]
+        p.ip_adapter_crops = args[MAX_ADAPTERS*3:MAX_ADAPTERS*4][:units]
+        p.ip_adapter_starts = args[MAX_ADAPTERS*4:MAX_ADAPTERS*5][:units]
+        p.ip_adapter_ends = args[MAX_ADAPTERS*5:MAX_ADAPTERS*6][:units]
+        p.ip_adapter_masks = args[MAX_ADAPTERS*6:MAX_ADAPTERS*7][:units]
+        p.ip_adapter_masks = [x for x in p.ip_adapter_masks if x]
+        for k, v in p.ip_adapter_given.items():
+            setattr(p, k, list(v) if isinstance(v, list) else v) # a copy: ipadapter.apply changes the lists in place
         layers_active, layers = args[MAX_ADAPTERS*7:MAX_ADAPTERS*8]
         p.ip_adapter_unload = unload
         if layers_active and len(layers) > 0:
