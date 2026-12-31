@@ -168,7 +168,7 @@ def create_ui(prompt, negative, styles, overrides, script_inputs, mp4_fps, mp4_i
     ui_common.connect_reuse_seed(seed, reuse_seed, gen_info)
     engine.change(fn=engine_change, inputs=[engine], outputs=[model])
     model.change(fn=model_change, inputs=[engine, model], outputs=[url])
-    btn_load.click(fn=model_load, inputs=[engine, model], outputs=[html_log])
+    btn_load.click(fn=call_queue.wrap_queued_generator(model_load), inputs=[engine, model], outputs=[html_log]) # queued: replacing or unloading the model under a running generation breaks it
 
     task_id = gr.Textbox(visible=False, value='')
     ui_state = gr.Textbox(visible=False, value='')

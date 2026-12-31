@@ -1,6 +1,6 @@
 import os
 import gradio as gr
-from modules import ui_sections, ui_symbols
+from modules import ui_sections, ui_symbols, call_queue
 from modules.ui_components import ToolButton
 from modules.logger import log
 from modules.video_models.models_def import models
@@ -129,7 +129,7 @@ def create_ui(prompt, negative, styles, overrides, script_inputs, mp4_fps, mp4_i
     def load_model(model_name: str):
         return ltx_util.load_model('LTX Video', model_name)
 
-    btn_load.click(fn=load_model, inputs=[model], outputs=[text])
+    btn_load.click(fn=call_queue.wrap_queued_call(load_model), inputs=[model], outputs=[text]) # queued: replacing or unloading the model under a running generation breaks it
 
     model.change(
         fn=_model_change,

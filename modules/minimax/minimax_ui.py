@@ -1,6 +1,6 @@
 import os
 import gradio as gr
-from modules import ui_sections, ui_symbols
+from modules import ui_sections, ui_symbols, call_queue
 from modules.ui_components import ToolButton
 from modules.logger import log
 from modules.video_models.models_def import models
@@ -82,7 +82,7 @@ def create_ui(prompt, _negative, styles, overrides, script_inputs, mp4_fps, mp4_
     model.change(fn=on_change, inputs=[model, init_image], outputs=[workflow, input_accordion, reference_accordion], show_progress='hidden')
     init_image.change(fn=on_change, inputs=[model, init_image], outputs=[workflow, input_accordion, reference_accordion], show_progress='hidden')
     btn_detect_image_size.click(fn=on_image_size, inputs=[init_image], outputs=[width, height])
-    btn_load.click(fn=on_load, inputs=[model], outputs=[])
+    btn_load.click(fn=call_queue.wrap_queued_call(on_load), inputs=[model], outputs=[]) # queued: replacing or unloading the model under a running generation breaks it
 
     task_id = gr.Textbox(visible=False, value='')
     ui_state = gr.Textbox(visible=False, value='')

@@ -1,5 +1,5 @@
 import gradio as gr
-from modules import ui_sections, ui_video_vlm
+from modules import ui_sections, ui_video_vlm, call_queue
 from modules.framepack import framepack_load
 from modules.framepack.framepack_worker import get_latent_paddings
 from modules.framepack.framepack_wrappers import load_model, unload_model
@@ -87,8 +87,8 @@ def create_ui(prompt, negative, styles, _overrides, script_inputs, mp4_fps, mp4_
     duration.change(fn=change_sections, inputs=[duration, mp4_fps, mp4_interpolate, latent_ws, variant], outputs=[section_html, section_prompt])
     mp4_fps.change(fn=change_sections, inputs=[duration, mp4_fps, mp4_interpolate, latent_ws, variant], outputs=[section_html, section_prompt])
     mp4_interpolate.change(fn=change_sections, inputs=[duration, mp4_fps, mp4_interpolate, latent_ws, variant], outputs=[section_html, section_prompt])
-    btn_load.click(fn=load_model, inputs=[variant], outputs=framepack_outputs)
-    btn_unload.click(fn=unload_model, outputs=framepack_outputs)
+    btn_load.click(fn=call_queue.wrap_queued_generator(load_model), inputs=[variant], outputs=framepack_outputs) # queued: replacing or unloading the model under a running generation breaks it
+    btn_unload.click(fn=call_queue.wrap_queued_generator(unload_model), outputs=framepack_outputs)
     receipe_get.click(fn=framepack_load.get_model, inputs=[], outputs=receipe)
     receipe_set.click(fn=framepack_load.set_model, inputs=[receipe], outputs=[])
     receipe_reset.click(fn=framepack_load.reset_model, inputs=[], outputs=[receipe])
