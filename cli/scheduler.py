@@ -93,7 +93,7 @@ def main(argv=None):
             return 1
         print(f'Queued existing task {args.task_id} for application-worker playback')
     elif args.command == 'update':
-        if not scheduler.update_task_parameters(args.task_id, args.parameters):
+        if not scheduler.update_task_parameters(args.task_id, args.parameters, trusted=True): # the user of this tool can write the database directly, and the check of a named file needs the running app
             print(f'Task parameters could not be updated: {args.task_id}', file=sys.stderr)
             return 1
         print(f'Updated task {args.task_id}')

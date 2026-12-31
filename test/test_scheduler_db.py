@@ -1,8 +1,11 @@
 import datetime as dt
 from importlib import reload
+import json
 import os
 import pathlib
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -314,6 +317,22 @@ class TestSchedulerDatabase(unittest.TestCase):
             self.assertFalse(scheduler.update_task_parameters(second, {key: None}, db_path=self.db_path))
         self.assertEqual(scheduler_db.prune_tasks('2025-01-01T00:00:00+00:00', db_path=self.db_path), 1)
         self.assertIsNone(scheduler_db.get_task(first, db_path=self.db_path))
+
+    def test_command_line_tool_updates_a_media_field(self):
+        # the tool runs without the app: a check of the file a media field names loads the app, which takes the arguments of the tool for its own and exits
+        root = pathlib.Path(__file__).resolve().parent.parent
+        lut = os.path.join(self.temp_dir, 'missing', 'grade.cube') # the user of the tool may name any file, as before the check
+        image_task = scheduler_db.create_task({'control': {'prompt': 'one', 'grading_lut_file': None}}, db_path=self.db_path)
+        video_task = scheduler_db.create_task({'video': {'surface': 'ltx', 'arguments': {'prompt': 'two', 'condition_video': None}}}, mode='video', db_path=self.db_path)
+        for task_id, scope, field in ((image_task, ('control',), 'grading_lut_file'), (video_task, ('video', 'arguments'), 'condition_video')):
+            with self.subTest(field=field):
+                command = [sys.executable, os.fspath(root / 'cli' / 'scheduler.py'), '--db', os.fspath(self.db_path), 'update', str(task_id), '--parameters', json.dumps({field: lut})]
+                result = subprocess.run(command, capture_output=True, text=True, cwd=root, timeout=300, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr[-400:])
+                stored = scheduler_db.get_task(task_id, db_path=self.db_path)['parameters']
+                for key in scope:
+                    stored = stored[key]
+                self.assertEqual(stored[field], lut)
 
     def test_retry_limit(self):
         task_id = scheduler_db.create_task({'prompt': 'retry'}, max_attempts=1, db_path=self.db_path)

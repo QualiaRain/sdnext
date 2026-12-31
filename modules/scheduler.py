@@ -697,8 +697,8 @@ def get_status():
     return status
 
 
-def update_task_parameters(task_id, parameters, db_path=None):
-    return update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=db_path)
+def update_task_parameters(task_id, parameters, db_path=None, trusted=False):
+    return update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=db_path, trusted=trusted)
 
 
 def _contains_marker(value, markers=('image', 'file', 'blob')):
@@ -726,7 +726,7 @@ def _media_update_allowed(value):
     return True
 
 
-def update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=None, media_metadata=None):
+def update_task_parameters_with_media(task_id, parameters, media_replacements=None, db_path=None, media_metadata=None, trusted=False):
     task = scheduler_db.get_task(task_id, include_images=media_replacements is not None, db_path=db_path)
     if task is None or not isinstance(parameters, dict):
         return False
@@ -764,7 +764,7 @@ def update_task_parameters_with_media(task_id, parameters, media_replacements=No
         if any(not isinstance(value, str) for value in model_updates.values()):
             return False
 
-    if any(key in _path_update_fields and not _media_update_allowed(value) for key, value in updates.items()): # the task opens the file the field names when it runs
+    if not trusted and any(key in _path_update_fields and not _media_update_allowed(value) for key, value in updates.items()): # the task opens the file the field names when it runs; the command line tool is trusted: its user can write the database directly, and the check loads the app, which takes the arguments of the tool for its own
         log.warning(f'Scheduler update: id={task_id} rejected a media field that names a missing file or one outside the allowed folders')
         return False
 
