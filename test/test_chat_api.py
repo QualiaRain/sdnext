@@ -1724,7 +1724,7 @@ class TestChatApiRegistration(unittest.TestCase):
                 create_task.assert_not_called()
 
     def test_schedule_video_reports_what_a_task_cannot_do(self):
-        for draft, message in (({'engine': None, 'model': None}, 'Select a video model'), ({'audio_shift': 3.0}, 'Not supported for a scheduled video: audio_shift'), ({'override_settings': {'sd_model_checkpoint': 'other'}}, 'Not supported for a scheduled video: sd_model_checkpoint override')):
+        for draft, message in (({'engine': None, 'model': None}, 'Select a video model'), ({'model': 'missing'}, 'Video model not found'), ({'audio_shift': 3.0}, 'Not supported for a scheduled video: audio_shift'), ({'override_settings': {'sd_model_checkpoint': 'other'}}, 'Not supported for a scheduled video: sd_model_checkpoint override')):
             with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temp_dir, \
                     patch.object(db, '_db_path', return_value=os.path.join(temp_dir, 'chat.db')), \
                     patch('modules.scheduler.enqueue_video_request') as enqueue:

@@ -671,9 +671,12 @@ def _decode_images(arguments: dict[str, Any]) -> dict[str, Any]:
 def _video_schedule_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     """The arguments of the video handler a scheduled task runs, which has other names than the video endpoint and no defaults"""
     from modules.api.video import ReqVideo
+    from modules.video_models import models_def
     values = dict(ReqVideo.model_validate(arguments))
     if values['engine'] in (None, '', 'None') or values['model'] in (None, '', 'None'):
         raise ValueError('Select a video model first: a scheduled video cannot use the loaded model')
+    if models_def.find(values['engine'], values['model']) is None:
+        raise ValueError(f'Video model not found: engine="{values["engine"]}" model="{values["model"]}"')
     unsupported = [name for name in ('audio_shift', 'references', 'script_args', 'alwayson_scripts', 'extra') if values.pop(name) != ReqVideo.model_fields[name].default]
     if unsupported:
         raise ValueError(f'Not supported for a scheduled video: {", ".join(unsupported)}')
