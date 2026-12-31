@@ -10129,7 +10129,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "n" && e.ctrlKey) selectHotKeyElement(e, "button[id$=_extra_networks_btn]");
   if (e.key === "s" && e.ctrlKey) selectHotKeyElement(e, "button[id^=save_]");
   if (e.key === "Insert" && e.ctrlKey) selectHotKeyElement(e, "button[id^=save_]");
-  if (e.key === "d" && e.ctrlKey) selectHotKeyElement(e, "button[id^=delete_]");
+  if (e.key === "d" && e.ctrlKey && !e.repeat) selectHotKeyElement(e, "button[id^=delete_]");
+  if (e.repeat && (e.key === "d" && e.ctrlKey || e.key === "Enter" && e.target.id?.startsWith("delete_"))) e.preventDefault();
 });
 function getSortableCellValue(cell, sortType) {
   const rawValue = cell?.dataset?.sortValue ?? cell?.textContent?.trim() ?? "";
@@ -11503,6 +11504,7 @@ function selected_gallery_files(tabname) {
   }
   let selectedIndex = -1;
   if (tabname && tabname !== "gallery") selectedIndex = allThumbnails.findIndex((v) => v.classList.contains("selected"));
+  if (selectedIndex > 0 && selectedIndex === allThumbnails.length - 1) allThumbnails[selectedIndex - 1].click();
   return [allImages, selectedIndex];
 }
 function extract_image_from_gallery(gallery) {
