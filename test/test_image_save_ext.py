@@ -1,11 +1,12 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from modules import images, shared
+from modules import images, img2img, shared
 
 
 class TestImageSaveExtension(unittest.TestCase):
@@ -51,6 +52,24 @@ class TestImageSaveExtension(unittest.TestCase):
                 self.assertEqual([str(path) for path in Path(directory).rglob('*') if path.is_file()], [filename])
                 self.assertEqual(Path(filename).parent, folder)
                 self.assertNotIn('\\', Path(filename).name)
+
+
+class TestBatchFolder(unittest.TestCase):
+    def test_img2img_batch_saves_in_the_folder_of_the_other_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.png'
+            Image.new('RGB', (16, 16), 'white').save(source)
+            p = Mock(prompt='a cat', seed=1, n_iter=1, batch_size=1, scale_by=1, extra_generation_params={})
+            with (
+                patch.dict(shared.opts.data, outdir_samples=str(Path(directory) / 'base'), outdir_img2img_samples='image', save_to_dirs=False, use_original_name_batch=True),
+                patch.object(img2img, 'scripts_manager', Mock(scripts_img2img=Mock(alwayson_scripts=[], run=Mock(return_value=None)))),
+                patch.object(img2img.processing, 'fix_seed'),
+                patch.object(img2img.processing, 'process_images', return_value=SimpleNamespace(images=[Image.new('RGB', (16, 16))])),
+                patch.object(images, 'save_image', return_value=('', '', '')) as save,
+                patch('os.makedirs'),
+            ):
+                img2img.process_batch(p, [SimpleNamespace(name=str(source))], '', '', '', [0])
+            self.assertEqual(save.call_args.kwargs['path'], str(Path(directory) / 'base' / 'image'))
 
 
 if __name__ == '__main__':
