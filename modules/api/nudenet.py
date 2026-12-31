@@ -1,5 +1,7 @@
 from fastapi import Body
+from fastapi.exceptions import HTTPException
 from modules.api import api
+from modules.gr_tempdir import check_input_file
 
 
 def nudenet_censor(
@@ -12,6 +14,8 @@ def nudenet_censor(
 ):
     """Detect and censor NSFW regions in an image using NudeNet. Returns detections and optionally censored image."""
     from scripts.nudenet import nudenet # pylint: disable=no-name-in-module
+    if overlay and method == 'image' and not check_input_file(overlay):
+        raise HTTPException(status_code=403, detail=f"file not allowed: {overlay}")
     base64image = image
     image = api.decode_base64_to_image(image)
     if nudenet.detector is None:

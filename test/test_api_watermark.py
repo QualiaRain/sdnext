@@ -85,6 +85,37 @@ class TestAPIWatermark(unittest.TestCase):
                     watermark_script.ScriptPostprocessingWatermark().process(extras, "center", mark_path, False, 1.0, 1.0, 0, "")
                     self.assertEqual(extras.image.getpixel((4, 4)), color)
 
+    def test_censor_refuses_an_overlay_file_outside_the_allowed_folders(self):
+        from fastapi.exceptions import HTTPException
+        from modules import scripts_manager
+        from modules.api import nudenet as nudenet_api
+        from scripts import nudenet_ext
+        from scripts.nudenet import nudenet
+
+        detector = nudenet.NudeDetector.__new__(nudenet.NudeDetector) # without its model
+        args = {"score": 0.2, "blocks": 3, "censor": ["item"], "method": "image"}
+        encoded = helpers.encode_pil_to_base64(Image.new("RGB", (8, 8), "black")).decode("ascii")
+        with tempfile.TemporaryDirectory() as root:
+            allowed, outside = os.path.join(root, "allowed"), os.path.join(root, "outside")
+            for folder in (allowed, outside):
+                os.mkdir(folder)
+                Image.new("RGBA", (8, 8), "white").save(os.path.join(folder, "overlay.png"))
+            with patch.object(shared, "demo", SimpleNamespace(allowed_paths=[allowed])), patch.object(nudenet, "detector", detector), \
+                    patch.object(detector, "detect", return_value=[{"label": "item", "score": 1.0, "box": [0, 0, 8, 8]}]):
+                for folder, used in ((allowed, True), (outside, False)):
+                    overlay = os.path.join(folder, "overlay.png")
+                    with self.subTest(folder=os.path.basename(folder)):
+                        pp = scripts_manager.PostprocessImageArgs(image=Image.new("RGB", (8, 8), "gray"))
+                        nudenet_ext.process(pp=pp, overlay=overlay, **args)
+                        self.assertEqual(pp.image.getpixel((4, 4)), (255, 255, 255) if used else (0, 0, 0))
+                        if used:
+                            result = nudenet_api.nudenet_censor(image=encoded, overlay=overlay, **args)
+                            self.assertEqual(helpers.decode_base64_to_image(result["image"]).getpixel((4, 4)), (255, 255, 255))
+                        else:
+                            with self.assertRaises(HTTPException) as raised:
+                                nudenet_api.nudenet_censor(image=encoded, overlay=overlay, **args)
+                            self.assertEqual(raised.exception.status_code, 403)
+
     def test_watermark_decode_preserves_source_alpha_mode(self):
         image = Image.new("RGB", (2, 2), "white")
         encoded = watermark.encode_pil_to_base64(image, ext="PNG").decode("ascii")

@@ -1,6 +1,7 @@
 import time
 import gradio as gr
 from modules import scripts, scripts_postprocessing, processing, images
+from modules.gr_tempdir import check_input_file
 from  scripts.nudenet import nudenet # pylint: disable=no-name-in-module
 from  scripts.nudenet import langdetect # pylint: disable=no-name-in-module
 from  scripts.nudenet import imageguard # pylint: disable=no-name-in-module
@@ -78,6 +79,9 @@ def process(
     if enabled and (pp is not None) and (pp.image is not None):
         if nudenet.detector is None:
             nudenet.detector = nudenet.NudeDetector(providers=['CUDAExecutionProvider', 'CPUExecutionProvider']) # loads and initializes model once
+        if overlay and method == 'image' and not check_input_file(overlay): # an api request can name any file
+            log.error(f'NudeNet: overlay="{overlay}" not allowed, using block')
+            method = 'block' # still censored
         t0 = time.time()
         nudes = nudenet.detector.censor(image=pp.image, method=method, min_score=score, censor=censor, blocks=blocks, overlay=overlay)
         t1 = time.time()
