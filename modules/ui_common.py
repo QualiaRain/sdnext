@@ -140,7 +140,7 @@ def delete_files(js_data, files, all_files, index):
             log.error(f'Delete: index={index} first={first_index} files={len(files)} out of range')
             files = []
     deleted = []
-    all_files = [f.split('/file=')[1] if 'file=' in f else f for f in all_files] if isinstance(all_files, list) else []
+    all_files = [f.split('/file=', 1)[-1] if f.startswith(('http://', 'https://')) else f for f in all_files] if isinstance(all_files, list) else [] # a plain name can hold 'file=' itself
     all_files = [os.path.normpath(f) for f in all_files]
     all_files = [f for f in all_files if check_input_file(f) or (check_tmp_file(shared.demo, f) and not is_credentials_file(f))] # the gallery serves these, or a copy in the temp folder
     reference_dir = os.path.join('models', 'Reference')

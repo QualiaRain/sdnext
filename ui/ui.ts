@@ -93,7 +93,7 @@ function selected_gallery_files(tabname) {
     if (tabname && tabname !== 'gallery') allImages = allImages.filter((img) => isVisible(img));
     allImages = allImages.map((img) => {
       const fn = img.getAttribute('src') || ''; // the link as the server wrote it, with the plain name: img.src encodes a part of it
-      return fn.includes('file=') ? fn.split('file=')[1] : fn;
+      return fn.includes('file=') ? fn.slice(fn.indexOf('file=') + 5) : fn; // up to the first one only: the name can hold the same text
     });
   } catch (err) {
     error(`selected_gallery_files: ${err}`);

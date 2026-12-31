@@ -181,6 +181,11 @@ test('the delete button reads the names as the links hold them', () => {
   assert.deepEqual(read('txt2img'), [['/out/100% art/a%20b.png', '/out/100% art/c d.png'], -1]);
 });
 
+test('the delete button keeps names that hold the text of the link', () => {
+  const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/a file=b.png', 'http://127.0.0.1:7860/file=/out/file=c/d.png'] });
+  assert.deepEqual(read('txt2img'), [['/out/a file=b.png', '/out/file=c/d.png'], -1]);
+});
+
 test('the gallery tab reads the images of its own gallery only', () => {
   const read = setupGalleries({ txt2img_gallery: ['http://127.0.0.1:7860/file=/out/result.png'], gallery_gallery: ['http://127.0.0.1:7860/file=/out/opened.png'] });
   assert.deepEqual(read('gallery'), [['/out/opened.png'], -1]); // with the results of other tabs the server shows those in the gallery tab, and its next delete removes their files

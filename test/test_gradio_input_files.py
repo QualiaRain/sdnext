@@ -74,6 +74,15 @@ class TestGradioInputFiles(unittest.TestCase):
         files, _html = ui_common.delete_files('', [], [str(outside), f'http://127.0.0.1/file={upload}', str(self.secrets)], -1)
         self.assertEqual(files, [str(upload)])
 
+    def test_delete_keeps_names_that_hold_the_text_of_a_link(self):
+        folder = self.uploads / 'file=hash'
+        folder.mkdir()
+        names = [str(folder / 'image.png'), str(self.uploads / 'hash' / 'a file=b.png')]
+        for name in names:
+            Path(name).write_bytes(b'image')
+        files, _html = ui_common.delete_files('', [], [*names, f'http://127.0.0.1/file={names[0]}'], -1)
+        self.assertEqual(files, [*names, names[0]])
+
     def test_delete_of_the_next_image_removes_its_file(self):
         # the gallery gets the other images back after a delete: shown from a copy, the next delete removed the copy only
         saved = [self.outside / f'{name}.png' for name in ('first', 'second', 'third')]
