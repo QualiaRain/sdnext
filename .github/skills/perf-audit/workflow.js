@@ -60,7 +60,7 @@ const SCOPES = {
   },
   processing: {
     title: 'Generation pipeline: fixed per-generation and per-step overhead',
-    files: 'modules/processing*.py, txt2img.py, img2img.py, shared_state.py, progress.py, sd_samplers*.py, sd_hijack_schedulers.py, modules/vae/ preview decoders (sd_vae_micro.py, sd_vae_taesd.py, sd_vae_remote.py), masking.py, history.py, call_queue.py, modules/attention/.',
+    files: 'modules/processing*.py, txt2img.py, img2img.py, shared_state.py, progress.py, sd_samplers*.py, sd_hijack_schedulers.py, modules/vae/ preview decoders (sd_vae_micro.py, sd_vae_taesd.py), masking.py, history.py, call_queue.py, modules/attention/.',
     focus: 'Python-side work around the model call: step callback, live preview decoding (frequency, cost, network retries), latent copies and transfers, state and progress updates, sampler re-creation, logging, history, batch handling, VAE decode path conversions.',
   },
   'prompts-lora': {
