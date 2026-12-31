@@ -89,6 +89,12 @@ class TestVideoLoadFailure(unittest.TestCase):
         VideoPipeline.from_pretrained.side_effect = OSError('component download failed')
         self.assert_failed_load()
 
+    def test_model_without_a_pipeline_class_reports_the_exception(self):
+        self.selected.repo_cls = None
+        with patch.object(self.loader, 'load_custom', side_effect=OSError('no api access')):
+            self.assert_failed_load()
+        self.assertIn('no api access', self.loader.log.error.call_args_list[0].args[0])
+
     def test_component_exception_ends_the_job(self):
         with patch.object(self.loader.video_overrides, 'load_override', side_effect=OSError('component download failed')):
             with self.assertRaises(OSError):

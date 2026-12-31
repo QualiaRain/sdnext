@@ -169,7 +169,7 @@ def load_selected(selected: models_def.Model):
                 **offline_args,
             )
     except Exception as e:
-        log.error(f'video load: module=pipe repo="{selected.repo}" cls={selected.repo_cls.__name__} {e}')
+        log.error(f'video load: module=pipe repo="{selected.repo}" cls={getattr(selected.repo_cls, "__name__", "Custom")} {e}') # a cloud model has no pipeline class
         errors.display(e, 'video')
 
     if not shared.sd_loaded:
