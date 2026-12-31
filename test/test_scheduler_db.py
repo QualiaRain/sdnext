@@ -343,6 +343,18 @@ class TestSchedulerDatabase(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertEqual(json.loads(config.read_text(encoding='utf8'))['scheduler_state'], 'Active') # paused is the default, which the file leaves out
 
+    def test_command_line_tool_runs_outside_the_install_folder(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        config = pathlib.Path(self.temp_dir) / 'config.json'
+        environment = {**os.environ, 'SD_CONFIG': os.fspath(config), 'SD_SECRETS': os.path.join(self.temp_dir, 'secrets.json')}
+        task_id = scheduler_db.create_task({'prompt': 'elsewhere'}, db_path=self.db_path)
+        for command in ('list', 'resume-all'):
+            result = subprocess.run([sys.executable, os.fspath(root / 'cli' / 'scheduler.py'), '--db', self.db_path.name, command], capture_output=True, text=True, cwd=self.db_path.parent, env=environment, timeout=300, check=False) # a relative name stays one of the current folder
+            self.assertEqual(result.returncode, 0, result.stderr[-400:])
+            if command == 'list':
+                self.assertEqual([task['id'] for task in json.loads(result.stdout[result.stdout.index('['):])], [task_id])
+        self.assertEqual(json.loads(config.read_text(encoding='utf8'))['scheduler_state'], 'Active')
+
     def test_retry_limit(self):
         task_id = scheduler_db.create_task({'prompt': 'retry'}, max_attempts=1, db_path=self.db_path)
 

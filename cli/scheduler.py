@@ -74,10 +74,11 @@ def create_parser():
 def main(argv=None):
     parser = create_parser()
     args = parser.parse_args(argv)
+    if args.db:
+        os.environ['SD_SCHEDULER_DB'] = os.path.abspath(args.db)
     if argv is None:
         sys.argv = sys.argv[:1] # pause-all and resume-all load the app, which takes the arguments of the tool for its own
-    if args.db:
-        os.environ['SD_SCHEDULER_DB'] = args.db
+        os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) # the app finds its settings, database and extensions from the install folder
 
     if args.command == 'list':
         _print(scheduler.list_tasks(status=args.status, limit=args.limit))
