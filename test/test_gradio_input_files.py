@@ -12,7 +12,7 @@ import gradio as gr
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from modules import gr_hijack, processing, shared, ui_common, ui_control_helpers
+from modules import gr_hijack, postprocessing, processing, shared, ui_common, ui_control_helpers, ui_postprocessing
 from scripts.watermark import get_watermark_path
 
 
@@ -152,6 +152,31 @@ class TestGradioInputFiles(unittest.TestCase):
                         self.assertEqual(re.findall(r'Seed: (\d+)', html), [str(seeds[names[max(index, 0)]])])
         for shown in (None, []): # a failed run
             self.assertEqual(ui_common.update_result_info('<p>Error: failed</p>', '', shown, 2), '<p>Error: failed</p>')
+
+    def test_process_tab_holds_the_text_of_the_selected_result(self):
+        # its send buttons use the text: it was the one of the last image of a batch
+        results = [Image.new('RGB', (8, 8)) for _ in range(3)]
+        for i, image in enumerate(results):
+            image.info['postprocessing'] = f'a cat\nSteps: 4, Seed: {100 + i}, App: SD.Next, Size: 16x16, Upscale: 2'
+        with patch.object(postprocessing, 'run_postprocessing', return_value=(results, None, results[-1].info['postprocessing'], {})):
+            _image, _video, text, html, images_info, _log = ui_postprocessing.submit_process('task(test)', 1, None, [], '', '', None, True, True)
+        self.assertEqual((text, html), (results[0].info['postprocessing'], ui_common.infotext_to_html(text)))
+        names = [str(self.outside / f'{i}.png') for i in range(3)]
+        for name, image in zip(names, results, strict=True):
+            image.save(name) # without metadata: the page holds the texts
+        shared.demo.temp_file_sets = [set(names)]
+
+        def shown(index):
+            text, html = ui_common.update_shown_text(images_info, 'text of the input', index, [{'name': name} for name in names])
+            self.assertEqual(html, ui_common.infotext_to_html(text))
+            return int(re.search(r'Seed: (\d+)', text)[1])
+
+        self.assertEqual([shown(i) for i in (-1, 0, 1, 2)], [100, 100, 101, 102])
+        _files, images_info, _html = ui_common.delete_files(images_info, [{'name': name} for name in names], names, 1)
+        names.pop(1)
+        self.assertEqual([shown(i) for i in range(2)], [100, 102])
+        for info, gallery in ((images_info, []), ('', []), ('', [{'name': names[0]}])): # all deleted, a video, a failed run
+            self.assertEqual(ui_common.update_shown_text(info, 'text', 0, gallery), ('text', gr.update()))
 
     def test_no_text_of_other_results_is_shown(self):
         names, _seeds, _info = self.generated(2, 0)

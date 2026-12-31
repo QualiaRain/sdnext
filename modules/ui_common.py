@@ -73,6 +73,16 @@ def update_generation_info(generation_info, html_info, img_index, gallery=None):
     return html_info, html_info
 
 
+def update_shown_text(images_info, text, img_index, gallery):
+    """The text of the selected image and its html for the process tab, where the send buttons use the text; it stays when there is no such image, as for a video"""
+    try:
+        selected = get_image_info(images_info, gallery, img_index)[0] if images_info and gallery else ''
+    except Exception as e:
+        log.trace(f'Update info: info="{images_info}" {e}')
+        selected = ''
+    return (selected, infotext_to_html(selected)) if selected else (text, gr.update())
+
+
 def update_result_info(result, generation_info, gallery, img_index):
     """The html below a new result, which holds a message, if any, and the info of the first image: the gallery keeps the selected position, so the info is the one of that image"""
     try:
@@ -397,7 +407,7 @@ def open_folder(result_gallery, gallery_index = 0):
         subprocess.Popen([opener, path])  # pylint: disable=consider-using-with
 
 
-def create_output_panel(tabname, preview=True, prompt=None, height=None, transfer=True, scale=1, result_info=None, html_log_val=''):
+def create_output_panel(tabname, preview=True, prompt=None, height=None, transfer=True, scale=1, result_info=None, html_log_val='', images_info=None):
     with gr.Column(variant='panel', elem_id=f"{tabname}_results", scale=scale):
         with gr.Group(elem_id=f"{tabname}_gallery_container"):
             if tabname == "txt2img":
@@ -457,11 +467,15 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                     outputs=[html_info_formatted],
                 )
 
+                if images_info is None:
+                    images_info, shown_info, update_info = generation_info, html_info, update_generation_info
+                else: # the process tab: its generation_info is the plain text of the image shown
+                    shown_info, update_info = generation_info, update_shown_text
                 result_field = result_info or html_info_formatted
-                generation_info_dict = dict(fn=update_generation_info, show_progress='hidden',
+                generation_info_dict = dict(fn=update_info, show_progress='hidden',
                     _js="(x, y, z, i) => [x, y, selected_gallery_index(), i]", # triggered on gallery change from js
-                    inputs=[generation_info, html_info, html_info, result_gallery],
-                    outputs=[html_info, result_field],
+                    inputs=[images_info, shown_info, html_info, result_gallery],
+                    outputs=[shown_info, result_field],
                 )
                 generation_info_button.click(**generation_info_dict)
                 save.click(fn=call_queue.wrap_gradio_call(save_files), show_progress='hidden',
@@ -471,10 +485,10 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                 )
                 delete_click = delete.click(fn=call_queue.wrap_gradio_call(delete_files), show_progress='hidden',
                     _js=f'(x, y, i, j) => [x, y, ...selected_gallery_files("{tabname}")]',
-                    inputs=[generation_info, result_gallery, html_info, html_info],
-                    outputs=[result_gallery, generation_info, html_log],
+                    inputs=[images_info, result_gallery, html_info, html_info],
+                    outputs=[result_gallery, images_info, html_log],
                 )
-                if tabname in ('txt2img', 'img2img', 'control'): # the tabs that show the info of the selected image
+                if tabname in ('txt2img', 'img2img', 'control', 'extras'): # the tabs that show the info of the selected image
                     delete_click.then(**generation_info_dict)
                 if tabname == 'gallery':
                     delete_click.then(fn=None, _js='galleryRefresh') # the thumbnails of the open folder are listed by the page: without it the deleted file stays there

@@ -1,4 +1,5 @@
 import os
+import json
 import gradio as gr
 from modules import scripts_manager, shared, ui_common, postprocessing, call_queue, generation_parameters_copypaste
 from modules.logger import log
@@ -38,13 +39,17 @@ def submit_process(job_id, tab_index, extras_image, image_batch, extras_batch_in
     gr_result_video = gr.update(value=result_video, visible=tab_index == 3)
     if tab_index == 3 and result_video is None: # geninfo holds the failure reason, which is not infotext
         from html import escape
-        return gr_result_image, gr_result_video, geninfo, f'<p><b>Error:</b> {escape(geninfo)}</p>'
-    return gr_result_image, gr_result_video, geninfo, infotext_to_html(geninfo)
+        return gr_result_image, gr_result_video, geninfo, f'<p><b>Error:</b> {escape(geninfo)}</p>', '', ''
+    infos = [image.info.get('postprocessing', '') for image in result_images]
+    if len(infos) > 0: # else the text of a video or of an error
+        geninfo = infos[0]
+    return gr_result_image, gr_result_video, geninfo, infotext_to_html(geninfo), json.dumps({'infotexts': infos}), '' # the last one takes the time of the run
 
 
 def create_ui():
     log.debug('UI initialize: tab=process')
     tab_index = gr.State(value=0) # pylint: disable=abstract-class-instantiated
+    images_info = gr.Textbox(visible=False, elem_id="extras_images_info") # the texts of all results: generation_info holds the one of the image shown, which the send buttons use
     with gr.Row(equal_height=False, variant='compact', elem_classes="extras", elem_id="extras_tab"):
         with gr.Column(variant='compact'):
             with gr.Tabs(elem_id="mode_extras"):
@@ -75,7 +80,7 @@ def create_ui():
 
             with gr.Tabs(elem_id="extras_output_tabs"):
                 with gr.Tab('Image', id="process_output_image", elem_id="extras_output_image_tab"):
-                    result_images, generation_info, _html_info, html_info_formatted, _html_log = ui_common.create_output_panel("extras")
+                    result_images, generation_info, _html_info, html_info_formatted, html_log = ui_common.create_output_panel("extras", images_info=images_info)
                 with gr.Tab('Video', id="process_output_video", elem_id="extras_output_video_tab"):
                     result_video = gr.Video(label="Video", show_label=False, interactive=False, elem_id="extras_output_video", visible=False)
 
@@ -100,7 +105,7 @@ def create_ui():
 
     submit.click(
         _js="submit_postprocessing",
-        fn=call_queue.wrap_gradio_gpu_call(submit_process, extra_outputs=[None, None, ''], name='Postprocess'),
+        fn=call_queue.wrap_gradio_gpu_call(submit_process, extra_outputs=[None, None, '', '', ''], name='Postprocess'),
         inputs=[
             job_id,
             tab_index,
@@ -118,5 +123,13 @@ def create_ui():
             result_video,
             generation_info,
             html_info_formatted,
+            images_info,
+            html_log,
         ]
+    ).then( # the gallery keeps the selected position
+        _js='(x, y, z, i) => [x, y, selected_gallery_index("extras"), i]',
+        fn=ui_common.update_shown_text,
+        inputs=[images_info, generation_info, generation_info, result_images],
+        outputs=[generation_info, html_info_formatted],
+        show_progress='hidden',
     )

@@ -1,4 +1,4 @@
-// attaches listeners to the txt2img and img2img galleries to update displayed generation param text when the image changes
+// attaches listeners to the galleries of the generating tabs to update displayed generation param text when the image changes
 
 import { gradioApp } from './script';
 import { getENActiveTab } from './extraNetworks';
@@ -25,6 +25,7 @@ function attachGalleryListeners(tabName: string): HTMLElement | null {
 let txt2imgGallery: Element | null;
 let img2imgGallery: Element | null;
 let controlGallery: Element | null;
+let extrasGallery: Element | null;
 let modal: HTMLElement | null;
 
 export async function initiGenerationParams() {
@@ -46,6 +47,7 @@ export async function initiGenerationParams() {
   if (!txt2imgGallery) txt2imgGallery = attachGalleryListeners('txt2img');
   if (!img2imgGallery) img2imgGallery = attachGalleryListeners('img2img');
   if (!controlGallery) controlGallery = attachGalleryListeners('control');
+  if (!extrasGallery) extrasGallery = attachGalleryListeners('extras');
   modalObserver.observe(modal, { attributes: true, attributeFilter: ['style'] });
   const t1 = performance.now();
   log('initGenerationParams', Math.round(t1 - t0));
