@@ -276,7 +276,13 @@ def save_files(js_data, files, html_info, index):
                 continue
             fullfns.append(fullfn)
             base = paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save)
-            namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
+            if js_data is None or len(js_data) == 0: # the control tab holds no generation info: the name is made from what the file records
+                info = PObject(infotext.parse(images.read_info_from_image(fullfn)[0]))
+                if not isinstance(info.seed, int): # an image of another app can record any text as its seed
+                    info.seed, info.all_seeds = 0, [0]
+                namegen = images.FilenameGenerator(info, seed=info.seed, prompt=info.prompt, image=None)
+            else:
+                namegen = images.FilenameGenerator(p, seed=p.all_seeds[i], prompt=p.all_prompts[i], image=None)  # pylint: disable=no-member
             dirname = namegen.apply(shared.opts.directories_filename_pattern or "[prompt_words]").lstrip(' ').rstrip('\\ /')
             destination = os.path.join(base, dirname)
             destination = namegen.sanitize(destination, base=base, unique=False) # an existing folder is used again, a new number is only for a file name

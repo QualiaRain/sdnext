@@ -147,6 +147,19 @@ class TestImageSave(unittest.TestCase):
                             if text is not None:
                                 self.assertEqual(archive.read(name).decode().strip(), text)
 
+    def test_save_button_names_images_without_generation_info(self):
+        from modules import shared, ui_common
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / 'save'
+            files = []
+            for seed in (11, 12, 'abc'): # an image of another app can record any text as its seed
+                files.append({'name': str(Path(temp_dir) / f'{seed}.png')})
+                save.save_image_to_file(Image.new('RGB', (16, 16)), files[-1]['name'], 'png', pnginfo={'parameters': f'cat {seed}\nSteps: 4, Seed: {seed}, App: SD.Next'})
+            options = {'outdir_samples': '', 'outdir_save': str(target), 'directories_filename_pattern': '[seed]-[prompt_words]-[steps]', 'save_txt': False, 'samples_save_zip': False}
+            with patch.dict(shared.opts.data, options), patch.object(ui_common.paths, 'temp_dir', 'none'), patch('modules.gr_tempdir.check_tmp_file', return_value=True):
+                ui_common.save_files('', files, '', -1) # as from the control tab
+            self.assertEqual(sorted(path.relative_to(target).as_posix() for path in target.glob('*/*')), ['-cat abc-4/abc.png', '11-cat 11-4/11.png', '12-cat 12-4/12.png'])
+
     def test_save_button_reads_the_styles_of_the_infotext(self):
         from modules import shared, ui_common
         with tempfile.TemporaryDirectory() as temp_dir:
