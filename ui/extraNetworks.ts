@@ -126,7 +126,7 @@ window.showCardDetails = showCardDetails;
 
 function getCardDetails() {
   const card = (event?.target as any)?.closest('.card'); // sent with the click itself, so the details are always of this card
-  return [JSON.stringify({ page: getENActivePage(), item: card?.dataset.name ?? null })];
+  return [JSON.stringify({ page: getENActivePage(), item: card?.dataset.name ?? null, filename: card?.dataset.filename ?? null })];
 }
 
 function readCardTags(el, tags) {

@@ -30,6 +30,7 @@ from modules.lora import lora_load  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_lora import ExtraNetworksPageLora  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_styles import ExtraNetworksPageStyles  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_textual_inversion import ExtraNetworksPageTextualInversion  # pylint: disable=wrong-import-position
+from modules.ui_extra_networks_wildcards import ExtraNetworksPageWildcards  # pylint: disable=wrong-import-position
 
 
 class TestStyleFiles(unittest.TestCase):
@@ -116,8 +117,14 @@ class Browser:
     def find(self, elem_id):
         return next(i for i, block in self.demo.blocks.items() if getattr(block, 'elem_id', None) == f'txt2img_extra_{elem_id}')
 
+    def event(self, elem_id):
+        return next((i, event) for i, event in enumerate(self.demo.dependencies) if self.find(elem_id) in event['targets'])
+
+    def outputs(self, elem_id):
+        return self.event(elem_id)[1]['outputs']
+
     def press(self, elem_id, *sent):
-        index, event = next((i, event) for i, event in enumerate(self.demo.dependencies) if self.find(elem_id) in event['targets'])
+        index, event = self.event(elem_id)
         result = self.demo.fns[index].fn(*(sent or [self.values.get(i) for i in event['inputs']]))
         for i, value in zip(event['outputs'], [result] if len(event['outputs']) == 1 else result or [], strict=True):
             if isinstance(value, dict) and '__type__' in value: # gr.update
@@ -127,8 +134,10 @@ class Browser:
             else:
                 self.values[i] = value
 
-    def open(self, page, name):
-        self.press('details_btn', json.dumps({'page': page, 'item': name}))
+    def open(self, page, name, filename=None):
+        """click on the details of a card, of the one with this file when more have the name"""
+        files = [item.get('filename') for item in ui_extra_networks.get_pages(page)[0].items if item['name'] == name and filename in (None, item.get('filename'))]
+        self.press('details_btn', json.dumps({'page': page, 'item': name, 'filename': files[0] if files else filename}))
 
     def text(self, label):
         """text box of the details"""
@@ -284,6 +293,38 @@ class TestDetailsPanel(unittest.TestCase):
         with patch.object(processing_info, 'args', {}), patch.object(processing_info, 'infotext', ''), patch.object(paths, 'params_path', os.path.join(self.folder, 'params.txt')):
             page.press('save') # nothing was generated yet
         self.assertFalse(page.is_open())
+
+    def test_details_of_a_wildcard_show_and_save_its_lines(self):
+        os.makedirs(os.path.join(self.folder, 'wild', 'color'))
+        files = {'color.txt': 'red\nblue\n', 'color/dark.txt': '\ufeffblack\r\n<lora:one:1>\r\n'}
+        for name, lines in files.items():
+            with open(os.path.join(self.folder, 'wild', name), 'w', encoding='utf-8', newline='') as f:
+                f.write(lines)
+
+        def lines(name):
+            with open(os.path.join(self.folder, 'wild', name), encoding='utf-8') as f:
+                return f.read()
+
+        with patch.object(shared, 'extra_networks', [ExtraNetworksPageWildcards()]), patch.dict(shared.opts.data, wildcards_dir=os.path.join(self.folder, 'wild')):
+            page = self.browser()
+            box = page.outputs('details_save_desc')[0]
+            page.open('Wildcards', 'color/dark')
+            self.assertEqual(page.values[box], 'black\n<lora:one:1>\n')
+            page.values[box] += 'grey'
+            page.press('details_save_desc')
+            self.assertEqual(lines('color/dark.txt'), 'black\n<lora:one:1>\ngrey')
+            page.values[box] = ''
+            page.press('details_save_desc')
+            self.assertEqual(lines('color/dark.txt'), 'black\n<lora:one:1>\ngrey')
+            page.open('Wildcards', 'color', os.path.join(self.folder, 'wild', 'color.txt'))
+            self.assertEqual(page.values[box], 'red\nblue\n')
+            page.open('Wildcards', 'color', os.path.join(self.folder, 'wild', 'color'))
+            self.assertTrue(page.is_open())
+            self.assertEqual(page.values[box], '')
+            page.values[box] = 'about this folder'
+            for button in ('details_save_desc', 'details_delete_desc'):
+                page.press(button)
+                self.assertEqual(lines('color.txt'), 'red\nblue\n')
 
     def test_buttons_act_on_the_item_that_is_shown(self):
         for name in ('one', 'two'):

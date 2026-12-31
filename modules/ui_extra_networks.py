@@ -887,7 +887,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     ui = ExtraNetworksUi()
     ui.tabname = tabname
     ui.pages = []
-    ui.state = gr.Textbox('{}', elem_id=f"{tabname}_extra_state", visible=False) # page and name of the card whose details are opened, as json from the browser
+    ui.state = gr.Textbox('{}', elem_id=f"{tabname}_extra_state", visible=False) # page, name and file of the card whose details are opened, as json from the browser
     ui.item = gr.State(None) # the network the details show, kept for each browser page: the buttons of the details act on it # pylint: disable=abstract-class-instantiated
     ui.visible = gr.State(value=False) # pylint: disable=abstract-class-instantiated
     ui.details = gr.Group(elem_id=f"{tabname}_extra_details", elem_classes=["extra-details"], visible=False)
@@ -898,13 +898,16 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         try:
             state = json.loads(state_text)
             page = next(iter([x for x in get_pages() if x.title == state['page']]), None)
-            item = next(iter([x for x in page.items if x['name'] == state['item']]), None) if page is not None else None
+            item = next(iter([x for x in page.items if x['name'] == state['item'] and x.get('filename') == state.get('filename')]), None) if page is not None else None # the file as well: a folder and a file of wildcards can have the same name
         except Exception as e:
             log.error(f'Networks: state="{state_text}" {e}')
             return None, None
         if item is None or item.get('action', False): # a card that is a button is no network
             return page, None
         return page, SimpleNamespace(**item)
+
+    def is_type(item, name):
+        return getattr(item, 'type', None) == name
 
     def toggle_visibility(is_visible):
         is_visible = not is_visible
@@ -1052,11 +1055,13 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     def fn_save_desc(item, desc):
         if item is None:
             return desc
-        if getattr(item, 'type', None) == 'Style':
+        if is_type(item, 'Style'):
             params = get_pages('Style')[0].parse_desc(desc)
             if params is not None:
                 shared.prompt_styles.save_style(item.name, item.filename, params)
                 clear_extra_network_caches()
+        elif is_type(item, 'Wildcard') and (len(desc.strip()) == 0 or not os.path.isfile(item.filename)): # the text file is the wildcard itself: it is never emptied, and a folder has none
+            log.warning(f'Network save desc: item="{item.name}" filename="{item.filename}" nothing to save')
         else:
             fn = os.path.splitext(item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
@@ -1066,7 +1071,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return desc
 
     def fn_delete_network(item, desc):
-        if item is None:
+        if item is None or (is_type(item, 'Wildcard') and not os.path.isfile(item.filename)): # a folder: a text file with its name is another wildcard
             return desc
         basename = os.path.splitext(item.filename)[0]
         extensions = ['.safetensors', '.ckpt', '.txt', '.json', '.thumb.jpg', *IMAGE_EXTENSIONS]
@@ -1092,7 +1097,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return info
 
     def fn_save_style(item, description, prompt, negative, extra, wildcards):
-        if getattr(item, 'type', None) != 'Style':
+        if not is_type(item, 'Style'):
             return
         try:
             fn = shared.prompt_styles.save_style(item.name, item.filename, { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
@@ -1102,7 +1107,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             log.error(f'Network save style: item="{item.name}" filename="{item.filename}" {e}')
 
     def fn_delete_style(item):
-        if getattr(item, 'type', None) != 'Style':
+        if not is_type(item, 'Style'):
             return
         try:
             if shared.prompt_styles.delete_style(item.name, item.filename):
@@ -1139,6 +1144,12 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if hasattr(item, 'mtime') and item.mtime is not None:
             stat_mtime = item.mtime
         desc = item.description
+        if is_type(item, 'Wildcard') and os.path.isfile(item.filename): # its text file is the wildcard, so the text box shows what its save button writes
+            try:
+                with open(item.filename, encoding='utf-8-sig') as f:
+                    desc = f.read()
+            except Exception as e:
+                log.error(f'Network wildcard: item="{item.name}" filename="{item.filename}" {e}')
         info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict")
         if 'modelVersions' in info: # sanitize massive objects
             info['modelVersions'] = []
