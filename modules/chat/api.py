@@ -1,6 +1,7 @@
 """Typed API contracts and session routes for the optional chat feature."""
 
 import asyncio
+import inspect
 import json
 import sqlite3
 import uuid
@@ -702,6 +703,10 @@ def _schedule_chat_operation(result: dict[str, Any]):
         }
         if 'sampler_name' in scheduler_arguments: # the task runs the pipeline, which takes the index of the sampler as the control endpoint passes it
             scheduler_arguments['sampler_index'] = processing_helpers.get_sampler_index(scheduler_arguments.pop('sampler_name'))
+        from modules.control.run import control_run
+        unsupported = [name for name in scheduler_arguments if name not in inspect.signature(control_run).parameters]
+        if unsupported: # such as script settings, which the control endpoint prepares and a task does not store
+            raise ValueError(f'Not supported for a scheduled image: {", ".join(unsupported)}')
         response = next(scheduler.enqueue_control_request(**scheduler_arguments))
         text = response[2]
     elif descriptor.get('path') == '/sdapi/v1/video':
@@ -709,7 +714,7 @@ def _schedule_chat_operation(result: dict[str, Any]):
         text = response[4]
     else:
         raise ValueError('Scheduling is not available for this chat context')
-    return {'kind': 'schedule', 'text': text, 'data': {}}
+    return {'kind': 'error' if text.startswith('Scheduler error: ') else 'schedule', 'text': text, 'data': {}}
 
 
 def _execute_import_endpoint(result: dict[str, Any]) -> dict[str, Any]:

@@ -1695,6 +1695,21 @@ class TestChatApiRegistration(unittest.TestCase):
         inspect.signature(generate).bind(**arguments) # every field the handler needs
         self.assertLessEqual(set(arguments), set(inspect.signature(generate).parameters)) # and none it ignores
 
+    def test_schedule_reports_a_task_that_was_not_recorded(self):
+        script = {'alwayson_scripts': {'watermark': {'args': [1]}}}
+        for stopped, draft, message in ((False, script, 'Scheduler error: Not supported for a scheduled image: alwayson_scripts'), (True, {}, 'Scheduler error: Scheduler is stopped')):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as temp_dir, \
+                    patch.object(db, '_db_path', return_value=os.path.join(temp_dir, 'chat.db')), \
+                    patch('modules.scheduler.scheduler_stopped', return_value=stopped), \
+                    patch('modules.scheduler_db.create_task', return_value=1) as create_task:
+                session = chat_api.create_session(chat_api.ReqSessionCreate(context='image'))
+                with db.edit_session_drafts(session['id']) as drafts:
+                    drafts['image'] = {'prompt': 'a landscape', **draft}
+                submission = chat_api.post_message(session['id'], chat_api.ReqChatMessage(content='schedule'))
+                self.assertEqual((submission.result.kind, submission.assistant_message.content), ('error', message))
+                self.assertEqual(submission.assistant_message.metadata['kind'], 'error')
+                create_task.assert_not_called()
+
     def test_schedule_video_reports_what_a_task_cannot_do(self):
         for draft, message in (({'engine': None, 'model': None}, 'Select a video model'), ({'audio_shift': 3.0}, 'Not supported for a scheduled video: audio_shift'), ({'override_settings': {'sd_model_checkpoint': 'other'}}, 'Not supported for a scheduled video: sd_model_checkpoint override')):
             with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temp_dir, \
