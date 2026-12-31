@@ -89,9 +89,16 @@ def load_model(selected: models_def.Model):
     if shared.sd_loaded:
         sd_models.unload_model_weights()
 
-    t0 = time.time()
     jobid = shared.state.begin('Load model')
+    try:
+        return load_selected(selected)
+    finally: # also when a component fails to load: an open job reads as running until the next one begins
+        shared.state.end(jobid)
 
+
+def load_selected(selected: models_def.Model):
+    global loaded_model # pylint: disable=global-statement
+    t0 = time.time()
     video_cache.apply_teacache_patch(selected.dit_cls)
 
     # overrides
@@ -168,7 +175,6 @@ def load_model(selected: models_def.Model):
     if not shared.sd_loaded:
         msg = f'Load video: model="{selected.name}" failed'
         log.error(msg)
-        shared.state.end(jobid)
         return msg
     else:
         shared.sd_model.is_video = True
@@ -224,7 +230,6 @@ def load_model(selected: models_def.Model):
     msg = f'Load video: cls={shared.sd_model.__class__.__name__} model="{selected.name}" time={t1-t0:.2f}'
     log.info(msg)
     log.debug(f'Video hijacks: decode={decode} text={text} image={image} slicing={slicing} tiling={tiling} framewise={framewise}')
-    shared.state.end(jobid)
     return msg
 
 

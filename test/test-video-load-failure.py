@@ -89,6 +89,12 @@ class TestVideoLoadFailure(unittest.TestCase):
         VideoPipeline.from_pretrained.side_effect = OSError('component download failed')
         self.assert_failed_load()
 
+    def test_component_exception_ends_the_job(self):
+        with patch.object(self.loader.video_overrides, 'load_override', side_effect=OSError('component download failed')):
+            with self.assertRaises(OSError):
+                self.loader.load_model(self.selected)
+        self.shared.state.end.assert_called_once_with('load-job')
+
     def test_missing_pipeline_does_not_load_default_image_model(self):
         VideoPipeline.from_pretrained.return_value = None
         self.assert_failed_load()
