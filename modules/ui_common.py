@@ -119,9 +119,9 @@ def delete_files(js_data, files, all_files, index):
     try:
         data = json.loads(js_data)
     except Exception:
-        data = { 'index_of_first_image': 0 }
+        data = {}
     start_index = 0
-    first_index = data['index_of_first_image']
+    first_index = data.get('index_of_first_image', 0) if isinstance(data, dict) else 0 # the process tab posts the metadata of its input image, which can be json of another kind
     if (index > -1) and shared.opts.save_selected_only and (index >= first_index):  # ensures we are looking at a specific non-grid picture, and we have save_selected_only # pylint: disable=no-member
         if index < len(files):
             files = [files[index]]
@@ -166,7 +166,7 @@ def save_files(js_data, files, html_info, index):
 
     class PObject: # pylint: disable=too-few-public-methods
         def __init__(self, d=None):
-            if d is not None:
+            if isinstance(d, dict): # metadata of the process tab's input image can be json of another kind, such as a number
                 for k, v in d.items():
                     setattr(self, k, v)
             self.prompt = getattr(self, 'prompt', None) or getattr(self, 'Prompt', None) or ''
