@@ -993,7 +993,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if hasattr(ui.last_item, 'type') and ui.last_item.type == 'Style':
             params = ui.last_page.parse_desc(desc)
             if params is not None:
-                fn_save_info(params)
+                shared.prompt_styles.save_style(ui.last_item.name, ui.last_item.filename, params)
+                clear_extra_network_caches()
         else:
             fn = os.path.splitext(ui.last_item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
@@ -1027,28 +1028,25 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         return info
 
     def fn_save_style(info, description, prompt, negative, extra, wildcards):
-        if not isinstance(info, dict) or isinstance(info, list):
-            log.warning(f'Network save style skip: item="{ui.last_item.name}" not a dict: {type(info)}')
+        if ui.last_item is None or getattr(ui.last_item, 'type', None) != 'Style':
             return info
-        if ui.last_item is None:
-            return info
-        fn = os.path.splitext(ui.last_item.filename)[0] + '.json'
-        if hasattr(ui.last_item, 'type') and ui.last_item.type == 'Style':
-            info.update(**{ 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
-            writefile(info, fn, silent=True)
+        try:
+            fn = shared.prompt_styles.save_style(ui.last_item.name, ui.last_item.filename, { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
             clear_extra_network_caches()
             log.debug(f'Network save style: item="{ui.last_item.name}" filename="{fn}"')
+        except Exception as e:
+            log.error(f'Network save style: item="{ui.last_item.name}" filename="{ui.last_item.filename}" {e}')
         return info
 
     def fn_delete_style(info):
-        if ui.last_item is None:
+        if ui.last_item is None or getattr(ui.last_item, 'type', None) != 'Style':
             return info
-        fn = os.path.splitext(ui.last_item.filename)[0] + '.json'
-        if os.path.exists(fn):
-            log.debug(f'Network delete style: item="{ui.last_item.name}" filename="{fn}"')
-            os.remove(fn)
-            clear_extra_network_caches()
-            return {}
+        try:
+            if shared.prompt_styles.delete_style(ui.last_item.name, ui.last_item.filename):
+                clear_extra_network_caches()
+                log.debug(f'Network delete style: item="{ui.last_item.name}" filename="{ui.last_item.filename}"')
+        except Exception as e:
+            log.error(f'Network delete style: item="{ui.last_item.name}" filename="{ui.last_item.filename}" {e}')
         return info
 
     btn_save_img.click(fn=fn_save_img, _js='closeDetailsEN', inputs=[img], outputs=[img])

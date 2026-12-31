@@ -6,14 +6,17 @@ import csv
 import json
 import time
 import random
+from hashlib import sha256
 from modules import files_cache, shared, infotext, sd_checkpoint, sd_models, sd_vae
 from modules.concurrency import get_executor
+from modules.json_helpers import path_lock, writefile
 from modules.logger import log
 
 if TYPE_CHECKING:
     from modules.processing_class import StableDiffusionProcessing
 
 debug_enabled = os.environ.get('SD_STYLES_DEBUG', None) is not None
+reference_styles = os.path.join('data', 'art-styles.json') # part of the app: an update replaces it, so it is only read
 restricted_sections = ('server', 'system-paths', 'huggingface', 'tokens', 'extensions', 'ui') # settings pages a style leaves alone: address, folders, downloads, keys, extensions and interface of the app
 restricted_options = ('font', 'model_h1_llama_repo', 'caption_openclip_blip_model', 'disabled_extensions') # the same on other pages: a file to open, repositories to download, extensions to run
 
@@ -478,6 +481,61 @@ class StyleDatabase:
             except Exception:
                 pass
 
+    def style_name(self, style: dict, fn: str, prefix: str | None = None) -> str:
+        """the name a style is listed by: its own one below the folder of its file"""
+        name = re.sub(r'[\t\r\n]', '', style.get('name', os.path.splitext(os.path.basename(fn))[0])).strip()
+        return os.path.join(prefix if prefix is not None else os.path.dirname(os.path.relpath(fn, self.path)), name)
+
+    def new_style(self, name: str) -> tuple[str, str]:
+        """a name that is not in use, made from the one given, and a file for it"""
+        count = 1
+        while True:
+            unique = name if count == 1 else f'{name} {count}'
+            fn = os.path.join(self.path, sha256(json.dumps(unique).encode()).hexdigest()[0:8] + '.json')
+            if unique not in self.styles and not os.path.exists(fn):
+                return unique, fn
+            count += 1
+
+    def save_style(self, name: str, fn: str, values: dict) -> str:
+        """write the values into the style with this name and return the file: the other styles of the file stay, and a changed style of the app becomes an own one"""
+        is_reference = fn == reference_styles
+        with path_lock(fn):
+            data, style = self.read_style(name, fn)
+            if is_reference:
+                own_name, fn = self.new_style(style['name'])
+                data = style = {**style, 'name': own_name}
+            style.update(values)
+            style.setdefault('name', name)
+            writefile(data, fn, silent=True)
+        return fn
+
+    def delete_style(self, name: str, fn: str) -> bool:
+        """take the style with this name out of its file, and remove the file when it holds no other"""
+        if fn == reference_styles:
+            log.warning(f'Style delete: name="{name}" file="{fn}" is part of the app')
+            return False
+        with path_lock(fn):
+            data, style = self.read_style(name, fn)
+            if isinstance(data, list) and len(data) > 1:
+                writefile([entry for entry in data if entry is not style], fn, silent=True)
+            elif os.path.exists(fn):
+                os.remove(fn)
+        return True
+
+    def read_style(self, name: str, fn: str) -> tuple[dict | list, dict]:
+        """content of a style file and the part of it that is the style: a file holds one style or a list of them"""
+        data = {} # a style that was not saved before
+        if os.path.exists(fn):
+            with open(fn, encoding='utf-8') as f:
+                data = json.load(f)
+        if isinstance(data, dict):
+            return data, data
+        prefix = 'Reference' if fn == reference_styles else None
+        found = [style for style in data if self.style_name(style, fn, prefix) == name]
+        if len(found) == 0:
+            raise ValueError(f'style not found: name="{name}" file="{fn}"')
+        return data, found[-1] # the last one of a name is the one that is listed
+
     def load_style(self, fn, prefix=None):
         new_style = None
         try:
@@ -488,12 +546,7 @@ class StyleDatabase:
             for style in all_styles:
                 if type(style) is not dict or "name" not in style:
                     raise ValueError('cannot parse style')
-                basename = os.path.splitext(os.path.basename(fn))[0]
-                name = re.sub(r'[\t\r\n]', '', style.get("name", basename)).strip()
-                if prefix is not None:
-                    name = os.path.join(prefix, name)
-                else:
-                    name = os.path.join(os.path.dirname(os.path.relpath(fn, self.path)), name)
+                name = self.style_name(style, fn, prefix)
                 new_style = Style(
                     name=name,
                     desc=style.get('description', name),
@@ -526,8 +579,7 @@ class StyleDatabase:
                 for fn in style_files:
                     future_items[executor.submit(self.load_style, fn, None)] = fn
                 if self.built_in:
-                    fn = os.path.join('data', 'art-styles.json')
-                    future_items[executor.submit(self.load_style, fn, 'Reference')] = fn
+                    future_items[executor.submit(self.load_style, reference_styles, 'Reference')] = reference_styles
                 for future in concurrent.futures.as_completed(future_items):
                     future.result()
 
