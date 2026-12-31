@@ -24,7 +24,8 @@ import gradio as gr  # pylint: disable=wrong-import-position
 import torch  # pylint: disable=wrong-import-position
 from PIL import Image  # pylint: disable=wrong-import-position
 from safetensors.torch import save_file  # pylint: disable=wrong-import-position
-from modules import shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
+from modules import processing  # imports processing_info when it is complete itself  # pylint: disable=wrong-import-position,unused-import
+from modules import paths, processing_info, shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
 from modules.lora import lora_load  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_lora import ExtraNetworksPageLora  # pylint: disable=wrong-import-position
 from modules.ui_extra_networks_styles import ExtraNetworksPageStyles  # pylint: disable=wrong-import-position
@@ -240,6 +241,49 @@ class TestDetailsPanel(unittest.TestCase):
             page.open('Embedding', 'word')
         self.assertTrue(page.is_open())
         self.assertEqual(page.values[page.find('details_img')], preview)
+
+    def save_last(self, page, prompt, negative=''):
+        """press the button that makes a style of the last image"""
+        with patch.object(processing_info, 'args', {'Steps': 20, 'Original prompt': prompt, 'Original negative': negative}), patch.object(processing_info, 'infotext', 'text'):
+            page.press('save')
+
+    def test_last_image_becomes_a_style(self):
+        page = self.browser()
+        self.save_last(page, 'a red fox in the snow', 'blurry')
+        self.assertEqual([page.visible.get(page.find(name)) for name in ('details', 'details_tabs', 'details_text')], [True, False, True])
+        page.values[page.text('Description')] = 'my fox'
+        page.press('details_save_style')
+        shared.prompt_styles.reload()
+        style = shared.prompt_styles.styles['a red fox in the snow']
+        self.assertEqual((style.prompt, style.negative_prompt, style.description), ('a red fox in the snow', 'blurry', 'my fox'))
+
+    def test_last_image_never_replaces_another_style(self):
+        page = self.browser()
+        start = 'one two three four five six seven eight'
+        for prompt in (f'{start} nine', f'{start} ten', f'{start} nine'):
+            self.save_last(page, prompt)
+            page.press('details_save_style')
+            shared.prompt_styles.reload()
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {start: f'{start} nine', f'{start} 2': f'{start} ten'})
+
+    def test_last_image_that_is_a_style_opens_it(self):
+        self.write('styles/mine.json', {'name': 'mine', 'prompt': 'a red fox', 'negative': 'blurry', 'extra': 'Steps: 30', 'description': 'about it'})
+        page = self.browser()
+        self.save_last(page, 'a red fox', 'blurry')
+        page.press('details_save_style')
+        self.assertEqual(self.read('styles/mine.json'), {'name': 'mine', 'prompt': 'a red fox', 'negative': 'blurry', 'extra': 'Steps: 30', 'description': 'about it', 'wildcards': ''})
+        self.assertEqual(os.listdir(os.path.join(self.folder, 'styles')), ['mine.json'])
+
+    def test_last_image_without_a_prompt(self):
+        self.write('styles/mine.json', {'name': 'mine', 'prompt': ''})
+        page = self.browser()
+        page.open('Style', 'mine')
+        for prompt in ('', ' ', '...'):
+            self.save_last(page, prompt)
+            self.assertFalse(page.is_open())
+        with patch.object(processing_info, 'args', {}), patch.object(processing_info, 'infotext', ''), patch.object(paths, 'params_path', os.path.join(self.folder, 'params.txt')):
+            page.press('save') # nothing was generated yet
+        self.assertFalse(page.is_open())
 
     def test_buttons_act_on_the_item_that_is_shown(self):
         for name in ('one', 'two'):

@@ -1219,7 +1219,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             pass
         return ui_refresh_click(title)
 
-    def ui_save_click():
+    def get_last_prompt():
         from modules.processing_info import get_last_args
         params, text = get_last_args()
         if (not params) or (not text) or (len(text) == 0):
@@ -1231,26 +1231,22 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             params = infotext.parse(text)
         prompt = params.get('Original prompt', None) or params.get('Prompt', '')
         negative = params.get('Original negative', None) or params.get('Negative prompt', '')
+        return [' '.join(value) if isinstance(value, list) else value or '' for value in (prompt, negative)]
+
+    def ui_save_click():
+        prompt, negative = get_last_prompt()
         page = next(iter(get_pages('Style')), None)
-        item = SimpleNamespace(**page.create_style({ **params, 'Prompt': prompt, 'Negative prompt': negative })) if page is not None else None
-        return get_details(page, item)
+        item = page.create_style(prompt, negative) if page is not None else None
+        if item is None:
+            log.warning(f'Network save style: prompt="{prompt}" has no words to name a style')
+        return get_details(page, SimpleNamespace(**item) if item is not None else None)
 
     def ui_quicksave_click(name):
         if name is None or len(name) < 1:
             log.warning("Network quick save style: no name provided")
             return
-        from modules.processing_info import get_last_args
-        params, text = get_last_args()
-        if (not params) or (not text) or (len(text) == 0):
-            if os.path.exists(paths.params_path):
-                with open(paths.params_path, encoding="utf8") as file:
-                    text = file.read()
-            else:
-                text = ''
-            params = infotext.parse(text)
+        prompt, negative = get_last_prompt()
         fn = os.path.join(shared.opts.styles_dir, os.path.splitext(name)[0] + '.json')
-        prompt = params.get('Original prompt', None) or params.get('Prompt', '')
-        negative = params.get('Original negative', None) or params.get('Negative prompt', '')
         item = {
             "name": name,
             "description": '',

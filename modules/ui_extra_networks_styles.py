@@ -47,27 +47,29 @@ class ExtraNetworksPageStyles(ui_extra_networks.ExtraNetworksPage):
             params['description'] = params['name']
         return params
 
-    def create_style(self, params):
+    def create_style(self, prompt: str, negative: str) -> dict | None:
+        """item for a style with the text of an image: the style that has this text, else a new one named by its first words"""
         from modules.images import FilenameGenerator
-        from hashlib import sha256
-        namegen = FilenameGenerator(p=None, seed=None, prompt=params.get('Prompt', ''), image=None, grid=False)
-        name = namegen.prompt_words()
-        sha = sha256(json.dumps(name).encode()).hexdigest()[0:8]
-        fn = os.path.join(shared.opts.styles_dir, sha + '.json')
-        item = {
+        words = FilenameGenerator(p=None, seed=None, prompt=prompt, image=None, grid=False).prompt_words()
+        if len(words) == 0:
+            return None
+        for name, style in list(shared.prompt_styles.styles.items()):
+            if (style.prompt, style.negative_prompt) == (prompt, negative):
+                return self.create_item(name)
+        name, fn = shared.prompt_styles.new_style(words)
+        return {
             "type": 'Style',
             "name": name,
             "title": name,
             "filename": fn,
-            "preview": self.find_preview(name),
-            "description": params.get('Description', ''),
-            "prompt": params.get('Prompt', ''),
-            "negative": params.get('Negative prompt', ''),
-            "extra": params.get('Extra', ''),
-            "wildcards": params.get('Wildcards', ''),
-            "local_preview": f"{name}.{shared.opts.samples_format}",
+            "preview": None,
+            "description": '',
+            "prompt": prompt,
+            "negative": negative,
+            "extra": '',
+            "wildcards": '',
+            "local_preview": f"{os.path.splitext(fn)[0]}.{shared.opts.samples_format}",
         }
-        return item
 
     def create_item(self, k):
         item = None
