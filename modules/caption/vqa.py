@@ -1708,6 +1708,13 @@ class VQA:
         self._generation_overrides = generation_kwargs  # Set per-request overrides
         from modules.call_queue import SideJob
         job = SideJob('VLM') # beside a running request the job state is that request's: this call writes its History entries only
+        try:
+            return self._caption(question, system_prompt, prompt, image, model_name, prefill, thinking_mode, quiet)
+        finally: # also when the image cannot be read or the offload raises: an open job reads as running until the next one begins
+            self._generation_overrides = None  # Clear per-request overrides
+            job.end()
+
+    def _caption(self, question, system_prompt, prompt, image, model_name, prefill, thinking_mode, quiet) -> str:
         t0 = time.time()
         model_name = model_name or shared.opts.caption_vlm_model
         prefill = vlm_prefill if prefill is None else prefill  # Use provided prefill when specified
@@ -1720,8 +1727,6 @@ class VQA:
             image = image.convert('RGB')
         if image is None:
             log.error(f'LLM: model="{model_name}" error="No input image provided"')
-            self._generation_overrides = None
-            job.end()
             return 'Error: No input image provided. Please upload or select an image.'
 
         # Convert friendly prompt names to internal tokens/commands
@@ -1729,8 +1734,6 @@ class VQA:
             # Use content from Prompt field directly - requires user input
             if not prompt or len(prompt.strip()) < 2:
                 log.error(f'LLM: model="{model_name}" error="Please enter a prompt"')
-                self._generation_overrides = None
-                job.end()
                 return 'Error: Please enter a question or instruction in the Prompt field.'
             question = prompt
         elif question in vlm_prompt_mapping:
@@ -1740,8 +1743,6 @@ class VQA:
                 # These modes require user input in the prompt field
                 if not prompt or len(prompt.strip()) < 2:
                     log.error(f'LLM: model="{model_name}" error="Please specify what to find in the prompt field"')
-                    self._generation_overrides = None
-                    job.end()
                     return 'Error: Please specify what to find in the prompt field (e.g., "the red car" or "faces").'
             # Convert friendly name to internal token (handles Point/Detect prefix)
             question = get_internal_prompt(question, prompt)
@@ -1749,12 +1750,10 @@ class VQA:
 
         if model_name is None:
             log.error(f'LLM: type=vlm model="{model_name}" no model selected')
-            job.end()
             return 'Error: No model selected.'
         vqa_model = get_vlm_repo(model_name)
         if vqa_model == model_name and model_name not in vlm_models.values():
             log.error(f'LLM: type=vlm model="{model_name}" unknown')
-            job.end()
             return f'Error: Unknown model "{model_name}".'
         if isinstance(image, str):
             image = Image.open(image)
@@ -1765,7 +1764,6 @@ class VQA:
             modelloader.hf_login()
             sd_models.set_caption_load_options()
 
-        failed = False
         try:
             handler = 'unknown'
             if 'git' in vqa_model.lower():
@@ -1867,21 +1865,12 @@ class VQA:
                 raise ValueError(f'no handler for model repo "{vqa_model}"')
         except Exception as e:
             errors.display(e, 'VQA')
-            failed = True
             return f'Error: {type(e).__name__}: {e}'
         finally:
-            try:
-                sd_models.set_huggingface_options(quiet=True)
-                if self.model is not None:
-                    offload_aux('vqa')
-                devices.torch_gc(force=self._batch_thread != threading.get_ident(), reason='vqa')
-            except Exception:
-                failed = True
-                raise
-            finally:
-                if failed: # also when the offload raises: an open job reads as running until the next one begins
-                    self._generation_overrides = None
-                    job.end()
+            sd_models.set_huggingface_options(quiet=True)
+            if self.model is not None:
+                offload_aux('vqa')
+            devices.torch_gc(force=self._batch_thread != threading.get_ident(), reason='vqa')
 
         # Clean the answer
         answer = clean(answer, question, prefill)
@@ -1899,8 +1888,6 @@ class VQA:
         if not quiet:
             model_name = model_name.split(' ')[0] if model_name else 'None'
             log.debug(f'LLM: type=vlm model="{model_name}" repo="{vqa_model}" args={get_kwargs(self.model)} time={t1-t0:.2f}')
-        self._generation_overrides = None  # Clear per-request overrides
-        job.end()
         return answer
 
     def analyze(
