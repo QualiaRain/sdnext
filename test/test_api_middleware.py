@@ -47,6 +47,16 @@ class TestCrossOriginMiddleware(unittest.IsolatedAsyncioTestCase):
                 response = await client.post('/update')
                 self.assertEqual(response.status_code, 200)
 
+    async def test_file_name_with_a_null_byte_is_a_client_error(self):
+        app, _calls = self.make_app()
+        app.add_api_route('/file={path:path}', lambda path: path)
+        app.add_api_route('/file/{path:path}', lambda path: path)
+        transport = httpx.ASGITransport(app=app)
+        with patch.object(middleware, 'validate_request'), patch.object(middleware, 'validate_log', return_value=True):
+            async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1') as client:
+                codes = [(await client.get(url)).status_code for url in ('/file=a%00b', '/file/a%00b', '/file=a', '/file/a')]
+        self.assertEqual(codes, [400, 400, 200, 200])
+
     async def test_allows_configured_cross_origin(self):
         app, calls = self.make_app(cors_origins='http://trusted.example')
         transport = httpx.ASGITransport(app=app)

@@ -205,6 +205,8 @@ def setup_middleware(app: FastAPI, cmd_opts):
                     if prefix not in endpoint:
                         continue
                     name = endpoint.split(prefix, 1)[1]
+                    if '\x00' in name: # no file has such a name, and gradio raises on it
+                        raise HTTPException(status_code=400, detail="invalid file path")
                     try:
                         served = str(gr_utils.abspath(name)) # the path gradio opens: its non-strict resolve drops '..' even after a missing folder
                     except Exception:
