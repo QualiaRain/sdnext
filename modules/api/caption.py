@@ -113,6 +113,7 @@ class ResVLMPrompts(BaseModel):
     promptgen: list[str] | None = Field(default=None, title="PromptGen", description="MiaoshouAI PromptGen fine-tune tasks: Analyze, Generate Tags, Mixed Caption, Mixed Caption+. Only available on PromptGen models.")
     moondream: list[str] | None = Field(default=None, title="Moondream", description="Moondream 2 and 3 tasks: Point at..., Detect all...")
     moondream2_only: list[str] | None = Field(default=None, title="Moondream 2 Only", description="Moondream 2 exclusive tasks: Detect Gaze. Not available in Moondream 3.")
+    toriigate: list[str] | None = Field(default=None, title="ToriiGate", description="ToriiGate model tasks.")
     available: list[str] | None = Field(default=None, title="Available", description="Populated only when filtering by model. Contains the combined list of prompts available for the specified model.")
 
 class ItemTaggerModel(BaseModel):
@@ -356,7 +357,7 @@ def do_analyze(image, req):
         items = infotext.parse(info)
         prompt = (items.get('Prompt', None) or items.get('prompt', None)) if isinstance(items, dict) else None
         if prompt is None:
-            return 'Error: No prompt found in image metadata.', None
+            raise HTTPException(status_code=422, detail='Error: No prompt found in image metadata.')
     else:
         prompt = req.prompt.strip()
     prompt = f"{question}\n\nDESCRIPTION: {prompt}"

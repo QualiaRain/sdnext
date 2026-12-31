@@ -134,7 +134,7 @@ class APIControl:
         if hasattr(request, "script_args") and request.script_args:
             sanitize_str(request.script_args)
         if hasattr(request, 'override_script_args') and request.override_script_args:
-            request.pop('override_script_args', None)
+            request.override_script_args = None
 
     def prepare_face_module(self, req):
         if hasattr(req, "face") and req.face and not req.script_name and (not req.alwayson_scripts or "face" not in req.alwayson_scripts.keys()):
