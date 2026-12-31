@@ -347,13 +347,14 @@ class TestUpscalerSize(unittest.TestCase):
                     )
                     self.assertEqual(pp.image.size, expected)
 
-    def test_video_with_its_own_upscale_step_saves_the_frames_when_the_upscaler_fails(self):
+    def test_video_with_its_own_upscale_step_saves_the_frames_when_the_interpolation_and_the_upscaler_fail(self):
+        from modules import rife
         from modules.minimax import minimax_video
         from modules.video_models import video_minimax
 
         p = SimpleNamespace(ops=[], task_args={}, seed=1, close=Mock())
         processed = SimpleNamespace(images=[Image.new('RGB', (16, 8), 'red')] * 3)
-        options = {'mp4_interpolate': 0, 'mp4_scale': 2.0, 'mp4_upscaler': 'Broken', 'enable_audio': False, 'mp4_frames': False, 'steps': 1, 'mp4_fps': 24}
+        options = {'mp4_interpolate': 1, 'mp4_scale': 2.0, 'mp4_upscaler': 'Broken', 'enable_audio': False, 'mp4_frames': False, 'steps': 1, 'mp4_fps': 24}
         args = {name: options.get(name) for name in list(inspect.signature(minimax_video.generate).parameters)[:-2]} # the last two are *args and **kwargs
         with (
             patch.object(minimax_video, 'load_model', return_value='t2va'),
@@ -368,6 +369,7 @@ class TestUpscalerSize(unittest.TestCase):
             patch.object(minimax_video.processing, 'fix_seed'),
             patch.object(minimax_video.processing, 'process_images', return_value=processed),
             patch.object(video_minimax, 'apply_overrides'),
+            patch.object(rife, 'interpolate_nchw', side_effect=RuntimeError('no weights')),
             patch.object(video_upscale, 'upscale_video', side_effect=RuntimeError('no weights')),
             patch.object(minimax_video.video_save, 'save_video', return_value=(3, 'video.mp4', None)) as save,
         ):
@@ -375,6 +377,7 @@ class TestUpscalerSize(unittest.TestCase):
 
         self.assertEqual(video_file, 'video.mp4')
         self.assertEqual(tuple(save.call_args.kwargs['pixels'].shape), (1, 3, 3, 8, 16))
+        self.assertEqual(save.call_args.kwargs['mp4_fps'], 24) # no frames were added: a higher rate would play the video too fast
 
 
 if __name__ == '__main__':

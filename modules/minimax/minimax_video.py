@@ -209,7 +209,6 @@ def _generate(task_id, _ui_state,
                 x = x * 2.0 - 1.0
                 pixels = x.permute(1, 0, 2, 3).unsqueeze(0)
                 timer.video.ts('interpolate', t_interpolate)
-                p.video_interpolated = True # notice so main save_video does not do it again
 
             if mp4_upscaler is not None and len(mp4_upscaler) > 0:
                 t_upscale = time.time()
@@ -221,7 +220,8 @@ def _generate(task_id, _ui_state,
                 timer.video.ts('upscale', t_upscale)
                 p.video_upscaled = True # notice so main save_video does not do it again
 
-            save_fps = mp4_fps * processing_video.interpolation_factor(p)
+            save_fps = mp4_fps * processing_video.interpolation_factor(p) # read before the notice below: an interpolation that failed added no frames
+            p.video_interpolated = mp4_interpolate > 0 # notice so main save_video does not do it again
             t_save = time.time()
             num_frames, video_file, _thumb = video_save.save_video(
                 p=p,
