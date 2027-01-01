@@ -142,6 +142,18 @@ class TestInfotext(unittest.TestCase):
                     params = infotext.parse(file.read())
                 self.assertEqual((params['Styles'], params['Frames']), ('; '.join(styles), 17))
 
+    def test_video_params_keep_the_prompts(self):
+        from modules.video_models import video_save  # pylint: disable=import-outside-toplevel
+        for prompt in ('a cat', 'a cat, sitting,', 'a cat\nin a box', 'text: Seed: 1, Steps: 2', 'Prompt: kept', ''):
+            for negative in ('blurry, bad', 'bad\nseed: 3', '', None):
+                with self.subTest(prompt=prompt, negative=negative), tempfile.TemporaryDirectory() as folder:
+                    p = SimpleNamespace(prompt=prompt, negative_prompt=negative, steps=5, sampler_name='Euler', seed=7, video_engine='Engine', video_model='Model', frames=17, width=64, height=32, styles=[])
+                    filename = os.path.join(folder, 'clip.txt')
+                    video_save.save_params(p, filename)
+                    with open(filename, encoding='utf8') as file:
+                        params = infotext.parse(file.read())
+                    self.assertEqual((params['Prompt'] or '', params['Negative prompt'] or '', params['Steps'], params['Seed'], params['Size-1']), (prompt, negative or '', 5, 7, 64))
+
     def test_pasted_styles_give_the_same_prompt(self):
         from modules import extra_networks, styles  # pylint: disable=import-outside-toplevel
         from modules import generation_parameters_copypaste as copypaste  # pylint: disable=import-outside-toplevel

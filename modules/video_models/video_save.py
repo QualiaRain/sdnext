@@ -43,13 +43,11 @@ def get_video_filename(p:processing.StableDiffusionProcessingVideo):
 
 def save_params(p, filename: str | None = None):
     from modules.paths import params_path
-    if p is None:
-        dct = {}
-    else:
+    prompt, dct = '', {}
+    if p is not None:
         # sampler_index, sampler_shift, dynamic_shift, guidance_scale, guidance_true, init_image, init_strength, last_image, vae_type, vae_tile_frames, mp4_fps, mp4_interpolate, mp4_codec, mp4_ext, mp4_opt, mp4_video, mp4_frames, mp4_sf, mp4_thumb, vlm_enhance, vlm_model, vlm_system_prompt, override_settings = args
+        prompt = f'{p.prompt or ""}\nNegative prompt: {p.negative_prompt or ""}\n' # the lines of a generation text: with a label of its own the prompt is pasted together with it
         dct = {
-            "Prompt": p.prompt,
-            "Negative prompt": p.negative_prompt,
             "Steps": p.steps,
             "Sampler": p.sampler_name,
             "Seed": p.seed,
@@ -62,7 +60,7 @@ def save_params(p, filename: str | None = None):
     params = ', '.join([f'{k}: {v}' for k, v in dct.items() if v is not None and v != ''])
     fn = filename if filename is not None else params_path
     with open(fn, "w", encoding="utf8") as file:
-        file.write(params)
+        file.write(prompt + params)
 
 
 def create_video_metadata(p: processing.StableDiffusionProcessingVideo | None, metadata: dict | None = None, filename: str | None = None):
