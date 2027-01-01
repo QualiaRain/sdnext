@@ -27,7 +27,7 @@ class Location:
             folders = [folders]
         self.name = name if name is not None else ', '.join(folders)
         self.folders = folders
-        self.paths = [Path(f).resolve(strict=False) for f in self.folders if f is not None and f != '']
+        self.paths = list(dict.fromkeys(Path(f).resolve(strict=False) for f in self.folders if f is not None and f != '')) # each is measured once: the folders for grids are the same one by default
 
     def __repr__(self):
         return f'Location(type={self.type} name="{self.name}" folders={self.folders} size={self.size/1024/1024:.3f} mtime="{self.mtime}" files={self.nfiles} folders={self.nfolders} symlinks={self.nsymlinks} errors={self.nerrors} time={self.time:.3f})'

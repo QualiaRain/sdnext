@@ -5,6 +5,7 @@ Folders of the images and videos on the storage page
 No running server required.
 
 - the folders are those the images are saved to, below the base folder when one is set
+- a folder that several settings name is measured once
 
 Usage:
     python test/test_storage.py
@@ -48,6 +49,12 @@ class TestStorageFolders(unittest.TestCase):
 
     def test_folders_below_the_base_folder_are_measured(self):
         self.assertEqual(self.sizes(str(self.root)), {'Text': 1, 'Image': 10, 'Control': 100, 'Extras': 1000, 'Save': 10000, 'Video': 100000, 'Grids': 111})
+
+    def test_folder_of_several_settings_is_measured_once(self):
+        grids = {name: 'outputs/grids' for name, location in FOLDERS.items() if location == 'Grids'} # as by default
+        (self.root / 'outputs/grids').mkdir(parents=True)
+        (self.root / 'outputs/grids/grid.png').write_bytes(b'x' * 1000)
+        self.assertEqual(self.sizes(str(self.root), **grids)['Grids'], 1111) # the file above and one for each of the three settings
 
     def test_full_path_ignores_the_base_folder(self):
         sizes = self.sizes(str(self.root / 'other'), **{name: str(self.root / name) for name in FOLDERS})
