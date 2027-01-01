@@ -3,13 +3,15 @@ import os
 import tempfile
 import threading
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.exceptions import HTTPException
+from PIL import Image
 
 from modules import shared
+from modules import gr_tempdir, processing_grading
 from modules.api import helpers
 from modules.options_handler import keep_unreadable
 
@@ -117,6 +119,29 @@ class TestAPIValidatePath(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 helpers.validate_path('outside/secret.txt', allowed_file=True)
         self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_foreign_share_of_windows_is_refused_unread(self):
+        """Looking for a file on a share signs in to the server that its name holds."""
+        folders = (PureWindowsPath('C:\\out'), PureWindowsPath('//nas/Images/out'))
+        own = ['C:\\out\\x', 'D:/x', 'x', '\\x', '', '\\\\nas\\images\\other', '//NAS/Images/x', '\\\\nas/images', 1, None]
+        foreign = ['\\\\other\\images\\x', '//other/images/x', '\\\\nas\\other\\x', '/\\other/x/y', '\\\\other', '\\\\?\\UNC\\other\\images\\x', '\\??\\UNC\\other\\images\\x', '\\\\.\\pipe\\x']
+        with patch.object(helpers.os, 'name', 'nt'):
+            found = [name for name in [*own, *foreign] if helpers.is_foreign_share(name, folders)]
+        self.assertEqual(found, foreign)
+        self.assertEqual([name for name in foreign if helpers.is_foreign_share(name, folders)], []) # an ordinary name on other systems
+        with patch.object(helpers, 'is_foreign_share', return_value=True), patch.object(helpers.Path, 'resolve', side_effect=AssertionError('looked up')), \
+             patch.object(helpers, 'allowed_folders', return_value=()), patch.object(gr_tempdir.shared, 'demo', None), patch.object(os, 'stat', side_effect=AssertionError('looked up')):
+            self.assertFalse(gr_tempdir.check_input_file('//other/images/x.cube'))
+            with self.assertRaises(HTTPException) as ctx:
+                helpers.validate_output_folder('//other/images')
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_color_table_is_checked_before_it_is_looked_up(self):
+        image = Image.new('RGB', (2, 2))
+        for allowed in (True, False):
+            with self.subTest(allowed=allowed), patch.object(gr_tempdir, 'check_input_file', return_value=allowed), patch.object(processing_grading.os.path, 'isfile', return_value=False) as isfile, patch.object(processing_grading.log, 'error') as error:
+                self.assertIs(processing_grading._apply_lut(image, 'x.cube', 1.0), image) # pylint: disable=protected-access
+                self.assertEqual((isfile.called, error.called), (allowed, not allowed))
 
     def test_extra_attributes_write_only_below_the_output_and_allowed_folders(self):
         configured = self.root / 'configured'

@@ -187,11 +187,11 @@ def _apply_lut(image: Image.Image, lut_cube_file: str, strength: float) -> Image
     if hasattr(lut_cube_file, "as_posix"):
         lut_cube_file = lut_cube_file.as_posix()
     try:
-        if not os.path.isfile(lut_cube_file):
-            return image
         from modules.gr_tempdir import check_input_file
-        if not check_input_file(lut_cube_file): # an api request can name any file
+        if not check_input_file(lut_cube_file): # an api request or a style can name any file
             log.error(f'Grading LUT: file="{lut_cube_file}" not allowed')
+            return image
+        if not os.path.isfile(lut_cube_file):
             return image
         pillow_lut = _ensure_pillow_lut()
         cube = pillow_lut.load_cube_file(lut_cube_file)

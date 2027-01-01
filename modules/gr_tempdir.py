@@ -119,8 +119,10 @@ def upload_folder():
 
 def check_input_file(filename):
     """The client may name this file as the value of a file, video or audio input: one in the folder of gradio's uploads and copies, or in the allowed folders, but never the secrets or auth file"""
-    from modules.api.helpers import is_credentials_file
+    from modules.api.helpers import allowed_folders, is_credentials_file, is_foreign_share
     from modules.ui_gallery import media_allowed
+    if is_foreign_share(filename, allowed_folders((upload_folder(), *(shared.demo.allowed_paths if shared.demo is not None else ())))):
+        return False
     return not is_credentials_file(filename) and (Path(upload_folder()).resolve() in Path(filename).resolve().parents or media_allowed(filename))
 
 

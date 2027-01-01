@@ -2,6 +2,7 @@ import io
 import os
 import base64
 import binascii
+import ntpath
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
@@ -202,6 +203,15 @@ def allowed_folders(folders: tuple[str, ...]) -> tuple[Path, ...]:
     return tuple({Path(folder).absolute() for folder in folders} | {Path(folder).resolve() for folder in folders}) # resolved forms match files reached through symlinks
 
 
+def is_foreign_share(fn: str, folders: tuple[Path, ...]) -> bool:
+    """Whether a name is on a network share of Windows that holds none of the folders: already looking for the file signs in to the server it names, and a style can name one."""
+    def share(name):
+        name = str(name).replace('/', '\\').lower()
+        return (ntpath.splitdrive(name)[0] or name) if name.startswith(('\\\\', '\\??\\')) else ''
+
+    return os.name == 'nt' and share(fn) not in ('', *[share(folder) for folder in folders])
+
+
 def is_credentials_file(file: str) -> bool: # the secrets file holds the tokens the options api leaves out of its answers, the auth file holds passwords
     secrets = shared.opts.secretsfn
     for fn in (secrets, f'{secrets}.bad' if secrets else None, shared.cmd_opts.auth_file): # .bad is the copy options_handler.keep_unreadable makes of a secrets file that does not parse
@@ -264,6 +274,8 @@ def validate_output_folder(folder: str):
         if isinstance(value, str) and value.strip():
             roots.append(resolve_output_path(shared.opts.outdir_grids if '_grids' in key else shared.opts.outdir_samples, value)) # relative output folders are below their base folder
     allowed = allowed_folders(tuple(roots))
+    if is_foreign_share(folder, allowed):
+        raise HTTPException(status_code=400, detail=f"output folder not allowed: {folder}: add it to the allowed folders")
     try:
         path = Path(folder).resolve()
         logical = Path(os.path.abspath(folder))
