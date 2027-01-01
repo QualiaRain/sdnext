@@ -16,7 +16,7 @@ Covers:
 - v1 ``txt2img``, ``img2img`` and ``control`` route handlers with a failing, a succeeding and an interrupted
   pipeline, and a later batch that fails after the first: 200 with the first batch and the error
 - v1 ``txt2img`` and ``img2img`` when the selected model cannot load, with a loadable txt2img control
-- ``video_run.run`` with a failing and an interrupted pipeline
+- ``video_run.run`` with a failing and an interrupted pipeline, and with an interpolation that fails once
 - an on-demand component returned to cpu when the pass raises inside its entry point
 
 No running server required.
@@ -137,7 +137,7 @@ class StubPipeline(diffusers.DiffusionPipeline):
             raise RuntimeError('stub decode failure')
         if self.mode == 'interrupt':
             state.interrupt()
-        return SimpleNamespace(images=[Image.new('RGB', (64, 64), RESULT)])
+        return SimpleNamespace(images=[Image.new('RGB', (64, 64), RESULT) for _ in range(3 if self.mode == 'frames' else 1)])
 
 
 class BridgeDecoder(torch.nn.Module):
@@ -204,14 +204,14 @@ def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None =
     return outcome
 
 
-def generate_video(mode: str, preview: bool = True) -> dict:
+def generate_video(mode: str, preview: bool = True, **kwargs) -> dict:
     """One video job on the stub through video_run; the result or the VideoError it raised."""
     from modules.video_models import video_run
     shared.sd_model = WanPipeline(mode, preview)
     selected, needs_load = video_run.resolve_model(None, None)
     jobid = state.begin('Video', api=True)
     try:
-        result = video_run.run(selected, prompt='stub', width=64, height=64, frames=1, steps=4, needs_load=needs_load, scripts=StubRunner(), mp4_video=False, mp4_thumb=False)
+        result = video_run.run(selected, prompt='stub', width=64, height=64, steps=4, needs_load=needs_load, scripts=StubRunner(), mp4_thumb=False, **{'frames': 1, 'mp4_video': False, **kwargs})
         return {'frames': result.num_frames}
     except video_run.VideoError as e:
         return {'code': e.code, 'message': str(e)}
@@ -461,6 +461,35 @@ def test_video_user_interrupt_answers_499():
     return True
 
 
+def saved_length(failures: int) -> list:
+    """Frames and rate given to the video writer, with an interpolation that fails this many times first."""
+    from modules import rife
+    from modules.video_models import video_save
+    calls, saved = [], []
+
+    def interpolate(x, count=2, scale=1.0):  # pylint: disable=unused-argument
+        calls.append(count)
+        if len(calls) <= failures:
+            raise RuntimeError('stub interpolation failure')
+        return [frame.unsqueeze(0) for frame in x for _ in range(count)]
+
+    def write(_fn, tensor, fps, **kwargs):  # pylint: disable=unused-argument
+        saved.append((tensor.shape[0], fps))
+        return True
+
+    with patch.object(rife, 'interpolate_nchw', interpolate), patch.object(video_save, 'atomic_save_video', write):
+        generate_video('frames', preview=False, frames=3, mp4_video=True, mp4_fps=8, mp4_interpolate=1)
+    return saved
+
+
+def test_video_keeps_its_length_when_an_interpolation_fails():
+    out = saved_length(failures=0)
+    assert out == [(6, 16)], f'interpolated: {out}'
+    out = saved_length(failures=1)  # such as a model that cannot be downloaded at the first try
+    assert out == [(3, 8)], f'failed once: {out}'
+    return True
+
+
 def run_all():
     log.warning('=== Processing failure ===')
     cat = category('state')
@@ -500,6 +529,7 @@ def run_all():
         test_video_failed_pass_answers_500_with_the_message,
         test_video_failed_pass_with_a_preview_answers_500,
         test_video_user_interrupt_answers_499,
+        test_video_keeps_its_length_when_an_interpolation_fails,
     ]:
         run_test(cat, fn)
 

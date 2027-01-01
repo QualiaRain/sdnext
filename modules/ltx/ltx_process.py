@@ -622,7 +622,8 @@ def run(model: str, *,
 
             # Preserve the output duration after interpolation and FrameGen add frames.
             from modules.processing_video import interpolation_factor
-            save_fps = video_run.get_video_save_fps(p, mp4_fps, interpolation_factor(p))
+            save_fps = video_run.get_video_save_fps(p, mp4_fps, interpolation_factor(p)) # read before the notice below: an interpolation that failed added no frames
+            p.video_interpolated = mp4_interpolate > 0 # notice so save_video does not do it again
             num_frames, video_file, thumb_file = save_video(
                 p=p,
                 pixels=pixels,

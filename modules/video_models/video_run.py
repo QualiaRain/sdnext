@@ -351,7 +351,8 @@ def run(selected: models_def.Model, *,
         x = x * 2.0 - 1.0
         pixels = x.permute(1, 0, 2, 3).unsqueeze(0)
     from modules.processing_video import interpolation_factor
-    save_fps = get_video_save_fps(p, mp4_fps, interpolation_factor(p))
+    save_fps = get_video_save_fps(p, mp4_fps, interpolation_factor(p)) # read before the notice below: an interpolation that failed added no frames
+    p.video_interpolated = mp4_interpolate > 0 # notice so save_video does not do it again
     num_frames, video_file, thumb_file = video_save.save_video(
         p=p,
         pixels=pixels,
