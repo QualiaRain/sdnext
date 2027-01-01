@@ -52,6 +52,14 @@ class TestOptionsFreeze(unittest.TestCase):
         with patch.object(cmd_opts, 'hide_ui_dir_config', False), patch.dict(shared.opts.data, save_log_fn=''):
             self.assertTrue(shared.opts.set('save_log_fn', 'other.json')) # the settings page still sets it
 
+    def test_restricted_request_override_is_logged_by_name(self):
+        from modules.processing_class import StableDiffusionProcessing
+        with patch.object(shared.log, 'warning') as warning:
+            p = StableDiffusionProcessing(override_settings={'outdir_samples': '/private', 'jpeg_quality': 80})
+            StableDiffusionProcessing(override_settings={'jpeg_quality': 80})
+        self.assertEqual(p.override_settings, {'jpeg_quality': 80})
+        self.assertEqual([call.args[0] for call in warning.call_args_list if 'Override' in call.args[0]], ["Override: options=['outdir_samples'] restricted"]) # without the value
+
     def test_request_override_cannot_replace_an_attribute_of_the_options(self):
         from modules.processing_class import StableDiffusionProcessing
         overrides = {'filename': 'other.json', 'secretsfn': 'other.json', 'data': {}, 'secrets': {}, 'save': None, 'clip_skip': 2, 'samples_format': 'png'}

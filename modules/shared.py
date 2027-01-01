@@ -150,6 +150,14 @@ def is_restricted_override(name: str) -> bool:
     return name in restricted_opts or name in restricted_overrides or getattr(opts.data_labels.get(name, None), 'folder', False) # looked up on each call: extensions add options of their own
 
 
+def allowed_overrides(settings: dict) -> dict:
+    """options of a request without the restricted ones, which are named in the log: the client gets an image as if it had not sent them"""
+    skipped = [name for name in settings if is_restricted_override(name)]
+    if skipped:
+        log.warning(f'Override: options={skipped} restricted')
+    return {name: value for name, value in settings.items() if name not in skipped}
+
+
 def refresh_checkpoints():
     from modules.sd_models import list_models # pylint: disable=W0621
     return list_models()
