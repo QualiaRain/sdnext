@@ -124,11 +124,7 @@ class FaceScript(scripts_manager.Script):
 
         for i, image in enumerate(input_images):
             if not isinstance(image, Image.Image):
-                try:
-                    input_images[i] = gr_tempdir.open_gallery_image(image)
-                except Exception as e:
-                    log.error(f'Face: failed to load image: {e}')
-                    return None
+                input_images[i] = gr_tempdir.open_gallery_image(image) # raises when it cannot be used: without it the image would be made without the face
 
         processed = None
         self.original_pipeline = shared.sd_model

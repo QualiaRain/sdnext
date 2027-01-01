@@ -232,12 +232,10 @@ class TestGradioInputFiles(unittest.TestCase):
         def run_pulid(gallery): # stops at the type of the model, which is checked when the images are open
             pulid_ext.PulIDScript().run(SimpleNamespace(), gallery)
 
-        def run_face(gallery): # runs as an ordinary generation with the images open
-            with patch.object(type(shared), 'sd_model_type', 'sdxl'), patch.object(face.processing, 'process_images', side_effect=RuntimeError('images open')):
-                try:
-                    face.FaceScript().run(SimpleNamespace(), 'test', gallery, *[None] * 15)
-                except RuntimeError as e:
-                    face.log.error(str(e))
+        def run_face(gallery): # runs as an ordinary generation with the images open, and fails instead of making an image without the face
+            with patch.object(type(shared), 'sd_model_type', 'sdxl'), patch.object(face.processing, 'process_images', side_effect=RuntimeError('images open')), self.assertRaises((RuntimeError, PermissionError)) as ctx:
+                face.FaceScript().run(SimpleNamespace(), 'test', gallery, *[None] * 15)
+            face.log.error(str(ctx.exception))
 
         for module, run, opened in ((pulid_ext, run_pulid, 'PuLID: class'), (face, run_face, 'images open')):
             for path, ok in ((uploaded, True), (allowed, True), (outside, False), (hidden, False), (self.uploads / '..' / 'outside' / 'face.png', False)):
