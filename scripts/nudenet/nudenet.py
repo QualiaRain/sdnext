@@ -142,17 +142,21 @@ class NudeDetector:
                 cv2.rectangle(image, (startX, startY), (endX, endY), (B, G, R), -1)
         return image
 
+    def read_overlay(self, overlay):
+        file = overlay if overlay and os.path.isfile(overlay) else default_overlay
+        try:
+            with Image.open(file) as image:
+                return np.array(image.convert('RGBA'))[:, :, [2, 1, 0, 3]] # in the channel order of opencv. an image without transparency covers all
+        except Exception as e:
+            log.error(f'NudeNet overlay image: file="{overlay or file}" {e} using block')
+            return None
+
     def overlay(self, background, foreground, x_offset=None, y_offset=None):
         bg_h, bg_w, bg_channels = background.shape
-        fg_h, fg_w, fg_channels = foreground.shape
+        fg_h, fg_w = foreground.shape[:2]
         if bg_channels != 3:
             log.error(f'NudeNet input image: channels={bg_channels} must be RGB')
             return background
-        if fg_channels < 4: # make sure that overlay is rgba
-            log.warning('NudeNet overlay image does not have alpha channel')
-            foreground_color = cv2.cvtColor(foreground, cv2.COLOR_RGB2RGBA)
-            foreground[:, :, 3] = cv2.cvtColor(foreground_color, cv2.COLOR_BGR2GRAY)
-            fg_h, fg_w, fg_channels = foreground.shape
         if x_offset is None: # center by default
             x_offset = (bg_w - fg_w) // 2
         if y_offset is None:
@@ -193,29 +197,26 @@ class NudeDetector:
         nude.censor = censor or []
         nude.detections = self.detect(image, min_score)
         nude.censored = [d for d in nude.detections if d["label"] in nude.censor]
+        pasty = self.read_overlay(overlay) if method == 'image' and len(nude.censored) > 0 else None
+        if method == 'image' and pasty is None:
+            method = 'block' # still censored
         for d in nude.censored:
-            box = d["box"]
-            x, y, w, h = box[0], box[1], box[2], box[3]
-            area = image[y: y+h, x: x+w]
+            x, y, w, h = d["box"]
+            area = image[max(y, 0): max(y+h, 0), max(x, 0): max(x+w, 0)] # the box reaches over the edge for a part that is cut off there, and a negative index counts from the other edge
+            if area.size == 0:
+                continue
             if method == 'pixelate':
-                image[y: y+h, x: x+w] = self.pixelate(area, blocks=blocks)
+                area[:] = self.pixelate(area, blocks=blocks)
             elif method == 'blur':
-                image[y: y+h, x: x+w] = cv2.blur(area, (blocks, blocks))
+                area[:] = cv2.blur(area, (blocks, blocks))
             elif method == 'gaussian blur':
-                image[y: y+h, x: x+w] = cv2.GaussianBlur(area, (blocks, blocks), 0)
+                area[:] = cv2.GaussianBlur(area, (blocks | 1, blocks | 1), 0) # opencv takes odd sizes only
             elif method == 'median blur':
-                image[y: y+h, x: x+w] = cv2.medianBlur(area, blocks)
+                area[:] = cv2.medianBlur(area, blocks | 1)
             elif method == 'block':
-                image[y: y+h, x: x+w] = (0, 0, 0)
+                area[:] = (0, 0, 0)
             elif method == 'image':
-                if overlay is None or overlay == '':
-                    overlay = default_overlay
-                if not os.path.exists(overlay):
-                    log.error(f'NudeNet overlay image not found: file={overlay}')
-                    overlay = default_overlay
-                pasty = cv2.imread(overlay, cv2.IMREAD_UNCHANGED)
-                pasty = cv2.resize(pasty, (w, h))
-                image = self.overlay(image, pasty, x, y)
+                image = self.overlay(image, cv2.resize(pasty, (w, h)), x, y)
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         nude.output = Image.fromarray(image)
         return nude
