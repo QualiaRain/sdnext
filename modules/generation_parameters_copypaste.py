@@ -23,10 +23,11 @@ param_aliases: dict[str, str] = {}
 
 
 class ParamBinding:
-    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False, source_image_js: str | None = None):
+    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False, source_image_js: str | None = None, source_text_js: str | None = None):
         self.paste_button = paste_button
         self.tabname = tabname
-        self.source_text_component = source_text_component
+        self.source_text_component = source_text_component # or a list, whose last one source_text_js replaces with the text to send
+        self.source_text_js = source_text_js
         self.source_image_component = source_image_component # or a list, from which source_image_js picks: a gallery, an image and what else it reads
         self.source_image_js = source_image_js
         self.source_tabname = source_tabname
@@ -232,7 +233,7 @@ def connect_paste_params_buttons():
         if binding.only_prompt and fields is not None:
             text_fields = [(component, key) for component, key in fields if key in ('Prompt', 'Negative prompt')]
         if binding.source_text_component is not None and text_fields is not None:
-            connect_paste(binding.paste_button, text_fields, binding.source_text_component, override_settings_component, binding.tabname)
+            connect_paste(binding.paste_button, text_fields, binding.source_text_component, override_settings_component, binding.tabname, binding.source_text_js)
         if binding.source_tabname is not None and fields is not None and binding.source_tabname in paste_fields:
             if binding.only_prompt:
                 paste_field_names = ['Prompt', 'Negative prompt']
@@ -254,8 +255,10 @@ def connect_paste_params_buttons():
 
 
 def send_image(x, *inputs):
-    if x is None: # a tab with results and an input image sends one of the two
-        return inputs[0] if inputs else None
+    if x is None and inputs: # a tab with results and an input image sends one of the two
+        x = inputs[0]
+    if x is None: # nothing to send: the other tab keeps its image
+        return gr.update()
     image = x if isinstance(x, Image.Image) else image_from_url_text(x)
     return image
 
@@ -320,10 +323,11 @@ def paste_styles_once(params, keys):
     params.update(stripped)
 
 
-def connect_paste(button, local_paste_fields, input_comp, override_settings_component, tabname):
+def connect_paste(button, local_paste_fields, input_comp, override_settings_component, tabname, input_js=None):
 
-    def paste_func(prompt):
+    def paste_func(*texts):
         from modules.paths import params_path
+        prompt = texts[-1]
         if prompt is None or len(prompt.strip()) == 0:
             if os.path.exists(params_path):
                 with open(params_path, encoding="utf8") as file:
@@ -437,7 +441,8 @@ def connect_paste(button, local_paste_fields, input_comp, override_settings_comp
 
     button.click(
         fn=paste_func,
-        inputs=[input_comp],
+        _js=input_js,
+        inputs=input_comp if isinstance(input_comp, list) else [input_comp],
         outputs=[x[0] for x in local_paste_fields],
         show_progress='hidden',
     )

@@ -175,8 +175,44 @@ class TestGradioInputFiles(unittest.TestCase):
         _files, images_info, _html = ui_common.delete_files(images_info, [{'name': name} for name in names], names, 1)
         names.pop(1)
         self.assertEqual([shown(i) for i in range(2)], [100, 102])
-        for info, gallery in ((images_info, []), ('', []), ('', [{'name': names[0]}])): # all deleted, a video, a failed run
-            self.assertEqual(ui_common.update_shown_text(info, 'text', 0, gallery), ('text', gr.update()))
+        for info, gallery in (('', []), ('', [{'name': names[0]}])): # a video, a failed run
+            self.assertEqual(ui_common.update_shown_text(info, 'text', 0, gallery, 'text of the input'), ('text', gr.update()))
+
+    def test_process_tab_holds_the_text_of_the_image_it_sends(self):
+        # without results the send buttons use the input image: they sent it with the text of a deleted result, or with the message of a failed run
+        texts = {name: f'{name}\nSteps: 4, Seed: {i}, App: SD.Next' for i, name in enumerate(('input', 'result'))}
+        image = Image.new('RGB', (8, 8))
+        image.info['parameters'] = texts['input']
+        scripts = patch.object(ui_postprocessing.scripts_manager, 'scripts_postproc', SimpleNamespace(image_changed=lambda: None))
+        scripts.start()
+        self.addCleanup(scripts.stop)
+        _html, _exif, text, source_info = ui_postprocessing.submit_info(image, '', 0, None)
+        self.assertEqual((text, source_info), (texts['input'], texts['input']))
+
+        def run(results, info, tab_index=0, video=None):
+            for result in results:
+                result.info['postprocessing'] = info
+            with patch.object(postprocessing, 'run_postprocessing', return_value=(results, video, info, {})):
+                _image, _video, text, html, images_info, _log = ui_postprocessing.submit_process('task(test)', tab_index, None, [], '', '', None, True, True)
+            gallery = [{'name': str(self.outside / f'{i}.png')} for i in range(len(results))]
+            return *ui_common.update_shown_text(images_info, text, 0, gallery, source_info), html, images_info, gallery
+
+        text, _update, html, images_info, _gallery = run([], 'the upscaler failed')
+        self.assertEqual((text, images_info), (texts['input'], ''))
+        self.assertIn('the upscaler failed', html)
+        self.assertEqual(run([], 'frames: 16', 3, 'video.mp4')[:2], ('frames: 16', gr.update()))
+
+        text, _update, _html, images_info, gallery = run([Image.new('RGB', (8, 8))], texts['result'])
+        self.assertEqual(text, texts['result'])
+        self.assertEqual(ui_postprocessing.submit_info(None, images_info, 0, gallery)[2:], (texts['result'], '')) # the input image is removed: the result is sent
+        self.assertEqual(ui_postprocessing.submit_info(None, '', 0, None), ('', '', '', ''))
+
+        gallery[0]['name'] = str(self.outside / 'result.png')
+        image.save(gallery[0]['name'])
+        shared.demo.temp_file_sets = [{gallery[0]['name']}]
+        _files, images_info, _html = ui_common.delete_files(images_info, gallery, [gallery[0]['name']], 0)
+        self.assertEqual(ui_common.update_shown_text(images_info, texts['result'], 0, [], source_info), (texts['input'], ui_common.infotext_to_html(texts['input'])))
+        self.assertEqual(ui_common.update_shown_text(images_info, texts['result'], 0, [], ''), ('', ''))
 
     def test_sent_image_is_the_result_or_the_input(self):
         # the page picks one of the two: after a batch the process tab had no input image, and sent none
@@ -186,8 +222,8 @@ class TestGradioInputFiles(unittest.TestCase):
         result, image = {'name': name, 'data': None, 'is_file': True}, Image.new('RGB', (8, 8))
         for args, size in (((result,), (16, 16)), ((result, None, '{}', 'text'), (16, 16)), ((None, image, '', 'text'), (8, 8)), ((image,), (8, 8))):
             self.assertEqual(generation_parameters_copypaste.send_image(*args).size, size)
-        self.assertIsNone(generation_parameters_copypaste.send_image(None))
-        self.assertIsNone(generation_parameters_copypaste.send_image(None, None, '', ''))
+        for args in ((None,), (None, None, '', '')): # nothing to send: it removed the image of the other tab
+            self.assertEqual(generation_parameters_copypaste.send_image(*args), gr.update())
 
     def test_no_text_of_other_results_is_shown(self):
         names, _seeds, _info = self.generated(2, 0)

@@ -122,6 +122,15 @@ function extract_image_from_process(results, image, infos, text) {
   return result ? [result, null, infos, text] : [null, image, infos, text];
 }
 
+// the text of the result that the buttons below the results of the process tab send: the text shown can be the one of an image that was uploaded after it
+function extract_text_from_process(infos, text) {
+  let result = null;
+  try {
+    result = JSON.parse(infos).infotexts[Math.max(selected_gallery_index('extras'), 0)];
+  } catch { /* no results */ }
+  return [infos, result || text];
+}
+
 export async function setTheme(val, old) {
   if (!old || val === old) return;
   old = old.replace('modern/', '');
@@ -929,6 +938,7 @@ window.notifyKanvasResize = notifyKanvasResize;
 window.clip_gallery_urls = clip_gallery_urls;
 window.extract_image_from_gallery = extract_image_from_gallery;
 window.extract_image_from_process = extract_image_from_process;
+window.extract_text_from_process = extract_text_from_process;
 window.getCaptionActiveTab = getCaptionActiveTab;
 window.get_img2img_tab_index = get_img2img_tab_index;
 window.modelmerger = modelmerger;

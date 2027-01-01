@@ -5,13 +5,13 @@ from modules import scripts_manager, shared, ui_common, postprocessing, call_que
 from modules.logger import log
 
 
-def submit_info(image):
+def submit_info(image, images_info='', img_index=0, gallery=None):
     from modules.extras import run_pnginfo
-    from modules.ui_common import infotext_to_html
     _, geninfo, info = run_pnginfo(image)
     if hasattr(scripts_manager, 'scripts_postproc'):
         scripts_manager.scripts_postproc.image_changed()
-    return infotext_to_html(geninfo), info, geninfo
+    text = geninfo if image is not None else ui_common.update_shown_text(images_info, '', img_index, gallery)[0] # results stay when the input image is removed
+    return ui_common.infotext_to_html(text), info, text, geninfo
 
 
 def submit_video(video):
@@ -42,15 +42,17 @@ def submit_process(job_id, tab_index, extras_image, image_batch, extras_batch_in
         from html import escape
         return gr_result_image, gr_result_video, geninfo, f'<p><b>Error:</b> {escape(geninfo)}</p>', '', ''
     infos = [image.info.get('postprocessing', '') for image in result_images]
-    if len(infos) > 0: # else the text of a video or of an error
+    if len(infos) > 0: # else the text of a video, of an error or of images that are not shown
         geninfo = infos[0]
-    return gr_result_image, gr_result_video, geninfo, infotext_to_html(geninfo), json.dumps({'infotexts': infos}), '' # the last one takes the time of the run
+    text = geninfo if len(infos) > 0 or tab_index == 3 else '' # without results the input image is the one to send
+    return gr_result_image, gr_result_video, text, infotext_to_html(geninfo), json.dumps({'infotexts': infos}) if len(infos) > 0 else '', '' # the last one takes the time of the run
 
 
 def create_ui():
     log.debug('UI initialize: tab=process')
     tab_index = gr.State(value=0) # pylint: disable=abstract-class-instantiated
     images_info = gr.Textbox(visible=False, elem_id="extras_images_info") # the texts of all results: generation_info holds the one of the image shown, which the send buttons use
+    source_info = gr.Textbox(visible=False, elem_id="extras_source_info") # the text of the input image
     with gr.Row(equal_height=False, variant='compact', elem_classes="extras", elem_id="extras_tab"):
         with gr.Column(variant='compact'):
             with gr.Tabs(elem_id="mode_extras"):
@@ -81,7 +83,7 @@ def create_ui():
 
             with gr.Tabs(elem_id="extras_output_tabs"):
                 with gr.Tab('Image', id="process_output_image", elem_id="extras_output_image_tab"):
-                    result_images, generation_info, _html_info, html_info_formatted, html_log = ui_common.create_output_panel("extras", images_info=images_info)
+                    result_images, generation_info, _html_info, html_info_formatted, html_log = ui_common.create_output_panel("extras", images_info=images_info, source_info=source_info)
                 with gr.Tab('Video', id="process_output_video", elem_id="extras_output_video_tab"):
                     result_video = gr.Video(label="Video", show_label=False, interactive=False, elem_id="extras_output_video", visible=False)
 
@@ -101,7 +103,12 @@ def create_ui():
     tab_batch_dir.select(fn=lambda: 2, inputs=[], outputs=[tab_index])
     tab_process_video.select(fn=lambda: 3, inputs=[], outputs=[tab_index])
 
-    extras_image.change(fn=submit_info, inputs=[extras_image], outputs=[html_info_formatted, exif_info, generation_info])
+    extras_image.change(
+        _js='(x, y, z, i) => [x, y, selected_gallery_index("extras"), i]',
+        fn=submit_info,
+        inputs=[extras_image, images_info, images_info, result_images],
+        outputs=[html_info_formatted, exif_info, generation_info, source_info],
+    )
     extras_video.change(fn=submit_video, inputs=[extras_video], outputs=[html_info_formatted, exif_info, generation_info])
 
     submit.click(
@@ -128,9 +135,9 @@ def create_ui():
             html_log,
         ]
     ).then( # the gallery keeps the selected position
-        _js='(x, y, z, i) => [x, y, selected_gallery_index("extras"), i]',
+        _js='(x, y, z, i, j) => [x, y, selected_gallery_index("extras"), i, j]',
         fn=ui_common.update_shown_text,
-        inputs=[images_info, generation_info, generation_info, result_images],
+        inputs=[images_info, generation_info, generation_info, result_images, source_info],
         outputs=[generation_info, html_info_formatted],
         show_progress='hidden',
     )

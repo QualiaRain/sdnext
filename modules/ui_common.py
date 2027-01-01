@@ -73,14 +73,16 @@ def update_generation_info(generation_info, html_info, img_index, gallery=None):
     return html_info, html_info
 
 
-def update_shown_text(images_info, text, img_index, gallery):
-    """The text of the selected image and its html for the process tab, where the send buttons use the text; it stays when there is no such image, as for a video"""
+def update_shown_text(images_info, text, img_index, gallery, source_info=''):
+    """The text of the selected image and its html for the process tab, where the send buttons use the text: without results they send the input image, so the text is the one of that image then; the text of a video and the message of a failed run stay"""
     try:
         selected = get_image_info(images_info, gallery, img_index)[0] if images_info and gallery else ''
     except Exception as e:
         log.trace(f'Update info: info="{images_info}" {e}')
         selected = ''
-    return (selected, infotext_to_html(selected)) if selected else (text, gr.update())
+    if not selected and images_info and not gallery: # all results were deleted
+        return source_info, infotext_to_html(source_info)
+    return (selected, infotext_to_html(selected)) if selected else (text or source_info, gr.update())
 
 
 def update_result_info(result, generation_info, gallery, img_index):
@@ -408,7 +410,7 @@ def open_folder(result_gallery, gallery_index = 0):
         subprocess.Popen([opener, path])  # pylint: disable=consider-using-with
 
 
-def create_output_panel(tabname, preview=True, prompt=None, height=None, transfer=True, scale=1, result_info=None, html_log_val='', images_info=None):
+def create_output_panel(tabname, preview=True, prompt=None, height=None, transfer=True, scale=1, result_info=None, html_log_val='', images_info=None, source_info=None):
     with gr.Column(variant='panel', elem_id=f"{tabname}_results", scale=scale):
         with gr.Group(elem_id=f"{tabname}_gallery_container"):
             if tabname == "txt2img":
@@ -468,14 +470,16 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                     outputs=[html_info_formatted],
                 )
 
+                source_text = dict(source_text_component=prompt or generation_info)
                 if images_info is None:
-                    images_info, shown_info, update_info = generation_info, html_info, update_generation_info
-                else: # the process tab: its generation_info is the plain text of the image shown
-                    shown_info, update_info = generation_info, update_shown_text
+                    images_info, shown_info, update_info, more_info = generation_info, html_info, update_generation_info, []
+                else: # the process tab: its generation_info is the plain text of the image shown, which can be an input image that was added after the results
+                    shown_info, update_info, more_info = generation_info, update_shown_text, [source_info]
+                    source_text = dict(source_text_component=[images_info, generation_info], source_text_js='extract_text_from_process')
                 result_field = result_info or html_info_formatted
                 generation_info_dict = dict(fn=update_info, show_progress='hidden',
-                    _js="(x, y, z, i) => [x, y, selected_gallery_index(), i]", # triggered on gallery change from js
-                    inputs=[images_info, shown_info, html_info, result_gallery],
+                    _js="(x, y, z, i, ...args) => [x, y, selected_gallery_index(), i, ...args]", # triggered on gallery change from js
+                    inputs=[images_info, shown_info, html_info, result_gallery, *more_info],
                     outputs=[shown_info, result_field],
                 )
                 generation_info_button.click(**generation_info_dict)
@@ -512,7 +516,7 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                         source_tabname=tabname,
                         source_image_component=result_gallery,
                         paste_field_names=paste_field_names,
-                        source_text_component=prompt or generation_info
+                        **source_text,
                     )
                     generation_parameters_copypaste.register_paste_params_button(bindings)
             if prompt_buttons is not None:
@@ -524,9 +528,9 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                         source_tabname=tabname,
                         source_image_component=result_gallery,
                         paste_field_names=paste_field_names,
-                        source_text_component=prompt or generation_info,
                         skip_image=True,
                         only_prompt=True,
+                        **source_text,
                     ))
             if params_buttons is not None:
                 for paste_tabname, paste_button in params_buttons.items():
@@ -537,8 +541,8 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                         source_tabname=tabname,
                         source_image_component=result_gallery,
                         paste_field_names=paste_field_names,
-                        source_text_component=prompt or generation_info,
                         skip_image=True,
+                        **source_text,
                     ))
             return result_gallery, generation_info, html_info, html_info_formatted, html_log
 
