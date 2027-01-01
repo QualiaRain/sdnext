@@ -181,6 +181,22 @@ class Browser:
         return self.visible.get(self.find('details'), False)
 
 
+class Listed(ui_extra_networks.ExtraNetworksPage):
+    """a page for models that lists what it is given"""
+
+    def __init__(self, items):
+        super().__init__('Model')
+        self.items_of = items
+
+    def list_items(self):
+        items = self.items_of()
+        self.update_all_previews(items)
+        return items
+
+    def allowed_directories_for_previews(self):
+        return []
+
+
 class TestDetailsPanel(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
@@ -475,6 +491,18 @@ class TestDetailsPanel(unittest.TestCase):
             with open(os.path.join(self.folder, 'wild', name), 'rb') as f:
                 found[name] = f.read().replace(b'\r\n', b'\n')
         self.assertEqual(found, {**files, 'COLOR.TXT': b'red\nblue'})
+
+    def test_description_of_a_network_that_is_not_here(self):
+        os.makedirs(os.path.join(self.folder, 'model'))
+        names = [os.path.join(self.folder, name) for name in ('cloud-3', 'maker/gone', 'model')]
+        with patch.object(shared, 'extra_networks', [Listed(lambda: [{'type': 'Model', 'name': os.path.basename(name), 'filename': name, 'description': '', 'metadata': {}} for name in names])]):
+            page = self.browser()
+            box = page.outputs('details_save_desc')[0]
+            for name in names:
+                page.open('Model', os.path.basename(name))
+                page.values[box] = 'about it'
+                page.press('details_save_desc')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['model', 'model.txt', 'styles'])
 
     def test_saved_metadata_keeps_the_versions(self):
         self.lora('one')

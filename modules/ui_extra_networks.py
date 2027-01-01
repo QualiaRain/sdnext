@@ -1096,6 +1096,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 clear_extra_network_caches()
         elif is_type(item, 'Wildcard') and (len(desc.strip()) == 0 or read_wildcard(item) is None): # the text file is the wildcard itself: it is never emptied, a folder has none, and lines that were not shown are not replaced
             log.warning(f'Network save desc: item="{item.name}" filename="{item.filename}" nothing to save')
+        elif not os.path.exists(item.filename):
+            log.warning(f'Network save desc: item="{item.name}" filename="{item.filename}" is not on this computer')
         else:
             fn = item.filename if is_type(item, 'Wildcard') else os.path.splitext(item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
