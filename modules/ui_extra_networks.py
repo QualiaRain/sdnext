@@ -622,7 +622,7 @@ class ExtraNetworksPage:
         for item in items:
             if item.get('preview', None) is not None and 'missing.png' not in item.get('preview', 'missing.png'):
                 continue
-            base = os.path.splitext(item['filename'])[0]
+            base = network_base(item['filename'])
             folder = None # of a model that is a folder: its own picture is in there
             if item.get('local_preview', None) is None:
                 item['local_preview'] = f'{base}.{shared.opts.samples_format}'
@@ -634,14 +634,13 @@ class ExtraNetworksPage:
                     base = os.path.join(reference_path, match[1])
                     folder = os.path.join(shared.opts.diffusers_dir, match[0])
                     item['local_preview'] = f'{os.path.join(folder, match[1])}.{shared.opts.samples_format}'
-                else:
-                    if os.path.isdir(base):
-                        folder = base
-                        item['local_preview'] = os.path.join(base, f'{os.path.basename(base)}.{shared.opts.samples_format}')
+                elif os.path.isdir(item['filename']):
+                    folder = item['filename']
+                    item['local_preview'] = os.path.join(folder, f'{os.path.basename(folder)}.{shared.opts.samples_format}')
             base = os.path.basename(base)
             own_previews = {os.path.basename(fn): fn for fn in files_cache.list_files(folder, ext_filter=exts, recursive=False)} if folder is not None else {}
-            names = [f'{base}{mid}{ext}' for ext in exts for mid in ['.thumb.', '.', '.preview.']]
-            file = next((previews[name] for previews in (own_previews, all_previews) for name in names if name in previews), None)
+            own_base = os.path.basename(os.path.splitext(item['local_preview'])[0])
+            file = next((previews[name] for name_base, previews in ((own_base, own_previews), (base, all_previews)) for ext in exts for mid in ['.thumb.', '.', '.preview.'] if (name := f'{name_base}{mid}{ext}') in previews), None)
             if file is not None:
                 if '.thumb.' not in os.path.basename(file):
                     self._queue_missing_thumb(file)
@@ -667,7 +666,7 @@ class ExtraNetworksPage:
                     self.text += '\n'
 
         if path is not None:
-            fn = os.path.splitext(path)[0] + '.txt'
+            fn = network_base(path) + '.txt'
             if self.has_file(fn):
                 try:
                     status = os.stat(fn)
@@ -694,7 +693,7 @@ class ExtraNetworksPage:
         error = not shared.cmd_opts.test
         if path is not None:
             t0 = time.time()
-            candidates = [os.path.splitext(path)[0] + '.json']
+            candidates = [network_base(path) + '.json']
             if os.path.isdir(path):
                 candidates.extend((
                     os.path.join(path, 'model_index.json'),
@@ -780,6 +779,12 @@ def get_pages(title: str | None = None):
         except ValueError:
             pass
     return pages
+
+
+def network_base(fn: str) -> str:
+    """The path that the files next to a network start with, which is the one without its extension. A model that is a folder has none: what is before a dot in its name can be the name of another model."""
+    base = os.path.splitext(fn)[0]
+    return fn if base != fn and shared.opts.diffusers_dir in fn and os.path.isdir(fn) and os.path.exists(base) else base
 
 
 def is_broken_image(fn: str, error: Exception) -> bool:
@@ -1037,7 +1042,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 log.debug(f'Networks: clone pages tab={tabname} {e}')
 
     def preview_files(item):
-        names = dict.fromkeys(os.path.splitext(fn)[0] for fn in (item.filename, getattr(item, 'local_preview', None)) if fn) # a model that is a folder has its picture in there
+        names = dict.fromkeys(name for name in (network_base(item.filename), os.path.splitext(getattr(item, 'local_preview', None) or '')[0]) if name) # a model that is a folder has its picture in there
         files = [f'{name}{mid}{ext}' for name in names for ext in IMAGE_EXTENSIONS for mid in ['.thumb', '.preview', '']]
         return [file for file in files if os.path.isfile(file) and not is_app_file(file)]
 
@@ -1118,7 +1123,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         elif not os.path.exists(item.filename):
             log.warning(f'Network save desc: item="{item.name}" filename="{item.filename}" is not on this computer')
         else:
-            fn = item.filename if is_type(item, 'Wildcard') else os.path.splitext(item.filename)[0] + '.txt'
+            fn = item.filename if is_type(item, 'Wildcard') else network_base(item.filename) + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
                 f.write(desc)
             clear_extra_network_caches()
@@ -1145,7 +1150,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     def fn_save_info(item, info):
         if item is None or not isinstance(info, dict) or len(info) == 0:
             return info
-        fn = os.path.splitext(item.filename)[0] + '.json'
+        fn = network_base(item.filename) + '.json'
         versions = shared.readfile(fn, silent=True, as_type="dict").get('modelVersions', None)
         writefile(info if versions is None else { **info, 'modelVersions': versions }, fn, silent=True) # the details show no versions for their size: the trigger words are in them
         clear_extra_network_caches()
@@ -1213,7 +1218,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         desc = item.description
         if is_type(item, 'Wildcard') and os.path.isfile(item.filename): # its text file is the wildcard, so the text box shows what its save button writes
             desc = read_wildcard(item) or ''
-        info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict") if not is_style else {} # the file of a style is no metadata
+        info = shared.readfile(network_base(item.filename) + '.json', silent=True, as_type="dict") if not is_style else {} # the file of a style is no metadata
         if 'modelVersions' in info: # sanitize massive objects
             info['modelVersions'] = []
 

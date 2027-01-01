@@ -589,8 +589,8 @@ class TestDetailsPanel(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
 
     def test_picture_of_a_model_that_is_a_folder(self):
-        models = {'maker/one': 'models--maker--one/snapshots/123', 'two': 'two'}
-        pictures = {'maker/one': 'models--maker--one/maker--one', 'two': 'two/two'}
+        models = {'maker/one': 'models--maker--one/snapshots/123', 'two': 'two', 'three-v1': 'three-v1', 'three-v1.5': 'three-v1.5', 'four-v1.5': 'four-v1.5'}
+        pictures = {'maker/one': 'models--maker--one/maker--one', **{name: f'{name}/{name}' for name in models if '/' not in name}}
         for folder in models.values():
             os.makedirs(os.path.join(self.folder, 'hub', folder))
         app = os.path.abspath(paths.reference_path)
@@ -616,7 +616,44 @@ class TestDetailsPanel(unittest.TestCase):
                     self.assertIn('hub', card['preview'])
                     page.press('details_delete_img')
                     self.assertFalse(os.path.exists(fn + '.jpg'))
+            left = list(pictures.values())
+            self.files(*[f'hub/{picture}.jpg' for picture in left])
+            for name, picture in pictures.items(): # the pictures of the others stay
+                page.open('Model', name)
+                page.press('details_delete_img')
+                left.remove(picture)
+                self.assertEqual([fn for fn in pictures.values() if os.path.exists(os.path.join(self.folder, 'hub', f'{fn}.jpg'))], left)
         self.assertEqual([name for name in os.listdir(app) if name.endswith('.jpg')], names)
+
+    def test_files_next_to_a_model_that_is_a_folder(self):
+        """What is before a dot in the name of a folder is no name without its ending: another model can have it."""
+        names = {'one-v1': 'one-v1', 'one-v1.5': 'one-v1.5', 'two-v1.5': 'two-v1'} # a text that was saved before is still found
+        for name in names:
+            os.makedirs(os.path.join(self.folder, 'hub', name))
+        self.files('hub/one-v1.safetensors', 'hub/one-v1.jpg', 'hub/one-v1/one-v1.jpg')
+
+        def listed():
+            page = ui_extra_networks.get_pages('Model')[0]
+            files = {name: os.path.join(self.folder, 'hub', name) for name in (*names, 'one-v1.safetensors')}
+            return [{'type': 'Model', 'name': name, 'filename': fn, 'description': page.find_description(fn), 'info': page.find_info(fn), 'metadata': {}} for name, fn in files.items()]
+
+        with patch.object(shared, 'extra_networks', [Listed(listed)]), patch.dict(shared.opts.data, diffusers_dir=os.path.join(self.folder, 'hub')):
+            buttons = ('details_save_desc', 'details_save_info')
+            page = self.browser()
+            for name in names:
+                page.open('Model', name)
+                for button, value in zip(buttons, (f'about {name}', {'id': name}), strict=True):
+                    page.values[page.outputs(button)[0]] = value
+                    page.press(button)
+            page = self.browser()
+            for name in names:
+                with self.subTest(name=name):
+                    page.open('Model', name)
+                    self.assertEqual([page.values[page.outputs(button)[0]] for button in buttons], [f'about {name}', {'id': name}])
+                    self.assertTrue(os.path.isfile(os.path.join(self.folder, 'hub', f'{names[name]}.txt')))
+            page.open('Model', 'one-v1.safetensors')
+            page.press('details_delete_img')
+        self.assertEqual([os.path.exists(os.path.join(self.folder, 'hub', fn)) for fn in ('one-v1.jpg', 'one-v1/one-v1.jpg')], [False, True])
 
     def test_picture_of_a_reference_model_stays(self):
         app = os.path.join(self.folder, 'app')
