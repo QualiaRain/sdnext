@@ -579,6 +579,32 @@ class TestDetailsPanel(unittest.TestCase):
             page.press('details_delete_style')
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
 
+    def test_picture_of_a_list_with_one_style(self):
+        """A list of one is a file of its own as well: what is next to it is not the picture of others."""
+        self.write('styles/list.json', [{'name': 'alone'}])
+        self.files('styles/list.jpg', 'result.png')
+        with patch.dict(shared.opts.data, samples_format='jpg'):
+            page = self.browser()
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            page.open('Style', 'alone')
+            page.press('details_save_img')
+            self.assertEqual(self.read('styles/list.json'), [{'name': 'alone'}])
+            self.assertTrue(os.path.exists(os.path.join(self.folder, 'styles', 'list.jpg')))
+            page.press('details_delete_img')
+        self.assertEqual(os.listdir(os.path.join(self.folder, 'styles')), ['list.json'])
+
+    def test_picture_of_a_style_that_is_gone_from_its_file(self):
+        self.write('styles/many.json', [{'name': 'first'}, {'name': 'last'}])
+        self.files('styles/many.jpg', 'result.png')
+        page = self.browser()
+        self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+        page.open('Style', 'last')
+        data = [{'name': 'first'}, {'name': 'other'}]
+        self.write('styles/many.json', data)
+        page.press('details_save_img')
+        page.press('details_delete_img')
+        self.assertEqual((self.read('styles/many.json'), sorted(os.listdir(os.path.join(self.folder, 'styles')))), (data, ['many.jpg', 'many.json']))
+
     def test_style_without_a_name_is_listed_by_its_file(self):
         """The other styles of the file are listed and can be changed."""
         self.write('styles/many.json', [{'name': 'first'}, {'name': None, 'prompt': 'no name'}, {'name': 15, 'prompt': 'a number'}, {'name': 'last'}])
@@ -589,6 +615,26 @@ class TestDetailsPanel(unittest.TestCase):
             page.values[page.text('Network prompt')] = f'new {name}'
             page.press('details_save_style')
         self.assertEqual([style['prompt'] for style in self.read('styles/many.json')], ['new first', 'new many', 'new 15', 'new last'])
+
+    def test_picture_of_a_new_style_is_not_the_one_of_another_page(self):
+        start = 'one two three four five six seven eight'
+        with patch.dict(shared.opts.data, samples_format='jpg'):
+            pages = self.browser(2)
+            self.files('result.png')
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            for page, prompt in zip(pages, (f'{start} nine', f'{start} ten'), strict=True):
+                self.save_last(page, prompt) # both are given the same name
+            pages[0].press('details_save_style')
+            saved = os.listdir(os.path.join(self.folder, 'styles'))
+            picture = os.path.join(self.folder, 'styles', saved[0].replace('.json', '.jpg'))
+            pages[1].press('details_save_img')
+            self.assertEqual(os.listdir(os.path.join(self.folder, 'styles')), saved)
+            with open(picture, 'wb') as f:
+                f.write(b'picture of the saved one')
+            pages[1].press('details_save_img')
+            pages[1].press('details_delete_img')
+            with open(picture, 'rb') as f:
+                self.assertEqual(f.read(), b'picture of the saved one')
 
     def test_picture_of_a_file_with_many_styles_stays(self):
         self.write('styles/many.json', [{'name': 'first'}, {'name': 'last'}])

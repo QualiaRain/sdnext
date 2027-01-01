@@ -1046,9 +1046,21 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         files = [f'{name}{mid}{ext}' for name in names for ext in IMAGE_EXTENSIONS for mid in ['.thumb', '.preview', '']]
         return [file for file in files if os.path.isfile(file) and not is_app_file(file)]
 
+    def is_taken(item):
+        """whether the file of a style that is not saved yet is there from another page, which was given the same name"""
+        return getattr(item, 'is_new', False) and os.path.exists(item.filename)
+
+    def holds_more_styles(item):
+        """whether a picture next to the file of a style would be the one of others as well"""
+        data = shared.prompt_styles.read_style(item.name, item.filename)[0] if is_type(item, 'Style') else None
+        return isinstance(data, list) and len(data) > 1
+
     def fn_save_img(item):
         if getattr(item, 'local_preview', None) is None:
             return 'ui/assets/missing.png'
+        if is_taken(item):
+            log.warning(f'Network save image: item="{item.name}" filename="{item.filename}" is the style of another page')
+            return gr.update()
         if is_app_file(item.local_preview):
             log.warning(f'Network save image: item="{item.name}" filename="{item.local_preview}" is part of the app')
             return gr.update()
@@ -1067,7 +1079,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             return 'ui/assets/missing.png'
         try:
             data = io.BytesIO() # the old picture is removed only when the new one can be written
-            if is_type(item, 'Style') and (has_embedded_preview(item) or isinstance(shared.prompt_styles.read_style(item.name, item.filename)[0], list)): # a picture next to a file with many styles would be the one of each
+            if is_type(item, 'Style') and (has_embedded_preview(item) or holds_more_styles(item)):
                 image.save(data, 'JPEG', quality=50)
                 fn = shared.prompt_styles.save_style(item.name, item.filename, { 'preview': f'data:image/jpeg;base64,{base64.b64encode(data.getvalue()).decode()}' })
                 clear_extra_network_caches()
@@ -1085,20 +1097,27 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
     def fn_delete_img(item):
         if item is None:
             return 'ui/assets/missing.png'
-        if is_type(item, 'Style') and has_embedded_preview(item) and os.path.exists(item.filename):
-            if item.filename == reference_styles:
-                log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" is part of the app')
+        try:
+            if is_taken(item):
+                log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" is the style of another page')
                 return gr.update()
-            shared.prompt_styles.save_style(item.name, item.filename, { 'preview': '' })
-            clear_extra_network_caches()
-            log.debug(f'Network delete image: item="{item.name}" filename="{item.filename}"')
-            return 'ui/assets/missing.png'
-        if is_type(item, 'Style') and isinstance(shared.prompt_styles.read_style(item.name, item.filename)[0], list):
-            log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" holds more styles with this image')
+            if is_type(item, 'Style') and has_embedded_preview(item) and os.path.exists(item.filename):
+                if item.filename == reference_styles:
+                    log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" is part of the app')
+                    return gr.update()
+                shared.prompt_styles.save_style(item.name, item.filename, { 'preview': '' })
+                clear_extra_network_caches()
+                log.debug(f'Network delete image: item="{item.name}" filename="{item.filename}"')
+                return 'ui/assets/missing.png'
+            if holds_more_styles(item):
+                log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" holds more styles with this image')
+                return gr.update()
+            for file in preview_files(item):
+                os.remove(file)
+                log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
+        except Exception as e:
+            log.error(f'Network delete image: item="{item.name}" filename="{item.filename}" {e}')
             return gr.update()
-        for file in preview_files(item):
-            os.remove(file)
-            log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
         return 'ui/assets/missing.png'
 
     def read_wildcard(item):
@@ -1163,7 +1182,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         try:
             name, fn = item.name, item.filename
             values = { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards }
-            if getattr(item, 'is_new', False) and os.path.exists(fn):
+            if is_taken(item):
                 saved = shared.prompt_styles.read_style(name, fn)[1]
                 if any(saved.get(key, None) != value for key, value in values.items()): # of another page, which was given the same name
                     name, fn = shared.prompt_styles.new_style(name)
