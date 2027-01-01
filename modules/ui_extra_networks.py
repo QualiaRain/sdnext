@@ -1297,7 +1297,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         prompt, negative = get_last_prompt()
         style = shared.prompt_styles.styles.get(name, None) # a style with this name is replaced
         fn = style.filename if style is not None else os.path.join(shared.opts.styles_dir, name if name.lower().endswith('.json') else f'{name}.json')
-        if style is None and (os.path.exists(fn) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)): # the file is of another style, or cannot have this name
+        if style is None and (os.path.exists(fn) or len(os.fsencode(name)) > 200 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)): # the file is of another style, or cannot have this name
             name, fn = shared.prompt_styles.new_style(name)
         fn = shared.prompt_styles.save_style(name, fn, { 'description': '', 'prompt': prompt, 'negative': negative, 'extra': '', 'wildcards': '', 'preview': '' })
         if len(prompt) > 0:

@@ -367,6 +367,14 @@ class TestDetailsPanel(unittest.TestCase):
             self.quick_save(page, name, 'no name')
         self.assertEqual(len(shared.prompt_styles.styles), len(names))
 
+    def test_quick_save_with_a_long_name(self):
+        page = self.browser()
+        names = ['a' * 300, '\u732b' * 100] # the limit of a file name is in bytes
+        for name in names:
+            for prompt in ('first', 'second'):
+                self.quick_save(page, name, prompt)
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, dict.fromkeys(names, 'second'))
+
     def test_quick_save_replaces_only_the_style_with_the_name(self):
         self.write('styles/mine.json', [{'name': 'one', 'prompt': 'prompt one'}, {'name': 'two', 'prompt': 'prompt two', 'extra': 'Steps: 30'}])
         page = self.browser()
