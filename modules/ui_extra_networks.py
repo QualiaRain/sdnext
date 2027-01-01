@@ -341,8 +341,8 @@ class ExtraNetworksPage:
                     continue
                 img.load()
             except Exception as e:
-                if isinstance(e, (Image.DecompressionBombError, MemoryError)) or getattr(e, 'errno', None) is not None or os.path.splitext(f)[1].lower() not in Image.registered_extensions():
-                    log.warning(f'Network create thumbnail={f} {e}') # too large, not readable now or no decoder for it: the image itself can be good
+                if not is_broken_image(f, e):
+                    log.warning(f'Network create thumbnail={f} {e}')
                     continue
                 img = None
                 log.warning(f'Network removing invalid: image={f} {e}')

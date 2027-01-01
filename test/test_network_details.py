@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from html import escape
 from html.parser import HTMLParser
@@ -24,6 +25,7 @@ cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 import gradio as gr  # pylint: disable=wrong-import-position
 import torch  # pylint: disable=wrong-import-position
 from PIL import Image, UnidentifiedImageError  # pylint: disable=wrong-import-position
+from PIL.PngImagePlugin import PngInfo  # pylint: disable=wrong-import-position
 from safetensors.torch import save_file  # pylint: disable=wrong-import-position
 from modules import processing  # imports processing_info when it is complete itself  # pylint: disable=wrong-import-position,unused-import
 from modules import paths, processing_info, shared, styles, ui_extra_networks  # pylint: disable=wrong-import-position
@@ -688,11 +690,17 @@ class TestDetailsPanel(unittest.TestCase):
 
     def test_only_an_invalid_picture_is_removed(self):
         page = ExtraNetworksPageLora()
-        names = ('large.png', 'locked.png', 'decoder.heic', 'broken.png', 'good.png')
+        names = ('large.png', 'locked.png', 'decoder.heic', 'text.png', 'broken.png', 'short.png', 'empty.png', 'fresh.png', 'good.png')
+        text = PngInfo()
+        text.add_text('parameters', 'x' * 2000000, zip=True)
         for name in names:
-            Image.new('RGB', (1200, 1200)).save(os.path.join(self.folder, name), 'PNG')
-        with open(os.path.join(self.folder, 'broken.png'), 'wb') as f:
-            f.write(b'no picture')
+            Image.effect_noise((1200, 1200), 50).save(os.path.join(self.folder, name), 'PNG', pnginfo=text if name == 'text.png' else None)
+        for name, size in {'broken.png': None, 'short.png': 200000, 'empty.png': 0, 'fresh.png': 200000}.items():
+            with open(os.path.join(self.folder, name), 'rb+') as f:
+                f.truncate(size) if size is not None else f.write(b'no picture')
+        for name in names:
+            age = 60 if name == 'fresh.png' else 3600 # still being written
+            os.utime(os.path.join(self.folder, name), (time.time() - age, time.time() - age))
         load = Image.open
 
         def open_image(fn):
@@ -709,7 +717,7 @@ class TestDetailsPanel(unittest.TestCase):
         known = {ext: name for ext, name in Image.registered_extensions().items() if ext != '.heic'}
         with patch.object(Image, 'open', open_image), patch.object(Image, 'registered_extensions', lambda: known):
             page.create_thumb()
-        self.assertEqual(sorted(os.listdir(self.folder)), ['decoder.heic', 'good.png', 'good.thumb.jpg', 'large.png', 'locked.png', 'styles'])
+        self.assertEqual(sorted(os.listdir(self.folder)), ['decoder.heic', 'fresh.png', 'good.png', 'good.thumb.jpg', 'large.png', 'locked.png', 'styles', 'text.png'])
 
     def test_nothing_is_open_for_a_card_that_is_no_network(self):
         self.lora('one')
