@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageOps
 from modules import shared, devices, errors, images, scripts_manager, memstats, script_callbacks, extra_networks, sd_models, sd_checkpoint, sd_vae, processing_helpers, processing_grading, processing_vae, timer, masking
 from modules.logger import log
+from modules.options_handler import secrets_pattern
 from modules.attention import context as attention_context
 from modules.sd_hijack_hypertile import context_hypertile_vae, context_hypertile_unet
 from modules.processing_info import create_infotext
@@ -198,7 +199,8 @@ def _process_images(p: StableDiffusionProcessing) -> Processed | None:
         if p.override_settings.get('Hires upscaler', None) is not None:
             p.enable_hr = True
         if len(p.override_settings.keys()) > 0:
-            log.debug(f'Override: {p.override_settings}')
+            shown = {k: '***' if k.endswith(tuple(secrets_pattern)) else v for k, v in p.override_settings.items()} # a request can bring a key of its own
+            log.debug(f'Override: {shown}')
         for k, v in p.override_settings.items():
             setattr(shared.opts, k, v)
             if k == 'sd_model_checkpoint':

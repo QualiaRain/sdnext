@@ -176,7 +176,7 @@ def files() -> set:
     return {os.path.relpath(os.path.join(d, f), work_dir) for d, _, fs in os.walk(work_dir) for f in fs}
 
 
-def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None = None, save: bool = True, keep: bool | None = None) -> dict:
+def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None = None, save: bool = True, keep: bool | None = None, overrides: dict | None = None) -> dict:
     """One txt2img job on the stub; what it returned, saved and reported."""
     from modules.processing import StableDiffusionProcessingTxt2Img, process_images
     pipe = StubPipeline(mode, preview)
@@ -185,7 +185,7 @@ def generate(mode: str, preview: bool = True, ondemand: torch.nn.Module | None =
         pipe.sdnext_ondemand_modules = ['audio_vae']
     shared.sd_model = pipe
     before = files()
-    p = StableDiffusionProcessingTxt2Img(prompt='stub', steps=4, width=64, height=64, n_iter=1, batch_size=1, seed=1, keep_incomplete=keep)
+    p = StableDiffusionProcessingTxt2Img(prompt='stub', steps=4, width=64, height=64, n_iter=1, batch_size=1, seed=1, keep_incomplete=keep, override_settings=overrides)
     p.scripts = None
     p.outpath_samples = work_dir
     p.do_not_save_samples = not save
@@ -318,6 +318,18 @@ def test_failed_pass_reports_failed_with_the_message():
     assert out['error'] == 'stub pipeline failure', out
     assert out['status'] == 'failed', out
     assert out['images'] == [] and out['saved'] == [], out
+    return True
+
+
+def test_log_holds_no_key_of_a_request():
+    from modules import processing
+    lines = []
+    with patch.object(processing.log, 'debug', lambda text, *args, **kwargs: lines.append(str(text))):
+        out = generate('fail', preview=False, overrides={'jpeg_quality': 81, 'openai_api_key': 'key of the request', 'civitai_token': 'token of the request'})
+    assert out['status'] == 'failed', out
+    found = [line for line in lines if line.startswith('Override:')]
+    assert found == ["Override: {'jpeg_quality': 81, 'openai_api_key': '***', 'civitai_token': '***'}"], found
+    assert not any('of the request' in line for line in lines), lines
     return True
 
 
@@ -503,6 +515,7 @@ def run_all():
     cat = category('processing')
     for fn in [
         test_failed_pass_reports_failed_with_the_message,
+        test_log_holds_no_key_of_a_request,
         test_failed_pass_returns_and_saves_no_preview,
         test_user_interrupt_keeps_the_preview,
         test_user_interrupt_saves_no_preview_when_saving_is_off,
