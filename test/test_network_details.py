@@ -784,7 +784,7 @@ class TestDetailsPanel(unittest.TestCase):
 
     def test_only_an_invalid_picture_is_removed(self):
         page = ExtraNetworksPageLora()
-        names = ('large.png', 'locked.png', 'decoder.heic', 'text.png', 'broken.png', 'short.png', 'empty.png', 'fresh.png', 'good.png')
+        names = ('large.png', 'locked.png', 'decoder.heic', 'plugin.png', 'text.png', 'broken.png', 'short.png', 'empty.png', 'fresh.png', 'good.png')
         text = PngInfo()
         text.add_text('parameters', 'x' * 2000000, zip=True)
         for name in names:
@@ -804,6 +804,8 @@ class TestDetailsPanel(unittest.TestCase):
                 raise PermissionError(13, 'in use')
             if fn.endswith('decoder.heic'):
                 raise UnidentifiedImageError('cannot identify image file')
+            if fn.endswith('plugin.png'):
+                raise OSError('decoder jpeg not available')
             return load(fn)
 
         for name in names:
@@ -811,7 +813,7 @@ class TestDetailsPanel(unittest.TestCase):
         known = {ext: name for ext, name in Image.registered_extensions().items() if ext != '.heic'}
         with patch.object(Image, 'open', open_image), patch.object(Image, 'registered_extensions', lambda: known):
             page.create_thumb()
-        self.assertEqual(sorted(os.listdir(self.folder)), ['decoder.heic', 'fresh.png', 'good.png', 'good.thumb.jpg', 'large.png', 'locked.png', 'styles', 'text.png'])
+        self.assertEqual(sorted(os.listdir(self.folder)), ['decoder.heic', 'fresh.png', 'good.png', 'good.thumb.jpg', 'large.png', 'locked.png', 'plugin.png', 'styles', 'text.png'])
 
     def test_nothing_is_open_for_a_card_that_is_no_network(self):
         self.lora('one')

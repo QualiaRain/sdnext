@@ -789,7 +789,7 @@ def network_base(fn: str) -> str:
 
 def is_broken_image(fn: str, error: Exception) -> bool:
     """Whether the error of opening a file says that it is no image or ends too early, so that it can be removed and downloaded again. The image can be good after any other error: too large, too much text in it, in use, no decoder for it, or still being written."""
-    if not isinstance(error, (OSError, SyntaxError)) or getattr(error, 'errno', None) is not None or os.path.splitext(fn)[1].lower() not in Image.registered_extensions():
+    if not isinstance(error, (OSError, SyntaxError)) or getattr(error, 'errno', None) is not None or os.path.splitext(fn)[1].lower() not in Image.registered_extensions() or str(error).endswith('not available'):
         return False
     return time.time() - os.path.getmtime(fn) > 600
 
