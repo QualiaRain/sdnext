@@ -339,9 +339,20 @@ def is_listed(name: str, value) -> bool:
     choices = option_choices(name)
     if len(choices) == 0 or (shared.opts.data_labels[name].component.__name__ == 'DropdownEditable' and name != 'sd_text_encoder'): # also takes a text of its own
         return True
+    if name == 'sd_text_encoder' and is_own_encoder(value):
+        return True
     if name in component_options and (value == 'None' or (name == 'sd_vae' and sd_vae.find_vae_by_name(value) is not None)): # the text of an image names a vae without its extension
         return True
     return all(item in choices for item in (value if isinstance(value, list) else [value]))
+
+
+def is_own_encoder(name: str) -> bool:
+    """whether a text encoder that is not in the list is on this computer: a file with weights, or a repository that was downloaded when it was selected"""
+    from modules.api.helpers import is_foreign_share
+    if name.lower().endswith(('.safetensors', '.gguf')):
+        return not is_foreign_share(name, ()) and os.path.isfile(name)
+    parts = name.split('/') # owner, repository and the folder in it
+    return len(parts) > 1 and all(re.fullmatch(r'\w[\w.-]*', part) for part in parts) and os.path.isdir(os.path.join(shared.opts.hfcache_dir, f'models--{"--".join(parts[:2])}'))
 
 
 def is_image_format(name: str) -> bool:

@@ -165,6 +165,22 @@ class TestStyleExtra(unittest.TestCase):
                     styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {k}: {text}'))
                     self.assertEqual((shared.opts.data[k], p.steps), (value, 30))
 
+    def test_text_encoder_outside_the_list_is_one_that_is_here(self):
+        """The setting also takes a file and a repository. One that was not downloaded before can be of anyone, and some loaders run its code."""
+        with tempfile.TemporaryDirectory() as folder:
+            folder = folder.replace('\\', '/')
+            for name in ('own.gguf', 'own.safetensors', 'own.py'):
+                with open(f'{folder}/{name}', 'wb') as f:
+                    f.write(b'x')
+            os.makedirs(f'{folder}/cache/models--maker--encoder')
+            taken = ['maker/encoder', 'maker/encoder/text_encoder', f'{folder}/own.gguf', f'{folder}/own.safetensors']
+            left_out = ['maker/other', 'other/encoder', 'encoder', '../maker/encoder', 'maker/encoder/../../other', 'maker/encoder/', f'{folder}/own.py', f'{folder}/other.gguf', folder]
+            for name in [*taken, *left_out]:
+                with self.subTest(name=name), patch.dict(shared.opts.data, sd_text_encoder='Default', hfcache_dir=f'{folder}/cache'):
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, TE: "{name}"'))
+                    self.assertEqual((shared.opts.data['sd_text_encoder'], p.steps), (name if name in taken else 'Default', 30))
+
     def test_image_format_is_one_that_can_be_saved(self):
         for field in ('samples_format', 'grid_format'):
             for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('psd', None), ('png/../../a.html', None)):
