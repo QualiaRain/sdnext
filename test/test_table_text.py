@@ -87,6 +87,29 @@ class TestTableText(unittest.TestCase):
         self.assertIn('Not hashed', self.check(update[-1], ['name']).shown)
         self.check(search[-1], ['name', 'note'])
 
+    def test_answer_of_a_git_server(self):
+        answer = f"Cmd('git') failed\n  stderr: 'remote: {markup('server')}'"
+        with patch.object(ui_extensions, 'extensions_list', []), patch.object(ui_extensions.extensions, 'extensions', []), patch('git.Repo.clone_from', side_effect=RuntimeError(answer)) as clone:
+            _table, message = ui_extensions.install_extension_from_url('', 'https://git.test/maker/name-of-the-test', '', '', next(iter(ui_extensions.sort_ordering)))
+        clone.assert_called_once()
+        page = self.check(message, ['server'])
+        self.assertEqual(page.found, {'br'})
+
+    def test_autocomplete_messages(self):
+        name = markup('remote')
+        api = autocomplete.ac_api
+        with patch.object(api, 'fetch_manifest_sync', return_value=[{'name': name, 'version': '2'}]), patch.object(api, 'local_version', return_value='1'), patch.object(api, 'download_sync'):
+            self.check(autocomplete.on_update([name]), ['remote'])
+        with patch.object(api, 'fetch_manifest_sync', side_effect=RuntimeError(name)):
+            self.check(autocomplete.on_update([name]), ['remote'])
+            self.check(autocomplete.on_refresh()[1], ['remote'])
+
+    def test_autocomplete_entry_without_a_description(self):
+        shown = Page(autocomplete.format_status(set(), [{'name': 'one', 'description': None}, {'name': 2, 'description': 3}, {}], True)).shown
+        self.assertIn('one |  | 0 tags', shown)
+        self.assertIn('2 | 3 | 0 tags', shown)
+        self.assertNotIn('None', shown)
+
     def test_autocomplete_dictionaries(self):
         page = Page(autocomplete.format_status({markup('local')}, [{'name': markup('remote'), 'description': markup('description'), 'tag_count': 1000}], True))
         self.assertLessEqual(page.found, {'b', 'br'}) # the names are bold

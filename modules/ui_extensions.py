@@ -213,7 +213,7 @@ def install_extension_from_url(dirname, url, branch_name, search_text, sort_colu
         # errors.display(e, 'GIT')
         shutil.rmtree(tmpdir, True)
         log.error(f'Error installing extension: {url} {e}')
-        return [create_html(search_text, sort_column), str(e).replace('\n', '<br>')]
+        return [create_html(search_text, sort_column), html.escape(str(e)).replace('\n', '<br>')] # holds what the server of the repository answered
 
 
 def install_extension(extension_to_install, search_text, sort_column):

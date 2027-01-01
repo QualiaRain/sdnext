@@ -97,7 +97,7 @@ def format_status(local, remote_entries, fetch_ok):
         desc = e.get('description', '')
         # size = e.get('size_mb', 0)
         tags = e.get('tag_count', 0)
-        lines.append(f"<b>{escape(name)}</b> | {escape(desc)} | {tags:,} tags {dl_status}")
+        lines.append(f"<b>{escape(str(name))}</b> | {escape(str(desc or ''))} | {tags:,} tags {dl_status}")
     for name in sorted(local - remote_names):
         lines.append(f"<b>{escape(name)}</b>")
     if not fetch_ok:
@@ -121,7 +121,7 @@ def on_refresh():
         return gr.update(choices=names, value=current), msg
     except Exception as e:
         log.warning(f"Autocomplete refresh: {e}")
-        return gr.update(), f"Refresh failed: {e}"
+        return gr.update(), f"Refresh failed: {escape(str(e))}"
 
 
 def on_update(selected):
@@ -131,7 +131,7 @@ def on_update(selected):
     try:
         entries = ac_api.fetch_manifest_sync()
     except Exception as e:
-        return f"Failed to fetch manifest: {e}"
+        return f"Failed to fetch manifest: {escape(str(e))}"
     updated = []
     for name in selected:
         remote_entry = next((e for e in entries if e.get('name') == name), None)
@@ -146,7 +146,7 @@ def on_update(selected):
             except Exception as e:
                 log.warning(f"Autocomplete update {name}: {e}")
     if updated:
-        return f"Updated: {', '.join(updated)}"
+        return f"Updated: {escape(', '.join(updated))}"
     return "All dictionaries are up to date"
 
 
