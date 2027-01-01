@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """
-Offline test for the HDR script's 16-bit PNG save on paths with non-ASCII characters.
+Offline test for the HDR script's 16-bit PNG save on paths with non-ASCII characters,
+and for the folder that script and differential diffusion save to.
 
 ``cv2.imwrite`` writes nothing and returns False for such paths on Windows; the script encodes
 with ``cv2.imencode`` and writes the bytes itself. The ``cv2.imwrite`` control is logged so a
@@ -18,6 +19,8 @@ import time
 import shutil
 import tempfile
 import importlib.util
+from types import SimpleNamespace
+from unittest.mock import patch
 
 script_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, script_dir)
@@ -39,14 +42,16 @@ modules.cmd_args.parsed, _ = modules.cmd_args.parser.parse_known_args([])
 
 import cv2                                                           # pylint: disable=wrong-import-position
 import numpy as np                                                   # pylint: disable=wrong-import-position
+from PIL import Image                                                # pylint: disable=wrong-import-position
+from modules import processing, shared                               # pylint: disable=wrong-import-position
 from modules.errors import log                                       # pylint: disable=wrong-import-position
 
 results = {'passed': 0, 'failed': 0}
 work_dir = tempfile.mkdtemp(prefix='sdnext-hdr-save-', suffix='-work')
 
 
-def load_hdr_script():
-    spec = importlib.util.spec_from_file_location('hdr_script', os.path.join(script_dir, 'scripts', 'hdr_sd.py'))
+def load_hdr_script(name='hdr_sd'):
+    spec = importlib.util.spec_from_file_location(f'{name}_script', os.path.join(script_dir, 'scripts', f'{name}.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -73,9 +78,29 @@ def test_hdr_png_round_trip_on_non_ascii_path():
     assert np.array_equal(read, array), 'pixels changed in the round trip'
 
 
+def test_images_are_saved_below_the_base_folder():
+    base = os.path.join(work_dir, 'base')
+    image = Image.new('RGB', (64, 64), 'gray')
+    saved = []
+
+    def save_image(_image, path, *_args, **_kwargs):
+        saved.append(path)
+        return os.path.join(path, 'image.png'), None, None
+
+    hdr, diff = load_hdr_script(), load_hdr_script('differential_diffusion')
+    with patch.dict(shared.opts.data, {'outdir_samples': base, 'outdir_save': 'outputs/save', 'outdir_init_images': 'outputs/inputs', 'save_init_img': True}), patch.object(hdr.images, 'save_image', save_image):
+        with patch.object(hdr, 'shared', SimpleNamespace(sd_model_type='sd', opts=shared.opts)), patch.object(hdr, 'save_hdr_png') as save_hdr_png, patch.object(hdr, 'get_processed'), \
+             patch.object(processing, 'fix_seed'), patch.object(processing, 'process_images', lambda p: SimpleNamespace(images=[image], info='')):
+            hdr.HDRScript().run(SimpleNamespace(seed=1, prompt='', task_args={}), 0.65, True, False, 1.0, 1.0, 1.0)
+        diff.DifferentialDiffusionScript().depthmap(image, image.convert('L'), 'None', 1.0, False)
+    folders = [os.path.join(base, 'outputs', name) for name in ('save', 'inputs')]
+    assert saved == folders, f'saved to {saved}'
+    assert save_hdr_png.call_args.args[0] == os.path.join(folders[0], 'image-hdr.png'), f'hdr saved to {save_hdr_png.call_args.args[0]}'
+
+
 def run_all():
     log.warning('=== HDR save ===')
-    for fn in [test_hdr_png_round_trip_on_non_ascii_path]:
+    for fn in [test_hdr_png_round_trip_on_non_ascii_path, test_images_are_saved_below_the_base_folder]:
         try:
             fn()
             results['passed'] += 1

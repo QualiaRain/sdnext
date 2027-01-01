@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import gradio as gr
 from PIL import Image
-from modules import images, processing, shared, scripts_manager
+from modules import images, paths, processing, shared, scripts_manager
 from modules.logger import log
 from modules.processing import get_processed
 from modules.shared import opts, state
@@ -98,7 +98,7 @@ class HDRScript(scripts_manager.Script):
             hdr, ldr = self.merge(imgs, is_tonemap, gamma, scale, saturation)
             img = Image.fromarray(ldr)
             if save_hdr:
-                saved_fn, _txt, _exif = images.save_image(img, shared.opts.outdir_save, "", p.seed, p.prompt, opts.grid_format, info=processed.info, p=p)
+                saved_fn, _txt, _exif = images.save_image(img, paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_save), "", p.seed, p.prompt, opts.grid_format, info=processed.info, p=p)
                 fn = os.path.splitext(saved_fn)[0] + '-hdr.png'
                 # cv2.imwrite(fn, hdr, [cv2.IMWRITE_PNG_COMPRESSION, 6, cv2.IMWRITE_PNG_STRATEGY, cv2.IMWRITE_PNG_STRATEGY_HUFFMAN_ONLY, cv2.IMWRITE_HDR_COMPRESSION, cv2.IMWRITE_HDR_COMPRESSION_RLE])
                 save_hdr_png(fn, hdr)

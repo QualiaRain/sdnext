@@ -1835,7 +1835,7 @@ class StableDiffusionDiffImg2ImgPipeline(DiffusionPipeline):
 import gradio as gr
 import diffusers
 from PIL import Image, ImageEnhance, ImageOps # pylint: disable=reimported
-from modules import errors, shared, devices, scripts_manager, processing, sd_models, images
+from modules import errors, paths, shared, devices, scripts_manager, processing, sd_models, images
 from modules.logger import log
 from modules.image import convert
 
@@ -1887,7 +1887,7 @@ class DifferentialDiffusionScript(scripts_manager.Script):
                 image_map = ImageOps.invert(image_map)
             if shared.opts.save_init_img:
                 init_img_hash = hashlib.sha256(image_map.tobytes()).hexdigest()[0:8] # pylint: disable=attribute-defined-outside-init
-                images.save_image(image_map, path=shared.opts.outdir_init_images, basename=None, forced_filename=init_img_hash, suffix="-init-image")
+                images.save_image(image_map, path=paths.resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_init_images), basename=None, forced_filename=init_img_hash, suffix="-init-image")
         else:
             return None, None, None
         image_mask = image_map.copy()
