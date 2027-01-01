@@ -86,6 +86,7 @@ class TestStyleExtra(unittest.TestCase):
             'server_listen': 'true', 'server_rate_limit': '0', 'subpath': '"\\"><img src=x>"', 'ui_disabled': 'settings', 'offload_sep': '"<img src=x>"', 'font': 'other.ttf',
             'huggingface_token': 'other', 'openai_api_key': 'other', 'google_location_id': 'other.example/', 'huggingface_mirror': 'HF-Mirror', 'model_h1_llama_repo': 'other/repo',
             'civitai_save_subfolder_enabled': 'true', 'civitai_save_subfolder': '../../other', 'civitai_discard_hash_mismatch': 'false', 'disable_all_extensions': 'all', 'disabled_extensions': 'none',
+            'scheduler_start': '"00:00"', 'scheduler_end': '"00:00"',
         }
         before = {k: shared.opts.data.get(k, None) for k in extra}
         with patch.dict(shared.opts.data):

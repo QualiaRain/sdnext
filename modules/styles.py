@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 debug_enabled = os.environ.get('SD_STYLES_DEBUG', None) is not None
 reference_styles = os.path.join('data', 'art-styles.json') # part of the app: an update replaces it, so it is only read
 restricted_sections = ('server', 'system-paths', 'huggingface', 'tokens', 'extensions', 'ui') # settings pages a style leaves alone: address, folders, downloads, keys, extensions and interface of the app
-restricted_options = ('font', 'model_h1_llama_repo', 'caption_openclip_blip_model', 'disabled_extensions') # the same on other pages: a file to open, repositories to download, extensions to run
+restricted_options = ('font', 'model_h1_llama_repo', 'caption_openclip_blip_model', 'disabled_extensions', 'scheduler_start', 'scheduler_end') # the same on other pages: a file to open, repositories to download, extensions to run, hours in which scheduled tasks run
 
 
 class Style:
