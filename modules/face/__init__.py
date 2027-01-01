@@ -1,7 +1,7 @@
 import os
 import gradio as gr
 from PIL import Image
-from modules import scripts_manager, processing, shared, images
+from modules import scripts_manager, processing, shared, images, gr_tempdir
 from modules.logger import log
 
 
@@ -124,7 +124,11 @@ class FaceScript(scripts_manager.Script):
 
         for i, image in enumerate(input_images):
             if not isinstance(image, Image.Image):
-                input_images[i] = Image.open(image['name'])
+                try:
+                    input_images[i] = gr_tempdir.open_gallery_image(image)
+                except Exception as e:
+                    log.error(f'Face: failed to load image: {e}')
+                    return None
 
         processed = None
         self.original_pipeline = shared.sd_model

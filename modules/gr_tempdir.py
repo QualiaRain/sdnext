@@ -124,6 +124,15 @@ def check_input_file(filename):
     return not is_credentials_file(filename) and (Path(upload_folder()).resolve() in Path(filename).resolve().parents or media_allowed(filename))
 
 
+def open_gallery_image(item):
+    """Open an image of a gallery that a script takes as its input: the client sends the name of the file, in the page as in an api request"""
+    from modules.api.helpers import is_credentials_file
+    fn = os.path.normpath(item['name'])
+    if is_credentials_file(fn) or not (check_tmp_file(shared.demo, fn) or check_input_file(fn)):
+        raise PermissionError(f'file not allowed: {fn}')
+    return Image.open(fn)
+
+
 def pil_to_temp_file(self, img: Image.Image, dir: str, format="png") -> str: # pylint: disable=redefined-builtin,unused-argument
     folder = dir
     already_saved_as = getattr(img, 'already_saved_as', None)

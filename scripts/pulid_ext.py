@@ -4,7 +4,7 @@ import time
 import contextlib
 import gradio as gr
 from PIL import Image
-from modules import shared, devices, errors, scripts_manager, processing, processing_helpers, sd_models
+from modules import shared, devices, errors, scripts_manager, processing, processing_helpers, sd_models, gr_tempdir
 from modules.logger import log
 
 
@@ -123,7 +123,7 @@ class PulIDScript(scripts_manager.Script):
                 images = getattr(p, 'pulid_images', uploaded_images)
                 images = [self.decode_image(image) if isinstance(image, str) else image for image in images]
             elif isinstance(gallery[0], dict):
-                images = [Image.open(f['name']) for f in gallery]
+                images = [gr_tempdir.open_gallery_image(f) for f in gallery]
             elif isinstance(gallery, str):
                 images = [self.decode_image(gallery)]
             elif isinstance(gallery[0], str):

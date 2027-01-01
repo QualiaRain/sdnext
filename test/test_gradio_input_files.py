@@ -221,6 +221,31 @@ class TestGradioInputFiles(unittest.TestCase):
         for value in (str(self.outside / 'mark.png'), str(self.secrets), '', None):
             self.assertFalse(get_watermark_path(value), value)
 
+    def test_image_named_in_the_gallery_of_a_face_script(self):
+        from modules import face
+        from scripts import pulid_ext
+        uploaded, allowed, outside, hidden = self.uploads / 'hash' / 'face.png', self.allowed / 'face.png', self.outside / 'face.png', self.secrets
+        for path in (uploaded, allowed, outside):
+            Image.new('RGB', (8, 8), 'red').save(path)
+        hidden.write_bytes(allowed.read_bytes()) # an image in the place of the secrets file, so that only its name can refuse it
+
+        def run_pulid(gallery): # stops at the type of the model, which is checked when the images are open
+            pulid_ext.PulIDScript().run(SimpleNamespace(), gallery)
+
+        def run_face(gallery): # runs as an ordinary generation with the images open
+            with patch.object(type(shared), 'sd_model_type', 'sdxl'), patch.object(face.processing, 'process_images', side_effect=RuntimeError('images open')):
+                try:
+                    face.FaceScript().run(SimpleNamespace(), 'test', gallery, *[None] * 15)
+                except RuntimeError as e:
+                    face.log.error(str(e))
+
+        for module, run, opened in ((pulid_ext, run_pulid, 'PuLID: class'), (face, run_face, 'images open')):
+            for path, ok in ((uploaded, True), (allowed, True), (outside, False), (hidden, False), (self.uploads / '..' / 'outside' / 'face.png', False)):
+                with self.subTest(script=module.__name__, path=path), patch.object(module.log, 'error') as error:
+                    run([{'name': str(path), 'data': None, 'is_file': True}])
+                    self.assertEqual(len(error.call_args_list), 1)
+                    self.assertIn(opened if ok else 'file not allowed', error.call_args.args[0])
+
     def test_control_takes_no_file_name_from_kanvas(self):
         path = self.allowed / 'mark.png'
         Image.new('RGB', (8, 8)).save(path)
