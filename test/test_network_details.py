@@ -320,6 +320,18 @@ class TestDetailsPanel(unittest.TestCase):
             shared.prompt_styles.reload()
         self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {start: f'{start} nine', f'{start} 2': f'{start} ten'})
 
+    def test_last_images_of_two_pages_become_two_styles(self):
+        start = 'one two three four five six seven eight'
+        pages = self.browser(2)
+        for page, prompt in zip(pages, (f'{start} nine', f'{start} ten'), strict=True):
+            self.save_last(page, prompt) # both are given the same name
+        pages[0].press('details_save_style')
+        pages[1].press('details_delete_style') # was not saved
+        for page in (*pages, pages[0]): # a second press saves no copy
+            page.press('details_save_style')
+        shared.prompt_styles.reload()
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {start: f'{start} nine', f'{start} 2': f'{start} ten'})
+
     def test_last_image_that_is_a_style_opens_it(self):
         self.write('styles/mine.json', {'name': 'mine', 'prompt': 'a red fox', 'negative': 'blurry', 'extra': 'Steps: 30', 'description': 'about it'})
         page = self.browser()

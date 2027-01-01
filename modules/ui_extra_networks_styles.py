@@ -69,6 +69,7 @@ class ExtraNetworksPageStyles(ui_extra_networks.ExtraNetworksPage):
             "extra": '',
             "wildcards": '',
             "local_preview": f"{os.path.splitext(fn)[0]}.{shared.opts.samples_format}",
+            "is_new": True,
         }
 
     def create_item(self, k):

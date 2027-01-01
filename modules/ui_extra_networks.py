@@ -1126,14 +1126,20 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         if not is_type(item, 'Style'):
             return
         try:
-            fn = shared.prompt_styles.save_style(item.name, item.filename, { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards })
+            name, fn = item.name, item.filename
+            values = { 'description': description, 'prompt': prompt, 'negative': negative, 'extra': extra, 'wildcards': wildcards }
+            if getattr(item, 'is_new', False) and os.path.exists(fn):
+                saved = shared.prompt_styles.read_style(name, fn)[1]
+                if any(saved.get(key, None) != value for key, value in values.items()): # of another page, which was given the same name
+                    name, fn = shared.prompt_styles.new_style(name)
+            fn = shared.prompt_styles.save_style(name, fn, values)
             clear_extra_network_caches()
-            log.debug(f'Network save style: item="{item.name}" filename="{fn}"')
+            log.debug(f'Network save style: item="{name}" filename="{fn}"')
         except Exception as e:
             log.error(f'Network save style: item="{item.name}" filename="{item.filename}" {e}')
 
     def fn_delete_style(item):
-        if not is_type(item, 'Style'):
+        if not is_type(item, 'Style') or getattr(item, 'is_new', False): # not saved: the file can be there from another page, which was given the same name
             return
         try:
             if shared.prompt_styles.delete_style(item.name, item.filename):
