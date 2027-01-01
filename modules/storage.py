@@ -47,6 +47,11 @@ class Location:
             'time': self.time,
         }
 
+
+def output_folder(base: str, folder: str) -> str:
+    return paths.resolve_output_path(base, folder) if folder else '' # where the images are saved: below the base folder when one is set. an empty one is the base folder itself, which also holds the others
+
+
 def get_all_locations(types: list[str] | None = []) -> list[Location]:
     locations = []
     if types is None or 'All' in types or 'Models' in types:
@@ -87,14 +92,14 @@ def get_all_locations(types: list[str] | None = []) -> list[Location]:
         locations.append(Location('Builtin', paths.extensions_builtin_dir, 'Code'))
         locations.append(Location('Extensions', paths.extensions_dir, 'Code'))
     if types is None or 'All' in types or 'Images' in types:
-        locations.append(Location('Text', [opts.outdir_txt2img_samples], 'Images'))
-        locations.append(Location('Image', [opts.outdir_img2img_samples], 'Images'))
-        locations.append(Location('Control', [opts.outdir_control_samples], 'Images'))
-        locations.append(Location('Extras', [opts.outdir_extras_samples], 'Images'))
-        locations.append(Location('Save', [opts.outdir_save], 'Images'))
-        locations.append(Location('Grids', [opts.outdir_txt2img_grids, opts.outdir_img2img_grids, opts.outdir_control_grids], 'Images'))
+        locations.append(Location('Text', [output_folder(opts.outdir_samples, opts.outdir_txt2img_samples)], 'Images'))
+        locations.append(Location('Image', [output_folder(opts.outdir_samples, opts.outdir_img2img_samples)], 'Images'))
+        locations.append(Location('Control', [output_folder(opts.outdir_samples, opts.outdir_control_samples)], 'Images'))
+        locations.append(Location('Extras', [output_folder(opts.outdir_samples, opts.outdir_extras_samples)], 'Images'))
+        locations.append(Location('Save', [output_folder(opts.outdir_samples, opts.outdir_save)], 'Images'))
+        locations.append(Location('Grids', [output_folder(opts.outdir_grids, folder) for folder in (opts.outdir_txt2img_grids, opts.outdir_img2img_grids, opts.outdir_control_grids)], 'Images'))
     if types is None or 'All' in types or 'Videos' in types:
-        locations.append(Location('Video', [opts.outdir_video], 'Videos'))
+        locations.append(Location('Video', [output_folder(opts.outdir_samples, opts.outdir_video)], 'Videos'))
     return locations
 
 
