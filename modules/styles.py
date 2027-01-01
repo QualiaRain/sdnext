@@ -4,6 +4,7 @@ import re
 import os
 import csv
 import json
+import math
 import time
 import random
 from hashlib import sha256
@@ -308,7 +309,14 @@ def option_value(name: str, value):
         return str(value).lower()
     if isinstance(default, list) and not isinstance(value, list):
         return [item.strip() for item in str(value).strip().removeprefix('[').removesuffix(']').split(',') if len(item.strip()) > 0]
-    return value if default is None else shared.opts.cast_value(name, value)
+    return value if default is None else finite(shared.opts.cast_value(name, value))
+
+
+def finite(value):
+    """the value, unless it is a number such as nan or 1e999: the settings are sent as json, which has none"""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f'not a number: {value}')
+    return value
 
 
 def is_image_format(name: str) -> bool:
@@ -409,13 +417,14 @@ def apply_styles_to_extra(p, style: Style):
                     v = option_value(k, v)
                 elif type(orig) != type(v) and not (type(orig) == int and type(v) == float): # dont convert float to int
                     v = type(orig)(v)
+                finite(v)
                 if k == 'detailer_models' and not is_listed_detailer(v):
                     raise ValueError(f'model not found: {v}')
                 if k in ('samples_format', 'grid_format') and not is_image_format(v):
                     raise ValueError(f'unknown image format: {v}')
                 validate_extra({k: v}) # a style can come from a downloaded file and a request can name any style
                 setattr(p, k, v)
-            except (HTTPException, AttributeError, TypeError, ValueError) as e: # the rest of the style is still applied
+            except (HTTPException, AttributeError, OverflowError, TypeError, ValueError) as e: # the rest of the style is still applied
                 log.warning(f'Apply style: name="{style.name}" param={k} {getattr(e, "detail", e)}')
                 skipped.append(f'{k}={v}')
                 continue
@@ -434,7 +443,7 @@ def apply_styles_to_extra(p, style: Style):
         elif shared.opts.data_labels.get(k, None) is not None:
             try:
                 v = option_value(k, v) # also a model name such as 1.5, which is read as a number
-            except (TypeError, ValueError) as e: # it would stay set
+            except (OverflowError, TypeError, ValueError) as e: # it would stay set
                 log.warning(f'Apply style: name="{style.name}" option={k} {e}')
                 skipped.append(f'{k}={v}')
                 continue

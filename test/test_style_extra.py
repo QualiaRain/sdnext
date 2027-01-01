@@ -135,6 +135,16 @@ class TestStyleExtra(unittest.TestCase):
             styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: many, CFG scale: 5.5, Sd model: x, detailer_conf: high, n_rows: few, upscaler_tile_overlap: 16'))
             self.assertEqual((p.steps, p.cfg_scale, p.detailer_conf, shared.opts.data['n_rows'], shared.opts.data['upscaler_tile_overlap']), (20, 5.5, None, -1, 16))
 
+    def test_number_that_json_cannot_hold_is_left_out(self):
+        """The settings are sent as json, and the page does not start when they hold NaN or Infinity."""
+        before = {'fb_threshold': 0.07, 'lora_stack_density': 0.5, 'upscaler_tile_overlap': 8, 'schedulers_shift': 3}
+        for text in ('nan', 'NaN', 'inf', '-inf', '1e999', '-1e999'):
+            with self.subTest(text=text), patch.dict(shared.opts.data, before):
+                p = StableDiffusionProcessingTxt2Img(prompt='x', steps=20, cfg_scale=7.0, width=512)
+                styles.apply_styles_to_extra(p, styles.Style('test', extra=', '.join(f'{k}: {text}' for k in (*before, 'Steps', 'CFG scale', 'Width')) + ', Seed: 12'))
+                self.assertEqual({k: shared.opts.data[k] for k in before}, before)
+                self.assertEqual((p.steps, p.cfg_scale, p.width, p.schedulers_shift, p.seed), (20, 7.0, 512, None, 12))
+
     def test_image_format_is_one_that_can_be_saved(self):
         for field in ('samples_format', 'grid_format'):
             for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('png/../../a.html', None)):
