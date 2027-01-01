@@ -616,14 +616,14 @@ class ExtraNetworksPage:
         reference_path = os.path.abspath(os.path.join('models', 'Reference'))
         possible_paths = list(set([os.path.dirname(item['filename']) for item in items] + [reference_path]))
         exts = [ext.lstrip('.') for ext in IMAGE_EXTENSIONS]
-        all_previews = list(files_cache.list_files(*possible_paths, ext_filter=exts, recursive=False))
-        all_previews_fn = {} # basename -> index of its first occurrence in all_previews
-        for i, fn in enumerate(all_previews):
-            all_previews_fn.setdefault(os.path.basename(fn), i)
+        all_previews = {} # basename -> its first file
+        for fn in files_cache.list_files(*possible_paths, ext_filter=exts, recursive=False):
+            all_previews.setdefault(os.path.basename(fn), fn)
         for item in items:
             if item.get('preview', None) is not None and 'missing.png' not in item.get('preview', 'missing.png'):
                 continue
             base = os.path.splitext(item['filename'])[0]
+            folder = None # of a model that is a folder: its own picture is in there
             if item.get('local_preview', None) is None:
                 item['local_preview'] = f'{base}.{shared.opts.samples_format}'
             if shared.opts.diffusers_dir in base:
@@ -632,20 +632,20 @@ class ExtraNetworksPage:
                     if match is None:
                         match = re.search(r"models--(.*)", base)
                     base = os.path.join(reference_path, match[1])
-                    model_path = os.path.join(shared.opts.diffusers_dir, match[0])
-                    item['local_preview'] = f'{os.path.join(model_path, match[1])}.{shared.opts.samples_format}'
-                    all_previews += list(files_cache.list_files(model_path, ext_filter=exts, recursive=False))
+                    folder = os.path.join(shared.opts.diffusers_dir, match[0])
+                    item['local_preview'] = f'{os.path.join(folder, match[1])}.{shared.opts.samples_format}'
                 else:
                     if os.path.isdir(base):
+                        folder = base
                         item['local_preview'] = os.path.join(base, f'{os.path.basename(base)}.{shared.opts.samples_format}')
             base = os.path.basename(base)
-            for file in [f'{base}{mid}{ext}' for ext in exts for mid in ['.thumb.', '.', '.preview.']]:
-                if file in all_previews_fn:
-                    file_idx = all_previews_fn[os.path.basename(file)]
-                    if '.thumb.' not in file:
-                        self._queue_missing_thumb(all_previews[file_idx])
-                    item['preview'] = self.link_preview(all_previews[file_idx])
-                    break
+            own_previews = {os.path.basename(fn): fn for fn in files_cache.list_files(folder, ext_filter=exts, recursive=False)} if folder is not None else {}
+            names = [f'{base}{mid}{ext}' for ext in exts for mid in ['.thumb.', '.', '.preview.']]
+            file = next((previews[name] for previews in (own_previews, all_previews) for name in names if name in previews), None)
+            if file is not None:
+                if '.thumb.' not in os.path.basename(file):
+                    self._queue_missing_thumb(file)
+                item['preview'] = self.link_preview(file)
             if item.get('preview', None) is None or 'missing.png' in item.get('preview', ''):
                 found = preview_map.get(base, None)
                 if found is not None:
@@ -780,6 +780,18 @@ def get_pages(title: str | None = None):
         except ValueError:
             pass
     return pages
+
+
+def is_broken_image(fn: str, error: Exception) -> bool:
+    """Whether the error of opening a file says that it is no image or ends too early, so that it can be removed and downloaded again. The image can be good after any other error: too large, too much text in it, in use, no decoder for it, or still being written."""
+    if not isinstance(error, (OSError, SyntaxError)) or getattr(error, 'errno', None) is not None or os.path.splitext(fn)[1].lower() not in Image.registered_extensions():
+        return False
+    return time.time() - os.path.getmtime(fn) > 600
+
+
+def is_app_file(fn: str) -> bool:
+    """Whether a picture is part of the app, as the ones of the reference models are: an update puts it back."""
+    return os.path.abspath(fn).startswith(tuple(os.path.abspath(folder) + os.sep for folder in (paths.reference_path, 'ui')))
 
 
 def has_embedded_preview(item: SimpleNamespace) -> bool:
@@ -1025,12 +1037,16 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 log.debug(f'Networks: clone pages tab={tabname} {e}')
 
     def preview_files(item):
-        fn = os.path.splitext(item.filename)[0]
-        return [file for file in [f'{fn}{mid}{ext}' for ext in IMAGE_EXTENSIONS for mid in ['.thumb', '.preview', '']] if os.path.isfile(file)]
+        names = dict.fromkeys(os.path.splitext(fn)[0] for fn in (item.filename, getattr(item, 'local_preview', None)) if fn) # a model that is a folder has its picture in there
+        files = [f'{name}{mid}{ext}' for name in names for ext in IMAGE_EXTENSIONS for mid in ['.thumb', '.preview', '']]
+        return [file for file in files if os.path.isfile(file) and not is_app_file(file)]
 
     def fn_save_img(item):
         if getattr(item, 'local_preview', None) is None:
             return 'ui/assets/missing.png'
+        if is_app_file(item.local_preview):
+            log.warning(f'Network save image: item="{item.name}" filename="{item.local_preview}" is part of the app')
+            return gr.update()
         images = []
         if ui.gallery is not None:
             images = list(ui.gallery.temp_files) # gallery cannot be used as input component so looking at most recently registered temp files
@@ -1072,6 +1088,9 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             clear_extra_network_caches()
             log.debug(f'Network delete image: item="{item.name}" filename="{item.filename}"')
             return 'ui/assets/missing.png'
+        if is_type(item, 'Style') and isinstance(shared.prompt_styles.read_style(item.name, item.filename)[0], list):
+            log.warning(f'Network delete image: item="{item.name}" filename="{item.filename}" holds more styles with this image')
+            return gr.update()
         for file in preview_files(item):
             os.remove(file)
             log.debug(f'Network delete image: item="{item.name}" filename="{file}"')

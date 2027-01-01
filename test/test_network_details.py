@@ -577,6 +577,62 @@ class TestDetailsPanel(unittest.TestCase):
             page.press('details_delete_style')
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
 
+    def test_picture_of_a_file_with_many_styles_stays(self):
+        self.write('styles/many.json', [{'name': 'first'}, {'name': 'last'}])
+        self.files('styles/many.jpg')
+        page = self.browser()
+        for name in ('first', 'last'):
+            page.open('Style', name)
+            page.press('details_delete_img')
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
+
+    def test_picture_of_a_model_that_is_a_folder(self):
+        models = {'maker/one': 'models--maker--one/snapshots/123', 'two': 'two'}
+        pictures = {'maker/one': 'models--maker--one/maker--one', 'two': 'two/two'}
+        for folder in models.values():
+            os.makedirs(os.path.join(self.folder, 'hub', folder))
+        app = os.path.abspath(paths.reference_path)
+        names = [name for name in os.listdir(app) if name.endswith('.jpg')]
+        self.files('result.png')
+
+        def listed():
+            return [{'type': 'Model', 'name': name, 'filename': os.path.join(self.folder, 'hub', folder), 'description': '', 'metadata': {}} for name, folder in models.items()]
+
+        with patch.object(shared, 'extra_networks', [Listed(listed)]), patch.dict(shared.opts.data, diffusers_dir=os.path.join(self.folder, 'hub'), samples_format='jpg'), patch.object(ui_extra_networks, 'preview_map', {}):
+            page = self.browser()
+            network = ui_extra_networks.get_pages('Model')[0]
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            for name, picture in pictures.items():
+                with self.subTest(name=name):
+                    fn = os.path.join(self.folder, 'hub', picture)
+                    self.files(f'hub/{picture}.thumb.jpg') # of the one before
+                    page.open('Model', name)
+                    page.press('details_save_img')
+                    self.assertEqual([os.path.exists(fn + ext) for ext in ('.jpg', '.thumb.jpg')], [True, False])
+                    card = next(item for item in network.list_items() if item['name'] == name)
+                    self.assertIn(os.path.basename(fn) + '.jpg', card['preview'])
+                    self.assertIn('hub', card['preview'])
+                    page.press('details_delete_img')
+                    self.assertFalse(os.path.exists(fn + '.jpg'))
+        self.assertEqual([name for name in os.listdir(app) if name.endswith('.jpg')], names)
+
+    def test_picture_of_a_reference_model_stays(self):
+        app = os.path.join(self.folder, 'app')
+        os.makedirs(app)
+        self.files('app/one.jpg', 'result.png')
+        with open(os.path.join(app, 'one.jpg'), 'rb') as f:
+            before = f.read()
+        item = {'type': 'Model', 'name': 'one', 'filename': os.path.join(app, 'one'), 'local_preview': os.path.join(app, 'one.jpg'), 'description': '', 'metadata': {}}
+        with patch.object(shared, 'extra_networks', [Listed(lambda: [dict(item)])]), patch.object(paths, 'reference_path', app):
+            page = self.browser()
+            self.ui.gallery = SimpleNamespace(temp_files={os.path.join(self.folder, 'result.png')})
+            page.open('Model', 'one')
+            page.press('details_save_img')
+            page.press('details_delete_img')
+        with open(os.path.join(app, 'one.jpg'), 'rb') as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(os.listdir(app), ['one.jpg'])
+
     def test_picture_of_a_style_goes_where_it_is_shown(self):
         old = f'data:image/png;base64,{base64.b64encode(b"old").decode()}'
         self.write('styles/plain.json', {'name': 'plain'})
