@@ -308,7 +308,6 @@ class TestDetailsPanel(unittest.TestCase):
     def quick_save(self, page, name, prompt):
         with patch.object(processing_info, 'args', {'Prompt': prompt}), patch.object(processing_info, 'infotext', 'text'):
             page.press('quicksave', name)
-        shared.prompt_styles.reload()
 
     def test_quick_save_makes_one_style_for_each_name(self):
         page = self.browser()
@@ -328,6 +327,13 @@ class TestDetailsPanel(unittest.TestCase):
         self.quick_save(page, 'two', 'new')
         self.quick_save(page, 'mine', 'of mine') # the name of the file is no name of a style
         self.assertEqual({name: (style.prompt, style.extra) for name, style in shared.prompt_styles.styles.items()}, {'one': ('prompt one', ''), 'two': ('new', ''), 'mine': ('of mine', '')})
+
+    def test_quick_save_while_the_styles_are_hidden(self):
+        with patch.dict(shared.opts.data, extra_networks=['Lora']):
+            page = self.browser()
+            for prompt in ('first', 'second'):
+                self.quick_save(page, 'foo', prompt)
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {'foo': 'second'})
 
     def test_details_of_a_wildcard_show_and_save_its_lines(self):
         os.makedirs(os.path.join(self.folder, 'wild', 'color'))

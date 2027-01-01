@@ -1298,6 +1298,8 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             log.debug(f'Networks type=style quicksave style: item="{name}" filename="{fn}" prompt="{prompt}"')
         else:
             log.warning(f'Networks type=style quicksave model: item="{name}" filename="{fn}" prompt is empty')
+        if all(page.title != 'Style' for page in get_pages()): # the styles are read again with their page, which can be hidden
+            shared.prompt_styles.reload()
         return ui_refresh_click('Style')
 
     def ui_sort_cards(sort_order):
