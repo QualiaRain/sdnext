@@ -17,6 +17,7 @@ Covers:
   pipeline, and a later batch that fails after the first: 200 with the first batch and the error
 - v1 ``txt2img`` and ``img2img`` when the selected model cannot load, with a loadable txt2img control
 - ``video_run.run`` with a failing and an interrupted pipeline, and with an interpolation that fails once
+- the FramePack worker with an interpolation that fails and with a stop
 - an on-demand component returned to cpu when the pass raises inside its entry point
 
 No running server required.
@@ -51,6 +52,7 @@ finally:
 installer.add_args(modules.cmd_args.parser)
 modules.cmd_args.parsed, _ = modules.cmd_args.parser.parse_known_args([])
 
+import numpy as np                                                   # pylint: disable=wrong-import-position
 import torch                                                         # pylint: disable=wrong-import-position
 import diffusers                                                     # pylint: disable=wrong-import-position
 from diffusers.utils.accelerate_utils import apply_forward_hook      # pylint: disable=wrong-import-position
@@ -502,6 +504,64 @@ def test_video_keeps_its_length_when_an_interpolation_fails():
     return True
 
 
+def framepack_length(failing: bool = False, stopped: bool = False) -> list:
+    """Frames and rate of a FramePack video, with an interpolation that fails or a stop in its second section."""
+    from modules import rife, sd_models
+    from modules.framepack import framepack_worker, framepack_vae, framepack_hijack
+    from modules.framepack.pipeline import hunyuan, k_diffusion_hunyuan
+    saved, sections = [], []
+
+    def sample(**kwargs):  # pylint: disable=unused-argument
+        sections.append(1)
+        if stopped and len(sections) > 1:
+            raise AssertionError('Interrupted...')  # as the step callback does
+        return torch.zeros(1, 16, 9, 2, 2)
+
+    def interpolate(x, count=2, scale=1.0):  # pylint: disable=unused-argument
+        if failing:
+            raise RuntimeError('stub interpolation failure')
+        return [frame.unsqueeze(0) for frame in x for _ in range(count)]
+
+    def save(pixels, mp4_fps, **kwargs):  # pylint: disable=unused-argument
+        saved.append((pixels.shape[2], mp4_fps))
+        return pixels.shape[2], None, None
+
+    encoder = type('Encoder', (), {'device': 'cpu', 'dtype': torch.float32, '__call__': lambda self, **kwargs: SimpleNamespace(last_hidden_state=torch.zeros(1, 1, 4))})()
+    processor = SimpleNamespace(preprocess=lambda **kwargs: SimpleNamespace(to=lambda **kwargs: {}))
+    shared.sd_model = SimpleNamespace(text_encoder=None, text_encoder_2=None, tokenizer=None, tokenizer_2=None, feature_extractor=processor, image_processor=encoder, transformer=SimpleNamespace(initialize_teacache=lambda **kwargs: None))
+    queue = SimpleNamespace(top=lambda: None, push=lambda x: None)
+    frame = np.zeros((16, 16, 3), dtype=np.uint8)
+    with (
+        patch.object(framepack_worker, 'stream', SimpleNamespace(input_queue=queue, output_queue=queue)),
+        patch.object(framepack_worker, 'save_video', save),
+        patch.object(framepack_vae, 'vae_encode', lambda image: torch.zeros(1, 16, 1, 2, 2)),
+        patch.object(framepack_vae, 'vae_decode', lambda latents, *args, **kwargs: torch.zeros(1, 3, latents.shape[2] * 4 - 3, 16, 16)),
+        patch.object(framepack_hijack, 'set_prompt_template', lambda *args: None),
+        patch.object(hunyuan, 'encode_prompt_conds', lambda *args: (torch.zeros(1, 8, 4), torch.zeros(1, 4))),
+        patch.object(k_diffusion_hunyuan, 'sample_hunyuan', sample),
+        patch.object(rife, 'interpolate_nchw', interpolate),
+        patch.multiple(sd_models, apply_balanced_offload=lambda *args, **kwargs: None, offload_ondemand=lambda *args, **kwargs: None, move_model=lambda *args, **kwargs: None),
+    ):
+        framepack_worker.worker(
+            frame, None, 1.0, 0.0, 1.0, ['a cat'] * 2, '', None, True, 'a cat', 7, 5, 9, 2, 1.0, 10.0, 0.0, 3.0, False, False, False,
+            mp4_fps=30, mp4_codec='libx264', mp4_sf=False, mp4_video=True, mp4_frames=False, mp4_thumb=False, mp4_opt='', mp4_ext='mp4', mp4_interpolate=1,
+            mp4_scale=1.0, mp4_upscaler='', vae_type='Full', variant='Bi-Directional',
+        )
+    return saved
+
+
+def test_framepack_keeps_its_length_without_the_added_frames():
+    out = framepack_length()
+    assert len(out) == 1, f'saved: {out}'
+    frames = out[0][0] // 2
+    assert out == [(2 * frames, 30)], f'interpolated: {out}'
+    out = framepack_length(failing=True)
+    assert out == [(frames, 15)], f'failed interpolation: {out}'
+    out = framepack_length(stopped=True)
+    assert len(out) == 1 and out[0][0] < frames and out[0][1] == 15, f'stopped: {out}'
+    return True
+
+
 def run_all():
     log.warning('=== Processing failure ===')
     cat = category('state')
@@ -543,6 +603,7 @@ def run_all():
         test_video_failed_pass_with_a_preview_answers_500,
         test_video_user_interrupt_answers_499,
         test_video_keeps_its_length_when_an_interpolation_fails,
+        test_framepack_keeps_its_length_without_the_added_frames,
     ]:
         run_test(cat, fn)
 

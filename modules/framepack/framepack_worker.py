@@ -212,6 +212,7 @@ def worker(
     try:
         with devices.inference_context(), pbar:
             t0 = time.time()
+            save_fps = mp4_fps / (mp4_interpolate + 1) if mp4_interpolate > 0 else mp4_fps # the rate of the frames that are generated: interpolation adds the others
 
             height, width, _C = input_image.shape
             start_latent, end_latent = latents_encode(input_image, end_image)
@@ -342,7 +343,10 @@ def worker(
                 # history_pixels is 5-D (N,C,T,H,W) in [-1,1]; RIFE needs 4-D (T,C,H,W) in [0,1]
                 x = history_pixels.squeeze(0).permute(1, 0, 2, 3)
                 x = (x.clamp(-1., 1.) + 1.0) * 0.5
+                generated = x.shape[0]
                 x = apply_video_interpolation(None, x, count=mp4_interpolate)
+                if x.shape[0] > generated: # an interpolation that failed added no frames
+                    save_fps = mp4_fps
                 x = x * 2.0 - 1.0
                 history_pixels = x.permute(1, 0, 2, 3).unsqueeze(0)
 
@@ -351,7 +355,7 @@ def worker(
                 pixels=history_pixels,
                 audio=None,
                 binary=None,
-                mp4_fps=mp4_fps,
+                mp4_fps=save_fps,
                 mp4_codec=mp4_codec,
                 mp4_opt=mp4_opt,
                 mp4_ext=mp4_ext,
@@ -378,7 +382,7 @@ def worker(
                 pixels=history_pixels,
                 audio=None,
                 binary=None,
-                mp4_fps=mp4_fps,
+                mp4_fps=save_fps,
                 mp4_codec=mp4_codec,
                 mp4_opt=mp4_opt,
                 mp4_ext=mp4_ext,
