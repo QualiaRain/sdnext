@@ -27,6 +27,7 @@ Usage:
 """
 
 import os
+import re
 import sys
 import time
 import shutil
@@ -447,6 +448,47 @@ def test_v1_txt2img_later_batch_failure_keeps_the_first_batch():
     return True
 
 
+def control_files(mode: str | None = None) -> tuple:
+    """Result of a control run on two files, the second of them with a pipeline of this mode."""
+    from modules import scripts_manager, sd_samplers
+    from modules.control import run
+    sd_samplers.list_samplers()
+    shared.sd_model = StubPipeline(None, False)
+    runner, passes = ApiRunner(), []
+    process = run.control_process
+
+    def control_process(*args):
+        passes.append(1)
+        args[0].extra_generation_params['File'] = len(passes)
+        if len(passes) > 1:
+            shared.sd_model.mode = mode
+        return process(*args)
+
+    files_in = [os.path.join(work_dir, name) for name in ('first.png', 'second.png')]
+    for filename, color in zip(files_in, ((0, 255, 0), (0, 0, 255)), strict=True):
+        Image.new('RGB', (64, 64), color).save(filename)
+    jobid = state.begin('Control', api=True)
+    try:
+        with patch.object(scripts_manager, 'scripts_control', runner), patch.object(run, 'control_process', control_process):
+            return list(run.control_run(inputs=files_in, prompt='stub', steps=4, seed=1, sampler_index=0, width_before=64, height_before=64, denoising_strength=0.5))[-1]
+    finally:
+        state.end(jobid)
+
+
+def file_number(text: str) -> str:
+    return re.search(r'File\W+(?:b>)?\W*(\d)', text).group(1)
+
+
+def test_control_files_report_the_text_of_each_image():
+    images, _preview, info_html, _filename, texts = control_files()
+    assert len(images) == 2 and [file_number(text) for text in texts] == ['1', '2'], f'images={len(images)} texts={texts}'
+    assert file_number(info_html) == '1', f'shown with the first image: {info_html}'
+    images, _preview, info_html, _filename, texts = control_files('fail')
+    assert len(images) == 1 and [file_number(text) for text in texts] == ['1'], f'second failed: images={len(images)} texts={texts}'
+    assert 'stub pipeline failure' in info_html and file_number(info_html) == '1', f'second failed: {info_html}'
+    return True
+
+
 def test_v1_control_later_batch_failure_keeps_the_first_batch():
     """Red before the error field: 200 with the first batch and nothing saying the second failed."""
     out = call_v1('control', 'fail-second', n_iter=2)
@@ -595,6 +637,7 @@ def run_all():
         test_v1_txt2img_user_interrupt_answers_200_with_the_preview,
         test_v1_txt2img_later_batch_failure_keeps_the_first_batch,
         test_v1_control_later_batch_failure_keeps_the_first_batch,
+        test_control_files_report_the_text_of_each_image,
     ]:
         run_test(cat, fn)
     cat = category('video')

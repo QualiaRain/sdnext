@@ -999,7 +999,9 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
                             log.error(f'Control: ended after a failed pass outputs={len(output_images)} error="{shared.state.error}"')
                             frame = None
                             break
-                        output, info_txt = processed.images, processed.infotexts
+                        output = processed.images
+                        if video_frames is None or len(info_txt) == 0: # of every input file, the first one shown is first; the frames of a video input repeat the text of the first
+                            info_txt += processed.infotexts
                         first_image = getattr(processed, 'index_of_first_image', 0) # a grid returned ahead of the images is not a video frame
                         del processed
 
