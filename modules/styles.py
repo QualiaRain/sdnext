@@ -537,7 +537,7 @@ class StyleDatabase:
 
     def style_name(self, style: dict, fn: str, prefix: str | None = None) -> str:
         """the name a style is listed by: its own one below the folder of its file"""
-        name = re.sub(r'[\t\r\n]', '', style.get('name', os.path.splitext(os.path.basename(fn))[0])).strip()
+        name = re.sub(r'[\t\r\n]', '', as_text(style.get('name')) or os.path.splitext(os.path.basename(fn))[0]).strip()
         return os.path.join(prefix if prefix is not None else os.path.dirname(os.path.relpath(fn, self.path)), name)
 
     def new_style(self, name: str) -> tuple[str, str]:

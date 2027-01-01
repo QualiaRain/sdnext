@@ -579,6 +579,17 @@ class TestDetailsPanel(unittest.TestCase):
             page.press('details_delete_style')
         self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'styles'))), ['many.jpg', 'many.json'])
 
+    def test_style_without_a_name_is_listed_by_its_file(self):
+        """The other styles of the file are listed and can be changed."""
+        self.write('styles/many.json', [{'name': 'first'}, {'name': None, 'prompt': 'no name'}, {'name': 15, 'prompt': 'a number'}, {'name': 'last'}])
+        page = self.browser()
+        self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {'first': '', 'many': 'no name', '15': 'a number', 'last': ''})
+        for name in ('first', 'many', '15', 'last'):
+            page.open('Style', name)
+            page.values[page.text('Network prompt')] = f'new {name}'
+            page.press('details_save_style')
+        self.assertEqual([style['prompt'] for style in self.read('styles/many.json')], ['new first', 'new many', 'new 15', 'new last'])
+
     def test_picture_of_a_file_with_many_styles_stays(self):
         self.write('styles/many.json', [{'name': 'first'}, {'name': 'last'}])
         self.files('styles/many.jpg')
