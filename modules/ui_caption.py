@@ -527,5 +527,5 @@ def create_ui():
     default_caption_type.change(fn=update_default_caption_type, inputs=[default_caption_type], outputs=[], show_progress=False)
 
     for tabname, button in copy_caption_buttons.items():
-        generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_text_component=prompt, source_image_component=image,))
+        generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_text_component=prompt, source_image_component=image, last_params=False))
     generation_parameters_copypaste.add_paste_fields("caption", image, None)

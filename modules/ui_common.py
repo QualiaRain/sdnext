@@ -470,12 +470,12 @@ def create_output_panel(tabname, preview=True, prompt=None, height=None, transfe
                     outputs=[html_info_formatted],
                 )
 
-                source_text = dict(source_text_component=prompt or generation_info)
+                source_text = dict(source_text_component=prompt or generation_info, last_params=tabname not in ('gallery', 'extras')) # these two show images of anywhere
                 if images_info is None:
                     images_info, shown_info, update_info, more_info = generation_info, html_info, update_generation_info, []
                 else: # the process tab: its generation_info is the plain text of the image shown, which can be an input image that was added after the results
                     shown_info, update_info, more_info = generation_info, update_shown_text, [source_info]
-                    source_text = dict(source_text_component=[images_info, generation_info], source_text_js='extract_text_from_process')
+                    source_text.update(source_text_component=[images_info, generation_info], source_text_js='extract_text_from_process')
                 result_field = result_info or html_info_formatted
                 generation_info_dict = dict(fn=update_info, show_progress='hidden',
                     _js="(x, y, z, i, ...args) => [x, y, selected_gallery_index(), i, ...args]", # triggered on gallery change from js

@@ -23,11 +23,12 @@ param_aliases: dict[str, str] = {}
 
 
 class ParamBinding:
-    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False, source_image_js: str | None = None, source_text_js: str | None = None):
+    def __init__(self, paste_button, tabname: str, source_text_component=None, source_image_component=None, source_tabname=None, override_settings_component=None, paste_field_names=None, skip_image: bool = False, only_prompt: bool = False, source_image_js: str | None = None, source_text_js: str | None = None, last_params: bool = True):
         self.paste_button = paste_button
         self.tabname = tabname
         self.source_text_component = source_text_component # or a list, whose last one source_text_js replaces with the text to send
         self.source_text_js = source_text_js
+        self.last_params = last_params # an empty text stands for the one of the last generation: not for an image that can be of anywhere, which has no text then
         self.source_image_component = source_image_component # or a list, from which source_image_js picks: a gallery, an image and what else it reads
         self.source_image_js = source_image_js
         self.source_tabname = source_tabname
@@ -233,7 +234,7 @@ def connect_paste_params_buttons():
         if binding.only_prompt and fields is not None:
             text_fields = [(component, key) for component, key in fields if key in ('Prompt', 'Negative prompt')]
         if binding.source_text_component is not None and text_fields is not None:
-            connect_paste(binding.paste_button, text_fields, binding.source_text_component, override_settings_component, binding.tabname, binding.source_text_js)
+            connect_paste(binding.paste_button, text_fields, binding.source_text_component, override_settings_component, binding.tabname, binding.source_text_js, binding.last_params)
         if binding.source_tabname is not None and fields is not None and binding.source_tabname in paste_fields:
             if binding.only_prompt:
                 paste_field_names = ['Prompt', 'Negative prompt']
@@ -323,12 +324,14 @@ def paste_styles_once(params, keys):
     params.update(stripped)
 
 
-def connect_paste(button, local_paste_fields, input_comp, override_settings_component, tabname, input_js=None):
+def connect_paste(button, local_paste_fields, input_comp, override_settings_component, tabname, input_js=None, last_params=True):
 
     def paste_func(*texts):
         from modules.paths import params_path
         prompt = texts[-1]
         if prompt is None or len(prompt.strip()) == 0:
+            if not last_params:
+                return [gr.update()] * len(local_paste_fields)
             if os.path.exists(params_path):
                 with open(params_path, encoding="utf8") as file:
                     prompt = file.read()

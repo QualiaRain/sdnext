@@ -94,7 +94,7 @@ def create_ui():
                 copy_process_buttons = generation_parameters_copypaste.create_buttons(["txt2img", "img2img", "control", "caption"])
 
         for tabname, button in copy_process_buttons.items():
-            generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_text_component=generation_info, source_image_component=[result_images, extras_image, images_info, generation_info], source_image_js='extract_image_from_process'))
+            generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_text_component=generation_info, source_image_component=[result_images, extras_image, images_info, generation_info], source_image_js='extract_image_from_process', last_params=False))
         generation_parameters_copypaste.add_paste_fields("extras", extras_image, None)
 
     job_id = gr.Textbox(value='none', visible=False)

@@ -214,6 +214,23 @@ class TestGradioInputFiles(unittest.TestCase):
         self.assertEqual(ui_common.update_shown_text(images_info, texts['result'], 0, [], source_info), (texts['input'], ui_common.infotext_to_html(texts['input'])))
         self.assertEqual(ui_common.update_shown_text(images_info, texts['result'], 0, [], ''), ('', ''))
 
+    def test_image_without_a_text_is_sent_without_one(self):
+        # the text of the last generation went to the other tab with an image of anywhere, in place of the prompt typed there
+        from modules import generation_parameters_copypaste as copypaste, paths  # pylint: disable=import-outside-toplevel
+        params = self.outside / 'params.txt'
+        params.write_text('of the last generation\nSteps: 30, Seed: 777, App: SD.Next', encoding='utf8')
+        fields = [(SimpleNamespace(value='', elem_id='txt2img_prompt'), 'Prompt'), (SimpleNamespace(value=1, elem_id='txt2img_seed'), 'Seed')]
+        for last_params, text, expected in (
+            (True, '', ['of the last generation', 777]),
+            (False, '', [None, None]),
+            (False, None, [None, None]),
+            (False, 'of the image\nSteps: 4, Seed: 5, App: SD.Next', ['of the image', 5]),
+        ):
+            with self.subTest(last_params=last_params, text=text), patch.object(paths, 'params_path', str(params)):
+                clicks = []
+                copypaste.connect_paste(SimpleNamespace(click=lambda fn=None, clicks=clicks, **kwargs: clicks.append(fn)), list(fields), None, None, 'txt2img', last_params=last_params)
+                self.assertEqual([update.get('value') for update in clicks[0]('first', text)], expected)
+
     def test_sent_image_is_the_result_or_the_input(self):
         # the page picks one of the two: after a batch the process tab had no input image, and sent none
         name = str(self.outside / 'result.png')
