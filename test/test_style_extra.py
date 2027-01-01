@@ -15,7 +15,7 @@ cmd_args.parse_args()
 installer.add_args(cmd_args.parser)
 cmd_args.parsed, _ = cmd_args.parser.parse_known_args([])
 
-from modules import modelloader, sd_checkpoint, shared, styles  # pylint: disable=wrong-import-position
+from modules import model_te, modelloader, sd_checkpoint, sd_unet, shared, styles  # pylint: disable=wrong-import-position
 from modules.processing_class import StableDiffusionProcessingTxt2Img  # pylint: disable=wrong-import-position
 
 
@@ -145,6 +145,25 @@ class TestStyleExtra(unittest.TestCase):
                 self.assertEqual({k: shared.opts.data[k] for k in before}, before)
                 self.assertEqual((p.steps, p.cfg_scale, p.width, p.schedulers_shift, p.seed), (20, 7.0, 512, None, 12))
 
+    def test_option_takes_only_what_it_offers(self):
+        """Any other value can be html for the page or a repository whose code is run, and it would stay set."""
+        html = '"cover\'><img src=x onerror=alert(1)>"'
+        values = {
+            'extra_networks_card_fit': ('cover', {'contain': 'contain', 'FILL': 'fill'}, [html, 'other']),
+            'sd_text_encoder': ('Default', {'mine': 'mine', 'None': 'None'}, ['other/repo', html]),
+            'sd_unet': ('Default', {'mine': 'mine', 'None': 'None'}, ['other/repo', html]),
+            'sd_vae': ('Automatic', {'mine.safetensors': 'mine.safetensors', 'mine': 'mine', 'default': 'Default', 'None': 'None'}, ['other', html]),
+            'sdp_options': (['Math'], {'"Flash, Memory"': ['Flash', 'Memory'], '[Flash]': ['Flash']}, ['"Flash, other"', html]),
+            'caption_vlm_prompt': ('before', {'"describe the dog"': 'describe the dog'}, []), # takes a text of its own
+        }
+        for k, (before, taken, left_out) in values.items():
+            for text, value in [*taken.items(), *[(text, before) for text in left_out]]:
+                with self.subTest(option=k, text=text), patch.dict(shared.opts.data, {k: before}), patch.dict(model_te.te_dict, {'mine': 'te'}), patch.dict(sd_unet.unet_dict, {'mine': 'unet'}), patch.dict(styles.sd_vae.vae_dict, {'mine.safetensors': 'vae'}), \
+                     patch.object(styles.sd_vae, 'reload_vae_weights'):
+                    p = StableDiffusionProcessingTxt2Img(prompt='x')
+                    styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {k}: {text}'))
+                    self.assertEqual((shared.opts.data[k], p.steps), (value, 30))
+
     def test_image_format_is_one_that_can_be_saved(self):
         for field in ('samples_format', 'grid_format'):
             for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('png/../../a.html', None)):
@@ -200,7 +219,7 @@ class TestStyleExtra(unittest.TestCase):
     def test_refiner_can_be_turned_off(self):
         p = StableDiffusionProcessingTxt2Img(prompt='x')
         with patch.dict(shared.opts.data, sd_model_refiner='before'):
-            styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: 30, sd_model_refiner: None'))
+            styles.apply_styles_to_extra(p, styles.Style('test', extra='Steps: 30, sd_model_refiner: none'))
             self.assertEqual(shared.opts.data['sd_model_refiner'], 'None')
 
 

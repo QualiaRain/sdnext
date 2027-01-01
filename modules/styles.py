@@ -319,6 +319,28 @@ def finite(value):
     return value
 
 
+def option_choices(name: str) -> list:
+    """what an option offers, empty for one that takes any value or that a style leaves alone"""
+    args = getattr(shared.opts.data_labels.get(name, None), 'component_args', None)
+    if args is None or is_restricted_option(name):
+        return []
+    try:
+        args = args() if callable(args) else args
+    except Exception: # a list that is made with the ui
+        return []
+    return args.get('choices', None) or []
+
+
+def is_listed(name: str, value) -> bool:
+    """whether the option offers the value: any other one can be html for the page or a repository whose code its loader runs"""
+    choices = option_choices(name)
+    if len(choices) == 0 or (shared.opts.data_labels[name].component.__name__ == 'DropdownEditable' and name != 'sd_text_encoder'): # also takes a text of its own
+        return True
+    if name in ('sd_vae', 'sd_unet', 'sd_unet_secondary', 'sd_text_encoder') and (value == 'None' or (name == 'sd_vae' and sd_vae.find_vae_by_name(value) is not None)): # the text of an image names a vae without its extension
+        return True
+    return all(item in choices for item in (value if isinstance(value, list) else [value]))
+
+
 def is_image_format(name: str) -> bool:
     """whether images can be saved in the format: any other name becomes the ending of a jpg, and one named html is opened as a page"""
     from PIL import Image
@@ -388,9 +410,7 @@ def apply_styles_to_extra(p, style: Style):
             continue
         if k == 'sd_vae' and v in vae_types and (v == 'TAESD' or v not in sd_vae.vae_dict): # what an image decoded another way records as its vae: a decode type and not a vae name, set as an override of this value sets it; a vae file with one of the other names is selected, as before
             k, v = 'vae_type', vae_types[v]
-        component_args = getattr(shared.opts.data_labels.get(k, None), 'component_args', None)
-        choices = component_args.get('choices', []) if isinstance(component_args, dict) else []
-        if isinstance(v, str) and v not in choices: # a fixed choice written in another case
+        if isinstance(v, str) and v not in (choices := option_choices(k)): # a choice written in another case
             v = next((choice for choice in choices if isinstance(choice, str) and choice.lower() == v.lower()), v)
         is_bool_text = isinstance(v, str) and v.lower() in ('true', 'false')
         if hasattr(p, k):
@@ -443,6 +463,8 @@ def apply_styles_to_extra(p, style: Style):
         elif shared.opts.data_labels.get(k, None) is not None:
             try:
                 v = option_value(k, v) # also a model name such as 1.5, which is read as a number
+                if k not in ('sd_model_checkpoint', 'sd_model_refiner') and not is_listed(k, v): # a model is checked above, as it has more names than the one in the list
+                    raise ValueError(f'not a choice: {v}')
             except (OverflowError, TypeError, ValueError) as e: # it would stay set
                 log.warning(f'Apply style: name="{style.name}" option={k} {e}')
                 skipped.append(f'{k}={v}')

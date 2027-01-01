@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from html import escape
 from html.parser import HTMLParser
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -378,6 +379,18 @@ class TestDetailsPanel(unittest.TestCase):
                 cards = Cards()
                 cards.feed(html)
                 self.assertEqual((cards.ids, sorted(cards.files)), ([f'{tab}_lora_subdirs', f'{tab}_lora_cards'], files))
+
+    def test_fit_of_the_cards_is_no_markup(self):
+        """A style of an earlier version could set this option to any text, which is saved with the settings."""
+        value = 'cover\'><img src=x onerror="alert(1)">'
+        page = ui_extra_networks.ExtraNetworksPage('Test')
+        for card in (ui_extra_networks.card_full, ui_extra_networks.card_list):
+            page.card = card
+            with patch.dict(shared.opts.data, extra_networks_card_fit=value):
+                text = page.create_html({'name': 'one', 'filename': 'one.safetensors'}, 'txt2img')
+            self.assertIn("data-name='one'", text)
+            self.assertNotIn('<img src=x', text)
+            self.assertEqual(escape(value, quote=True) in text, card is ui_extra_networks.card_full)
 
     def test_details_of_a_wildcard_show_and_save_its_lines(self):
         os.makedirs(os.path.join(self.folder, 'wild', 'color'))

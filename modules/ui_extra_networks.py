@@ -554,7 +554,7 @@ class ExtraNetworksPage:
                 "preview": html.escape(item.get('preview', None) or self.link_preview('ui/assets/missing.png')),
                 "width": 'var(--card-size)',
                 "height": 'var(--card-size)' if shared.opts.extra_networks_card_square else 'auto',
-                "fit": shared.opts.extra_networks_card_fit,
+                "fit": html.escape(str(shared.opts.extra_networks_card_fit), quote=True),
                 "prompt": item.get("prompt", None),
                 "search": html.escape(str(item.get("search_term", "")), quote=True),
                 "description": item.get("description") or "",
