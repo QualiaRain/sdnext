@@ -14,37 +14,35 @@ def submit_info(image, images_info='', img_index=0, gallery=None):
     return ui_common.infotext_to_html(text), info, text, geninfo
 
 
-def submit_video(video):
-    if not video or not isinstance(video, str) or not os.path.isfile(video):
-        return '', '', ''
+def submit_video(video, images_info='', img_index=0, gallery=None, source_info=''):
+    if not video or not isinstance(video, str) or not os.path.isfile(video): # was removed: the results and the input image stay
+        text = ui_common.update_shown_text(images_info, '', img_index, gallery, source_info)[0]
+        return ui_common.infotext_to_html(text), '', text
     from html import escape
     from modules.video import get_video_info, get_video_metadata
     info = get_video_info(video)
     metadata = get_video_metadata(video)
     if metadata:
         info['metadata'] = metadata
-    text = ''
-    html = ''
     html = [f'<b>{k}</b>: {escape(str(v))}' for k, v in info.items()] # the metadata is whatever the maker of the file wrote
     html = '<br>'.join(html)
-    text = [f'{k}: {v}' for k, v in info.items()]
-    text = ', '.join(text)
+    text = next((v for k, v in metadata.items() if k.lower() == 'comment'), '') # the generation text of a video made here
     return html, '', text
 
 
 def submit_process(job_id, tab_index, extras_image, image_batch, extras_batch_input_dir, extras_batch_output_dir, extras_video, show_extras_results, save_output, *script_inputs): # pylint: disable=unused-argument
     from modules.ui_common import infotext_to_html
-    result_images, result_video, geninfo, _js_info = postprocessing.run_postprocessing(tab_index, extras_image, image_batch, extras_batch_input_dir, extras_batch_output_dir, extras_video, show_extras_results, *script_inputs, save_output=save_output)
+    result_images, result_video, geninfo, params = postprocessing.run_postprocessing(tab_index, extras_image, image_batch, extras_batch_input_dir, extras_batch_output_dir, extras_video, show_extras_results, *script_inputs, save_output=save_output)
 
     gr_result_image = gr.update(value=result_images, visible=tab_index != 3)
     gr_result_video = gr.update(value=result_video, visible=tab_index == 3)
     if tab_index == 3 and result_video is None: # geninfo holds the failure reason, which is not infotext
         from html import escape
-        return gr_result_image, gr_result_video, geninfo, f'<p><b>Error:</b> {escape(geninfo)}</p>', '', ''
+        return gr_result_image, gr_result_video, '', f'<p><b>Error:</b> {escape(geninfo)}</p>', '', ''
     infos = [image.info.get('postprocessing', '') for image in result_images]
     if len(infos) > 0: # else the text of a video, of an error or of images that are not shown
         geninfo = infos[0]
-    text = geninfo if len(infos) > 0 or tab_index == 3 else '' # without results the input image is the one to send
+    text = geninfo if len(infos) > 0 or (params and tab_index != 3) else '' # an error has no params; neither it nor the properties of a video are a text to send
     return gr_result_image, gr_result_video, text, infotext_to_html(geninfo), json.dumps({'infotexts': infos}) if len(infos) > 0 else '', '' # the last one takes the time of the run
 
 
@@ -94,7 +92,7 @@ def create_ui():
                 copy_process_buttons = generation_parameters_copypaste.create_buttons(["txt2img", "img2img", "control", "caption"])
 
         for tabname, button in copy_process_buttons.items():
-            generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_text_component=generation_info, source_image_component=[result_images, extras_image, images_info, generation_info], source_image_js='extract_image_from_process', last_params=False))
+            generation_parameters_copypaste.register_paste_params_button(generation_parameters_copypaste.ParamBinding(paste_button=button, tabname=tabname, source_image_component=[result_images, extras_image, images_info, generation_info], source_image_js='extract_image_from_process', source_text_component=[result_images, extras_image, images_info, source_info, generation_info], source_text_js='extract_image_text_from_process', last_params=False))
         generation_parameters_copypaste.add_paste_fields("extras", extras_image, None)
 
     job_id = gr.Textbox(value='none', visible=False)
@@ -109,7 +107,12 @@ def create_ui():
         inputs=[extras_image, images_info, images_info, result_images],
         outputs=[html_info_formatted, exif_info, generation_info, source_info],
     )
-    extras_video.change(fn=submit_video, inputs=[extras_video], outputs=[html_info_formatted, exif_info, generation_info])
+    extras_video.change(
+        _js='(x, y, z, i, j) => [x, y, selected_gallery_index("extras"), i, j]',
+        fn=submit_video,
+        inputs=[extras_video, images_info, images_info, result_images, source_info],
+        outputs=[html_info_formatted, exif_info, generation_info],
+    )
 
     submit.click(
         _js="submit_postprocessing",

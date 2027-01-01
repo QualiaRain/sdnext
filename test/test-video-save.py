@@ -1294,19 +1294,22 @@ def test_process_tab_shows_failure_text_whole():
 
 
 def test_process_tab_shows_metadata_as_text():
-    """The info of an input video goes into the page: a title with markup in a file of someone else ran as part of it."""
+    """The info of an input video goes into the page: a title with markup in a file of someone else ran as part of it. The send buttons get its generation text."""
     if need_av():
         return need_av()
     from modules import ui_postprocessing
     title = 'my <img src=x onerror="a()"> title & more'
+    infotext = 'a cat\nNegative prompt: a dog\nSteps: 5, Seed: 7, App: SD.Next'
     with opts(image_metadata=True):
-        fn, err = call_and_catch(legacy_save, small_frames(4), 'metadata_markup.mp4', mp4_codec='libx264', metadata={'title': title})
-    assert err is None and fn, f'save returned {fn!r} raised {err!r}'
-    (shown, _exif, text), err = call_and_catch(ui_postprocessing.submit_video, fn)
-    verdict('test_process_tab_shows_metadata_as_text', 'PASS', raised=repr(err) if err else None, escaped='&lt;img src=x' in shown, text=title in text)
-    assert err is None, f'submit_video raised {err!r}'
-    assert '<img' not in shown and '&lt;img src=x' in shown and '&amp; more' in shown, f'shown {shown!r}'
-    assert title in text, f'text {text!r}'
+        for ext in ('mp4', 'mkv'):
+            for comment in (infotext, None):
+                fn, err = call_and_catch(legacy_save, small_frames(4), f'metadata_markup.{ext}', mp4_codec='libx264', metadata={'title': title, **({'comment': comment} if comment else {})})
+                assert err is None and fn, f'save returned {fn!r} raised {err!r}'
+                (shown, _exif, text), err = call_and_catch(ui_postprocessing.submit_video, fn)
+                verdict('test_process_tab_shows_metadata_as_text', 'PASS', ext=ext, raised=repr(err) if err else None, escaped='&lt;img src=x' in shown, text=text)
+                assert err is None, f'submit_video raised {err!r}'
+                assert '<img' not in shown and '&lt;img src=x' in shown and '&amp; more' in shown, f'shown {shown!r}'
+                assert text == (comment or ''), f'text {text!r}'
     return True
 
 

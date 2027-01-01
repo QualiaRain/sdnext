@@ -69,6 +69,7 @@ declare global {
     clip_gallery_urls?: (gallery: { data: string }[]) => void; // ui/ui.ts
     extract_image_from_gallery?: (gallery: { data?: string }[]) => ({ data?: string } | null)[]; // ui/ui.ts
     extract_image_from_process?: (results: { data?: string }[] | null, image: string | null, infos: string, text: string) => unknown[]; // ui/ui.ts
+    extract_image_text_from_process?: (results: { data?: string }[] | null, image: string | null, infos: string, source: string, text: string) => unknown[]; // ui/ui.ts
     extract_text_from_process?: (infos: string, text: string) => unknown[]; // ui/ui.ts
     extensions_apply?: (_extensionsDisabledList: unknown, _extensionsUpdateList: unknown, disableAll: unknown) => [string, string, unknown]; // ui/extensions.ts
     extensions_check?: (_info: unknown, _extensionsDisabledList: unknown, searchText: unknown, sortColumn: unknown) => [string, string, unknown, unknown]; // ui/extensions.ts

@@ -111,24 +111,33 @@ function send_to_kanvas(source) {
   if (window.loadFromURL && data) window.loadFromURL(data);
 }
 
-// the image that the text of the process tab belongs to: the selected result, or the image that was uploaded after it
-function extract_image_from_process(results, image, infos, text) {
-  const index = Math.max(selected_gallery_index('extras'), 0);
-  let shown = !image;
+// the text of the selected result of the process tab
+function selected_process_text(infos) {
   try {
-    shown ||= JSON.parse(infos).infotexts[index] === text;
-  } catch { /* no results */ }
-  const result = shown && results?.[index];
+    return JSON.parse(infos).infotexts[Math.max(selected_gallery_index('extras'), 0)] || '';
+  } catch { // no results
+    return '';
+  }
+}
+
+// the image that the buttons at the end of the process tab send: the selected result, or the image that was uploaded after it, whose text is shown then
+function extract_image_from_process(results, image, infos, text) {
+  const shown = !image || selected_process_text(infos) === text;
+  const result = shown && results?.[Math.max(selected_gallery_index('extras'), 0)];
   return result ? [result, null, infos, text] : [null, image, infos, text];
 }
 
-// the text of the result that the buttons below the results of the process tab send: the text shown can be the one of an image that was uploaded after it
+// the text of that image: the text shown can be the one of a video. without an image it is the one to send
+function extract_image_text_from_process(results, image, infos, source, text) {
+  const [result] = extract_image_from_process(results, image, infos, text);
+  if (result) text = selected_process_text(infos);
+  else if (image) text = source;
+  return [null, null, infos, source, text];
+}
+
+// the text of the result that the buttons below the results send: the text shown can be the one of an image that was uploaded after it
 function extract_text_from_process(infos, text) {
-  let result = null;
-  try {
-    result = JSON.parse(infos).infotexts[Math.max(selected_gallery_index('extras'), 0)];
-  } catch { /* no results */ }
-  return [infos, result || text];
+  return [infos, selected_process_text(infos) || text];
 }
 
 export async function setTheme(val, old) {
@@ -938,6 +947,7 @@ window.notifyKanvasResize = notifyKanvasResize;
 window.clip_gallery_urls = clip_gallery_urls;
 window.extract_image_from_gallery = extract_image_from_gallery;
 window.extract_image_from_process = extract_image_from_process;
+window.extract_image_text_from_process = extract_image_text_from_process;
 window.extract_text_from_process = extract_text_from_process;
 window.getCaptionActiveTab = getCaptionActiveTab;
 window.get_img2img_tab_index = get_img2img_tab_index;

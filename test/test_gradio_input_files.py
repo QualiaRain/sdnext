@@ -189,10 +189,10 @@ class TestGradioInputFiles(unittest.TestCase):
         _html, _exif, text, source_info = ui_postprocessing.submit_info(image, '', 0, None)
         self.assertEqual((text, source_info), (texts['input'], texts['input']))
 
-        def run(results, info, tab_index=0, video=None):
+        def run(results, info, tab_index=0, video=None, params=None):
             for result in results:
                 result.info['postprocessing'] = info
-            with patch.object(postprocessing, 'run_postprocessing', return_value=(results, video, info, {})):
+            with patch.object(postprocessing, 'run_postprocessing', return_value=(results, video, info, params or {})):
                 _image, _video, text, html, images_info, _log = ui_postprocessing.submit_process('task(test)', tab_index, None, [], '', '', None, True, True)
             gallery = [{'name': str(self.outside / f'{i}.png')} for i in range(len(results))]
             return *ui_common.update_shown_text(images_info, text, 0, gallery, source_info), html, images_info, gallery
@@ -200,12 +200,20 @@ class TestGradioInputFiles(unittest.TestCase):
         text, _update, html, images_info, _gallery = run([], 'the upscaler failed')
         self.assertEqual((text, images_info), (texts['input'], ''))
         self.assertIn('the upscaler failed', html)
-        self.assertEqual(run([], 'frames: 16', 3, 'video.mp4')[:2], ('frames: 16', gr.update()))
+        for text, _update, html, images_info, _gallery in (run([], 'tensor a (64) must match', 3), run([], 'frames: 16', 3, 'video.mp4', {'frames': 16})): # a failed video run and one that was done
+            self.assertEqual((text, images_info), (texts['input'], ''))
+            self.assertRegex(html, 'must match|16')
+        text, _update, html, images_info, _gallery = run([], texts['result'], 2, params={'Seed': 1}) # a folder whose results are not shown: the page shows the text of the last one
+        self.assertEqual((text, images_info), (texts['result'], ''))
+        self.assertIn('result', html)
 
         text, _update, _html, images_info, gallery = run([Image.new('RGB', (8, 8))], texts['result'])
         self.assertEqual(text, texts['result'])
         self.assertEqual(ui_postprocessing.submit_info(None, images_info, 0, gallery)[2:], (texts['result'], '')) # the input image is removed: the result is sent
         self.assertEqual(ui_postprocessing.submit_info(None, '', 0, None), ('', '', '', ''))
+        self.assertEqual(ui_postprocessing.submit_video(None, images_info, 0, gallery, source_info)[1:], ('', texts['result'])) # an input video is removed
+        self.assertEqual(ui_postprocessing.submit_video(None, '', 0, [], source_info)[1:], ('', texts['input']))
+        self.assertEqual(ui_postprocessing.submit_video(None, '', 0, [], ''), ('', '', ''))
 
         gallery[0]['name'] = str(self.outside / 'result.png')
         image.save(gallery[0]['name'])
