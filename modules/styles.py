@@ -319,6 +319,9 @@ def finite(value):
     return value
 
 
+component_options = ('sd_vae', 'sd_unet', 'sd_unet_secondary', 'sd_text_encoder') # also take None, which their lists do not hold
+
+
 def option_choices(name: str) -> list:
     """what an option offers, empty for one that takes any value or that a style leaves alone"""
     args = getattr(shared.opts.data_labels.get(name, None), 'component_args', None)
@@ -336,7 +339,7 @@ def is_listed(name: str, value) -> bool:
     choices = option_choices(name)
     if len(choices) == 0 or (shared.opts.data_labels[name].component.__name__ == 'DropdownEditable' and name != 'sd_text_encoder'): # also takes a text of its own
         return True
-    if name in ('sd_vae', 'sd_unet', 'sd_unet_secondary', 'sd_text_encoder') and (value == 'None' or (name == 'sd_vae' and sd_vae.find_vae_by_name(value) is not None)): # the text of an image names a vae without its extension
+    if name in component_options and (value == 'None' or (name == 'sd_vae' and sd_vae.find_vae_by_name(value) is not None)): # the text of an image names a vae without its extension
         return True
     return all(item in choices for item in (value if isinstance(value, list) else [value]))
 
@@ -411,7 +414,7 @@ def apply_styles_to_extra(p, style: Style):
         if k == 'sd_vae' and v in vae_types and (v == 'TAESD' or v not in sd_vae.vae_dict): # what an image decoded another way records as its vae: a decode type and not a vae name, set as an override of this value sets it; a vae file with one of the other names is selected, as before
             k, v = 'vae_type', vae_types[v]
         if isinstance(v, str) and v not in (choices := option_choices(k)): # a choice written in another case
-            v = next((choice for choice in choices if isinstance(choice, str) and choice.lower() == v.lower()), v)
+            v = next((choice for choice in (*choices, *(['None'] if k in component_options else [])) if isinstance(choice, str) and choice.lower() == v.lower()), v)
         is_bool_text = isinstance(v, str) and v.lower() in ('true', 'false')
         if hasattr(p, k):
             orig = getattr(p, k)

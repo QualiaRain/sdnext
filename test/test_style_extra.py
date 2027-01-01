@@ -151,11 +151,11 @@ class TestStyleExtra(unittest.TestCase):
         html = '"cover\'><img src=x onerror=alert(1)>"'
         values = {
             'extra_networks_card_fit': ('cover', {'contain': 'contain', 'FILL': 'fill'}, [html, 'other']),
-            'sd_text_encoder': ('Default', {'mine': 'mine', 'None': 'None'}, ['other/repo', html]),
-            'sd_unet': ('Default', {'mine': 'mine', 'None': 'None'}, ['other/repo', html]),
-            'sd_vae': ('Automatic', {'mine.safetensors': 'mine.safetensors', 'mine': 'mine', 'default': 'Default', 'None': 'None'}, ['other', html]),
+            'sd_text_encoder': ('Default', {'mine': 'mine', 'None': 'None', 'none': 'None'}, ['other/repo', html]),
+            'sd_unet': ('Default', {'mine': 'mine', 'None': 'None', 'NONE': 'None'}, ['other/repo', html]),
+            'sd_vae': ('Automatic', {'mine.safetensors': 'mine.safetensors', 'mine': 'mine', 'default': 'Default', 'None': 'None', 'none': 'None'}, ['other', html]),
             'sdp_options': (['Math'], {'"Flash, Memory"': ['Flash', 'Memory'], '[Flash]': ['Flash']}, ['"Flash, other"', html]),
-            'caption_vlm_prompt': ('before', {'"describe the dog"': 'describe the dog'}, []), # takes a text of its own
+            'caption_vlm_prompt': ('before', {'"describe the dog"': 'describe the dog', 'none': 'none'}, []), # takes a text of its own
         }
         for k, (before, taken, left_out) in values.items():
             for text, value in [*taken.items(), *[(text, before) for text in left_out]]:
