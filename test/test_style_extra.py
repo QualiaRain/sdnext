@@ -166,7 +166,7 @@ class TestStyleExtra(unittest.TestCase):
 
     def test_image_format_is_one_that_can_be_saved(self):
         for field in ('samples_format', 'grid_format'):
-            for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('png/../../a.html', None)):
+            for text, value in (('png', 'png'), ('WEBP', 'webp'), ('bmp', 'bmp'), ('exr', 'exr'), ('html', None), ('svg', None), ('psd', None), ('png/../../a.html', None)):
                 with self.subTest(field=field, text=text):
                     p = StableDiffusionProcessingTxt2Img(prompt='x')
                     styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {field}: {text}'))

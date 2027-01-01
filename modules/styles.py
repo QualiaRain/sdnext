@@ -345,7 +345,7 @@ def is_image_format(name: str) -> bool:
     """whether images can be saved in the format: any other name becomes the ending of a jpg, and one named html is opened as a page"""
     from PIL import Image
     ext = f'.{str(name).lower().strip(" .")}'
-    return ext == '.exr' or ext in Image.registered_extensions()
+    return ext == '.exr' or Image.registered_extensions().get(ext, None) in Image.SAVE # some can only be read
 
 
 def is_listed_detailer(names: str | list) -> bool:
