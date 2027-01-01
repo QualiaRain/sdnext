@@ -10438,16 +10438,6 @@ var getENActivePage = () => {
   if (btnApply) btnApply.style.display = pageName === "Style" ? "inline-flex" : "none";
   return pageName;
 };
-var setENState = (state) => {
-  if (!state) return;
-  state.tab = getENActiveTab();
-  state.page = getENActivePage();
-  const el2 = gradioApp().querySelector(`#${state.tab}_extra_state  > label > textarea`);
-  if (el2) {
-    el2.value = JSON.stringify(state);
-    updateInput(el2);
-  }
-};
 function showCardDetails(event2) {
   const tabName = getENActiveTab();
   const btn = gradioApp().getElementById(`${tabName}_extra_details_btn`);
@@ -10456,11 +10446,9 @@ function showCardDetails(event2) {
   event2.preventDefault();
 }
 window.showCardDetails = showCardDetails;
-function getCardDetails(...args) {
-  const el2 = event?.target?.parentElement?.parentElement;
-  if (el2?.classList?.contains("card")) setENState({ op: "getCardDetails", item: el2.dataset.name });
-  else setENState({ op: "getCardDetails", item: null });
-  return [...args];
+function getCardDetails() {
+  const card = event?.target?.closest(".card");
+  return [JSON.stringify({ page: getENActivePage(), item: card?.dataset.name ?? null, filename: card?.dataset.filename ?? null })];
 }
 function readCardTags(el2, tags) {
   const replaceOutsideBrackets = (input, target, replacement) => input.split(/(<[^>]*>|\{[^}]*\})/g).map((part, i) => {
@@ -10501,7 +10489,6 @@ function readCardDescription(page, item) {
       description.value = data?.description?.trim() || "";
       window.updateInput(description);
     }
-    setENState({ op: "readCardDescription", page, item });
   });
 }
 function getCardsForActivePage(tabName = getENActiveTab()) {
@@ -10780,10 +10767,6 @@ function quickSaveStyle() {
   const tabName = getENActiveTab();
   const btnSave = gradioApp().getElementById(`${tabName}_extra_quicksave`);
   if (btnSave) btnSave.click();
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh) {
-    setTimeout(() => btnRefresh.click(), 100);
-  }
 }
 window.quickSaveStyle = quickSaveStyle;
 function selectHistory(id) {
@@ -10792,22 +10775,9 @@ function selectHistory(id) {
   const init = { method: "POST", body: { name: id }, headers };
   authFetch2(`${window.api}/latents`, { method: "POST", body: JSON.stringify({ name: id }), headers });
 }
-var enDirty = false;
-function closeDetailsEN(...args) {
-  enDirty = true;
-  const tabName = getENActiveTab();
-  const btnClose = gradioApp().getElementById(`${tabName}_extra_details_close`);
-  if (btnClose) setTimeout(() => btnClose.click(), 100);
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh && enDirty) setTimeout(() => btnRefresh.click(), 100);
-  return [...args];
-}
-function refeshDetailsEN(args) {
-  const tabName = getENActiveTab();
-  const btnRefresh = gradioApp().getElementById(`${tabName}_extra_refresh`);
-  if (btnRefresh && enDirty) setTimeout(() => btnRefresh.click(), 100);
-  enDirty = false;
-  return args;
+function closeDetailsEN(tabName) {
+  gradioApp().getElementById(`${tabName}_extra_details_close`)?.click();
+  gradioApp().getElementById(`${tabName}_extra_refresh`)?.click();
 }
 function refreshENpage(tabName = getENActiveTab()) {
   if (getCardsForActivePage(tabName).length === 0) {
@@ -11046,7 +11016,6 @@ window.getENActivePage = getENActivePage;
 window.getCardDetails = getCardDetails;
 window.getSelectedNetworks = getSelectedNetworks;
 window.sortExtraNetworks = sortExtraNetworks;
-window.refeshDetailsEN = refeshDetailsEN;
 window.extraNetworksSearchButton = extraNetworksSearchButton;
 window.extraNetworksFilterVersion = extraNetworksFilterVersion;
 window.selectStyle = selectStyle;
@@ -11073,6 +11042,7 @@ function attachGalleryListeners(tabName) {
 var txt2imgGallery;
 var img2imgGallery;
 var controlGallery;
+var extrasGallery;
 var modal;
 async function initiGenerationParams() {
   const t0 = performance.now();
@@ -11091,6 +11061,7 @@ async function initiGenerationParams() {
   if (!txt2imgGallery) txt2imgGallery = attachGalleryListeners("txt2img");
   if (!img2imgGallery) img2imgGallery = attachGalleryListeners("img2img");
   if (!controlGallery) controlGallery = attachGalleryListeners("control");
+  if (!extrasGallery) extrasGallery = attachGalleryListeners("extras");
   modalObserver.observe(modal, { attributes: true, attributeFilter: ["style"] });
   const t1 = performance.now();
   log("initGenerationParams", Math.round(t1 - t0));
@@ -11474,7 +11445,8 @@ function selected_gallery_button() {
   });
   return visibleCurrentButton;
 }
-function selected_gallery_index() {
+function selected_gallery_index(tabname = "") {
+  if (tabname) return Array.from(gradioApp().querySelectorAll(`[id="${tabname}_gallery"] .thumbnails > .thumbnail-item.thumbnail-small`)).findIndex((v) => v.classList.contains("selected"));
   const buttons = all_gallery_buttons();
   const button = selected_gallery_button();
   let result = -1;
@@ -11514,10 +11486,32 @@ function extract_image_from_gallery(gallery) {
   if (index < 0 || index >= gallery.length) index = 0;
   return [gallery[index]];
 }
-function send_to_kanvas(gallery) {
-  const [image] = extract_image_from_gallery(gallery);
-  log("sendToKanvas", image);
-  if (window.loadFromURL && image && image.data) window.loadFromURL(image.data);
+function send_to_kanvas(source) {
+  const [image] = Array.isArray(source) ? extract_image_from_gallery(source) : [source];
+  const data = image?.data || image;
+  log("sendToKanvas", String(data).slice(0, 100));
+  if (window.loadFromURL && data) window.loadFromURL(data);
+}
+function selected_process_text(infos) {
+  try {
+    return JSON.parse(infos).infotexts[Math.max(selected_gallery_index("extras"), 0)] || "";
+  } catch {
+    return "";
+  }
+}
+function extract_image_from_process(results, image, infos, text) {
+  const shown = !image || selected_process_text(infos) === text;
+  const result = shown && results?.[Math.max(selected_gallery_index("extras"), 0)];
+  return result ? [result, null, infos, text] : [null, image, infos, text];
+}
+function extract_image_text_from_process(results, image, infos, source, text) {
+  const [result] = extract_image_from_process(results, image, infos, text);
+  if (result) text = selected_process_text(infos);
+  else if (image) text = source;
+  return [null, null, infos, source, text];
+}
+function extract_text_from_process(infos, text) {
+  return [infos, selected_process_text(infos) || text];
 }
 async function setTheme(val, old) {
   if (!old || val === old) return;
@@ -12123,6 +12117,9 @@ window.updateInput = updateInput2;
 window.notifyKanvasResize = notifyKanvasResize;
 window.clip_gallery_urls = clip_gallery_urls;
 window.extract_image_from_gallery = extract_image_from_gallery;
+window.extract_image_from_process = extract_image_from_process;
+window.extract_image_text_from_process = extract_image_text_from_process;
+window.extract_text_from_process = extract_text_from_process;
 window.getCaptionActiveTab = getCaptionActiveTab;
 window.get_img2img_tab_index = get_img2img_tab_index;
 window.modelmerger = modelmerger;
