@@ -415,6 +415,13 @@ def apply_styles_to_extra(p, style: Style):
             k, v = 'vae_type', vae_types[v]
         if isinstance(v, str) and v not in (choices := option_choices(k)): # a choice written in another case
             v = next((choice for choice in (*choices, *(['None'] if k in component_options else [])) if isinstance(choice, str) and choice.lower() == v.lower()), v)
+        if k in ('sd_model_checkpoint', 'sd_model_refiner') and not (k == 'sd_model_refiner' and v == 'None'): # a style can come from a downloaded file: it selects one of the user's models and does not fetch another
+            model = sd_checkpoint.find_known_checkpoint(str(v)) # also a name such as 1.5, which is read as a number
+            if model is None:
+                log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
+                skipped.append(f'{k}={v}')
+                continue
+            v = model
         is_bool_text = isinstance(v, str) and v.lower() in ('true', 'false')
         if hasattr(p, k):
             orig = getattr(p, k)
@@ -457,15 +464,12 @@ def apply_styles_to_extra(p, style: Style):
         elif is_restricted_option(k): # the value would stay set
             log.warning(f'Apply style: name="{style.name}" option={k} is restricted')
             skipped.append(f'{k}={v}')
-        elif k in ('sd_model_checkpoint', 'sd_model_refiner') and not (k == 'sd_model_refiner' and v == 'None') and not sd_checkpoint.is_known_checkpoint(str(v)): # a style can come from a downloaded file: it selects one of the user's models and does not fetch another
-            log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
-            skipped.append(f'{k}={v}')
         elif k == 'detailer_args' and not is_listed_detailer(v):
             log.warning(f'Apply style: name="{style.name}" option={k} model="{v}" not found')
             skipped.append(f'{k}={v}')
         elif shared.opts.data_labels.get(k, None) is not None:
             try:
-                v = option_value(k, v) # also a model name such as 1.5, which is read as a number
+                v = option_value(k, v)
                 if k not in ('sd_model_checkpoint', 'sd_model_refiner') and not is_listed(k, v): # a model is checked above, as it has more names than the one in the list
                     raise ValueError(f'not a choice: {v}')
             except (OverflowError, TypeError, ValueError) as e: # it would stay set

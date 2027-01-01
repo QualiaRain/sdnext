@@ -203,16 +203,25 @@ class TestStyleExtra(unittest.TestCase):
             outside = os.path.join(folder, 'outside.safetensors').replace('\\', '/')
             with open(outside, 'wb') as f:
                 f.write(b'x')
-            downloaded = [{'name': 'maker/own', 'friendly': 'models/Diffusers/maker/own', 'path': 'models/Diffusers/models--maker--own/snapshots/1'}]
-            taken = ['mine', '1.5', 'huggingface/maker/curated', 'maker/curated', 'maker/variant', 'maker/variant+small', 'huggingface/maker/variant', 'https://huggingface.co/maker/variant', 'maker/own', 'huggingface/maker/own', 'models/Diffusers/maker/own']
+            downloaded = [{'name': name, 'friendly': f'models/Diffusers/{name}', 'path': f'models/Diffusers/models--{name.replace("/", "--")}/snapshots/1', 'hash': '1'} for name in ('maker/own', 'maker/variant')]
+            listed.update({repo['path']: SimpleNamespace(path=repo['path'], title=f'Diffusers/{repo["name"]} [1]') for repo in downloaded})
+            listed.update({'Diffusers/maker/own [1]': listed[downloaded[0]['path']]})
+            taken = { # name in the style: name by which the app finds it, also when it may not look on the hub
+                'mine': 'mine', '1.5': '1.5', 'huggingface/maker/curated': 'huggingface/maker/curated', 'maker/curated': 'huggingface/maker/curated',
+                'maker/variant': 'maker/variant', 'maker/variant+small': 'maker/variant+small', 'huggingface/maker/variant': 'maker/variant', 'https://huggingface.co/maker/variant+small': 'maker/variant+small',
+                'maker/own': 'Diffusers/maker/own [1]', 'huggingface/maker/own': 'Diffusers/maker/own [1]', 'https://huggingface.co/maker/own': 'Diffusers/maker/own [1]', 'models/Diffusers/maker/own': 'Diffusers/maker/own [1]',
+            }
             left_out = ['huggingface/other/repo', 'https://huggingface.co/other/repo', 'other/repo', 'other/repo/folder', 'maker/own-other', 'maker', 'huggingface/', 'https://civitai.com/api/download/models/1', outside, 'unknown']
             for key, option in (('Model', 'sd_model_checkpoint'), ('sd_model_refiner', 'sd_model_refiner')):
                 for name in [*taken, *left_out]:
-                    with self.subTest(key=key, name=name), patch.dict(shared.opts.data, {option: 'before', 'sd_checkpoint_autodownload': True}), patch.dict(sd_checkpoint.checkpoint_aliases, listed), \
+                    with self.subTest(key=key, name=name), patch.dict(shared.opts.data, {option: 'before', 'sd_checkpoint_autodownload': False}), patch.dict(sd_checkpoint.checkpoint_aliases, listed), \
                          patch.object(shared, 'reference_models', reference), patch.object(modelloader, 'diffuser_repos', downloaded), patch.object(modelloader, 'hf_login'), patch.object(modelloader, 'find_diffuser') as search, patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
                         p = StableDiffusionProcessingTxt2Img(prompt='x')
                         styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {key}: "{name}"'))
-                        self.assertEqual(shared.opts.data[option], name if name in taken else 'before')
+                        self.assertEqual(shared.opts.data[option], taken.get(name, 'before'))
+                        found = sd_checkpoint.get_closest_checkpoint_match(shared.opts.data[option]) if name in taken else None
+                        self.assertEqual(found is not None, name in taken)
+                        self.assertEqual(getattr(found, 'subfolder', None), 'small' if name in taken and 'variant' in name else None)
                         self.assertEqual(reload_model.call_count, 1 if name in taken and key == 'Model' else 0)
                         self.assertEqual(p.steps, 30)
                         search.assert_not_called()

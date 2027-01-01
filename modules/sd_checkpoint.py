@@ -320,18 +320,23 @@ def get_closest_checkpoint_match(s: str, local: bool = False) -> CheckpointInfo 
     return None
 
 
-def is_known_checkpoint(name: str) -> bool:
-    """Whether a name selects a listed checkpoint, also by the name of its repository, or a reference model. Any other name the lookup takes is a file outside the list or an address, and a repository can hold code its loader runs."""
+def find_known_checkpoint(name: str) -> str | None:
+    """The name by which the lookup finds a listed checkpoint, also one that is given by its repository, or a reference model, without a search on the hub. None for any other name: the lookup takes it for a file outside the list or an address, and a repository can hold code its loader runs."""
     if get_closest_checkpoint_match(name, local=True) is not None:
-        return True
+        return name
 
     def repository(text):
-        return re.sub(r'^(https://huggingface\.co/|huggingface/)', '', text or '')
+        return re.sub(r'^(https://huggingface\.co/|huggingface/)', '', (text or '').strip())
 
-    name = repository(name.strip())
-    if any(name in (repo['name'], repo['friendly'], repo['path']) for repo in modelloader.diffuser_repos): # downloaded: the names find_diffuser takes
-        return True
-    return any(name in (path, f"{path}+{v.get('subfolder', '')}") for v in shared.reference_models.values() if (path := repository(v.get('path', '')))) # the names the reference search takes
+    name = repository(name)
+    for v in shared.reference_models.values(): # before the downloaded ones: a reference can be a model in a folder of its repository
+        path = repository(v.get('path', ''))
+        if len(path) > 0 and name in (path, f"{path}+{v.get('subfolder', '')}"):
+            return v['path'] + name[len(path):]
+    for repo in modelloader.diffuser_repos:
+        if name in (repo['name'], repo['friendly']) and repo['path'] in checkpoint_aliases:
+            return checkpoint_aliases[repo['path']].title
+    return None
 
 
 def model_hash(filename):
