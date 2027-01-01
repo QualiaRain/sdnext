@@ -173,12 +173,13 @@ class TestStyleExtra(unittest.TestCase):
             outside = os.path.join(folder, 'outside.safetensors').replace('\\', '/')
             with open(outside, 'wb') as f:
                 f.write(b'x')
-            taken = ['mine', '1.5', 'huggingface/maker/curated', 'maker/variant', 'maker/variant+small']
-            left_out = ['huggingface/other/repo', 'https://huggingface.co/other/repo', 'other/repo', 'other/repo/folder', 'https://civitai.com/api/download/models/1', outside, 'unknown']
+            downloaded = [{'name': 'maker/own', 'friendly': 'models/Diffusers/maker/own', 'path': 'models/Diffusers/models--maker--own/snapshots/1'}]
+            taken = ['mine', '1.5', 'huggingface/maker/curated', 'maker/curated', 'maker/variant', 'maker/variant+small', 'huggingface/maker/variant', 'https://huggingface.co/maker/variant', 'maker/own', 'huggingface/maker/own', 'models/Diffusers/maker/own']
+            left_out = ['huggingface/other/repo', 'https://huggingface.co/other/repo', 'other/repo', 'other/repo/folder', 'maker/own-other', 'maker', 'huggingface/', 'https://civitai.com/api/download/models/1', outside, 'unknown']
             for key, option in (('Model', 'sd_model_checkpoint'), ('sd_model_refiner', 'sd_model_refiner')):
                 for name in [*taken, *left_out]:
                     with self.subTest(key=key, name=name), patch.dict(shared.opts.data, {option: 'before', 'sd_checkpoint_autodownload': True}), patch.dict(sd_checkpoint.checkpoint_aliases, listed), \
-                         patch.object(shared, 'reference_models', reference), patch.object(modelloader, 'hf_login'), patch.object(modelloader, 'find_diffuser') as search, patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
+                         patch.object(shared, 'reference_models', reference), patch.object(modelloader, 'diffuser_repos', downloaded), patch.object(modelloader, 'hf_login'), patch.object(modelloader, 'find_diffuser') as search, patch.object(styles.sd_models, 'reload_model_weights') as reload_model:
                         p = StableDiffusionProcessingTxt2Img(prompt='x')
                         styles.apply_styles_to_extra(p, styles.Style('test', extra=f'Steps: 30, {key}: "{name}"'))
                         self.assertEqual(shared.opts.data[option], name if name in taken else 'before')
