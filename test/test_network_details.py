@@ -106,6 +106,27 @@ class TestStyleFiles(unittest.TestCase):
         self.assertEqual(self.read(fn), [{'name': 'one'}, {'name': 'two'}])
 
 
+class Cards(HTMLParser):
+    """ids and files in the html of a page with networks"""
+
+    def __init__(self):
+        super().__init__()
+        self.ids = []
+        self.files = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if 'id' in attrs:
+            self.ids.append(attrs['id'])
+        if 'data-filename' in attrs:
+            self.files.append(attrs['data-filename'])
+
+
+def clicked(demo, button):
+    """function that a button calls"""
+    return next(demo.fns[i].fn for i, event in enumerate(demo.dependencies) if button._id in event['targets']) # pylint: disable=protected-access
+
+
 class Browser:
     """a page of the app: presses buttons as the browser does and keeps what it got, each page on its own"""
 
@@ -334,6 +355,29 @@ class TestDetailsPanel(unittest.TestCase):
             for prompt in ('first', 'second'):
                 self.quick_save(page, 'foo', prompt)
         self.assertEqual({name: style.prompt for name, style in shared.prompt_styles.styles.items()}, {'foo': 'second'})
+
+    def test_folder_with_the_name_of_a_tab(self):
+        os.makedirs(os.path.join(self.folder, 'txt2img'))
+        for name in ('txt2img/one', "txt2img/it's id='txt2img_x ~tabname"):
+            self.lora(name)
+        lora_load.list_available_networks()
+        tabs = ('txt2img', 'img2img', 'control')
+        with patch.dict(shared.opts.data, extra_networks=['Lora']), gr.Blocks() as demo:
+            uis = [ui_extra_networks.create_ui(gr.Group(), gr.Button(), tab) for tab in tabs]
+            shown = {ui.pages[0]._id: ui.pages[0].value for ui in uis} # pylint: disable=protected-access
+            copies = [event for event in demo.dependencies if event['js'] is not None and '.replaceAll(' in event['js']]
+            self.assertEqual([len(html) > 0 for html in shown.values()], [True, False, False])
+            for event in copies: # done by the browser when it opens the page
+                old, new = json.loads(f"[{event['js'].partition('.replaceAll(')[2].partition(')')[0]}]")
+                shown[event['outputs'][0]] = shown[event['inputs'][0]].replace(old, new)
+            refreshed = [clicked(demo, ui.button_refresh)('Lora')[0] for ui in uis]
+        files = sorted(item['filename'] for item in ui_extra_networks.get_pages('Lora')[0].items)
+        self.assertEqual(len([name for name in files if name]), 2) # the card that clears all has none
+        for tab, *pages in zip(tabs, shown.values(), refreshed, strict=True):
+            for html in pages:
+                cards = Cards()
+                cards.feed(html)
+                self.assertEqual((cards.ids, sorted(cards.files)), ([f'{tab}_lora_subdirs', f'{tab}_lora_cards'], files))
 
     def test_details_of_a_wildcard_show_and_save_its_lines(self):
         os.makedirs(os.path.join(self.folder, 'wild', 'color'))

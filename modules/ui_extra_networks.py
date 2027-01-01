@@ -236,7 +236,8 @@ class ExtraNetworksPage:
         return path in self._info_dir_files[directory]
 
     def patch(self, text: str, tabname: str):
-        return text.replace('~tabname', tabname).replace('txt2img', tabname)
+        """the html of the page for a tab: the name of the tab stands in ids only, and in names of files the quote is escaped"""
+        return text.replace("id='~tabname_", f"id='{tabname}_")
 
     def create_xyz_grid(self):
         pass
@@ -493,7 +494,7 @@ class ExtraNetworksPage:
             htmls.append(self.create_html(item, tabname))
         self.html += ''.join(htmls)
         self.page_time = time.time()
-        self.html = f"""<div id='{tabname}_{self_name_id}_subdirs' class='extra-network-subdirs'>{subdirs_html}{versions_html}</div><div id='{tabname}_{self_name_id}_cards' class='extra-network-cards'>{self.html}</div>"""
+        self.html = f"""<div id='~tabname_{self_name_id}_subdirs' class='extra-network-subdirs'>{subdirs_html}{versions_html}</div><div id='~tabname_{self_name_id}_cards' class='extra-network-cards'>{self.html}</div>"""
         log.debug(f'Networks: type="{self.name}" items={len(self.items)} subfolders={len(subdirs)} tab={tabname} folders={self.allowed_directories_for_previews()} list={self.list_time:.2f} thumb={self.preview_time:.2f} desc={self.desc_time:.2f} info={self.info_time:.2f} workers={shared.max_workers}')
         if len(self.missing_thumbs) > 0:
             threading.Thread(target=self.create_thumb).start()
@@ -1010,12 +1011,11 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
                 tab.select(ui_tab_change, _js="getENActivePage", inputs=[ui.button_details], outputs=[ui.button_scan, ui.button_save, ui.button_model])
             if ui.tabname == 'txt2img':
                 clone_pages[page.name] = page_html
-            elif (src := clone_pages.get(page.name)) is not None and len(page_html.value) > 0 and page_html.value == src.value.replace('~tabname', tabname).replace('txt2img', tabname):
+            elif (src := clone_pages.get(page.name)) is not None and len(page_html.value) > 0 and page_html.value == src.value.replace("id='txt2img_", f"id='{tabname}_"):
                 clone_src.append(src)
                 clone_dst.append(page_html)
         if len(clone_dst) > 0: # same html as txt2img except for the tab name: ship it once and let the browser copy it on load
-            tab_js = json.dumps(tabname)
-            js = f"(...pages) => pages.slice(0, {len(clone_dst)}).map((html) => html.replaceAll('~tabname', () => {tab_js}).replaceAll('txt2img', () => {tab_js}))"
+            js = f"""(...pages) => pages.slice(0, {len(clone_dst)}).map((html) => html.replaceAll("id='txt2img_", "id='{tabname}_"))"""
             try:
                 from gradio.context import Context
                 Context.root_block.load(fn=None, _js=js, inputs=clone_src, outputs=clone_dst, queue=False, show_progress='hidden')
@@ -1235,14 +1235,14 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         pages = []
         for page in get_pages():
             if page.title != title:
-                pages.append(page.html if skip_indexing else gr.update()) # the browser already has the other pages; with build on first access they can still be empty in this tab, so send them
+                pages.append(page.patch(page.html, ui.tabname) if skip_indexing else gr.update()) # the browser already has the other pages; with build on first access they can still be empty in this tab, so send them
                 continue
             page.page_time = 0
             page.refresh_time = 0
             page.refresh()
             page.create_page(ui.tabname)
             log.debug(f'Networks: refresh page="{page.title}" items={len(page.items)} tab={ui.tabname}')
-            pages.append(page.html)
+            pages.append(page.patch(page.html, ui.tabname))
         ui.search.update(title)
         return pages
 
@@ -1251,7 +1251,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
         for page in get_pages():
             page.switch_view(ui.tabname)
             log.debug(f'Networks: refresh page="{page.title}" items={len(page.items)} tab={ui.tabname} view={page.view}')
-            pages.append(page.html)
+            pages.append(page.patch(page.html, ui.tabname))
         ui.search.update(title)
         return pages
 
