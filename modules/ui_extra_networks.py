@@ -1077,6 +1077,15 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             log.debug(f'Network delete image: item="{item.name}" filename="{file}"')
         return 'ui/assets/missing.png'
 
+    def read_wildcard(item):
+        """lines of a wildcard, none for a folder and for a file in another encoding than the one they are read with for an image"""
+        try:
+            with open(item.filename, encoding='utf-8-sig') as f:
+                return f.read()
+        except Exception as e:
+            log.error(f'Network wildcard: item="{item.name}" filename="{item.filename}" {e}')
+            return None
+
     def fn_save_desc(item, desc):
         if item is None:
             return desc
@@ -1085,10 +1094,10 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             if params is not None:
                 shared.prompt_styles.save_style(item.name, item.filename, params)
                 clear_extra_network_caches()
-        elif is_type(item, 'Wildcard') and (len(desc.strip()) == 0 or not os.path.isfile(item.filename)): # the text file is the wildcard itself: it is never emptied, and a folder has none
+        elif is_type(item, 'Wildcard') and (len(desc.strip()) == 0 or read_wildcard(item) is None): # the text file is the wildcard itself: it is never emptied, a folder has none, and lines that were not shown are not replaced
             log.warning(f'Network save desc: item="{item.name}" filename="{item.filename}" nothing to save')
         else:
-            fn = os.path.splitext(item.filename)[0] + '.txt'
+            fn = item.filename if is_type(item, 'Wildcard') else os.path.splitext(item.filename)[0] + '.txt'
             with open(fn, 'w', encoding='utf-8') as f:
                 f.write(desc)
             clear_extra_network_caches()
@@ -1182,11 +1191,7 @@ def create_ui(container, button_parent: gr.Button, tabname: str, skip_indexing =
             stat_mtime = item.mtime
         desc = item.description
         if is_type(item, 'Wildcard') and os.path.isfile(item.filename): # its text file is the wildcard, so the text box shows what its save button writes
-            try:
-                with open(item.filename, encoding='utf-8-sig') as f:
-                    desc = f.read()
-            except Exception as e:
-                log.error(f'Network wildcard: item="{item.name}" filename="{item.filename}" {e}')
+            desc = read_wildcard(item) or ''
         info = shared.readfile(os.path.splitext(item.filename)[0] + '.json', silent=True, as_type="dict") if not is_style else {} # the file of a style is no metadata
         if 'modelVersions' in info: # sanitize massive objects
             info['modelVersions'] = []

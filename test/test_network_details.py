@@ -456,6 +456,26 @@ class TestDetailsPanel(unittest.TestCase):
                 page.press(button)
                 self.assertEqual(lines('color.txt'), 'red\nblue\n')
 
+    def test_wildcard_that_cannot_be_read_stays(self):
+        files = {'latin.txt': 'gr\xfcn\nblau\n'.encode('latin-1'), 'COLOR.TXT': b'red\n'}
+        os.makedirs(os.path.join(self.folder, 'wild'))
+        for name, data in files.items():
+            with open(os.path.join(self.folder, 'wild', name), 'wb') as f:
+                f.write(data)
+        with patch.object(shared, 'extra_networks', [ExtraNetworksPageWildcards()]), patch.dict(shared.opts.data, wildcards_dir=os.path.join(self.folder, 'wild')):
+            page = self.browser()
+            box = page.outputs('details_save_desc')[0]
+            for name, shown in (('latin', ''), ('COLOR', 'red\n')):
+                page.open('Wildcards', name)
+                self.assertEqual(page.values[box], shown)
+                page.values[box] += 'blue'
+                page.press('details_save_desc')
+        found = {}
+        for name in os.listdir(os.path.join(self.folder, 'wild')):
+            with open(os.path.join(self.folder, 'wild', name), 'rb') as f:
+                found[name] = f.read().replace(b'\r\n', b'\n')
+        self.assertEqual(found, {**files, 'COLOR.TXT': b'red\nblue'})
+
     def test_saved_metadata_keeps_the_versions(self):
         self.lora('one')
         self.lora('two')
