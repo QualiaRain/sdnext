@@ -484,6 +484,11 @@ def apply_styles_to_extra(p, style: Style):
     log.debug(f'Apply style: name="{style.name}" prompt={has_prompt} negative={has_negative} params={params} settings={settings} unknown={skipped} reference={reference}')
 
 
+def as_text(value) -> str:
+    """a field of a style file: one written by hand or by another app can also hold null or a number"""
+    return '' if value is None else str(value)
+
+
 class StyleDatabase:
     def __init__(self, opts):
         from modules import paths
@@ -580,11 +585,11 @@ class StyleDatabase:
                 name = self.style_name(style, fn, prefix)
                 new_style = Style(
                     name=name,
-                    desc=style.get('description', name),
-                    prompt=style.get("prompt", ""),
-                    negative_prompt=style.get("negative", ""),
-                    extra=style.get("extra", ""),
-                    wildcards=style.get("wildcards", ""),
+                    desc=as_text(style.get('description', name)),
+                    prompt=as_text(style.get("prompt", "")),
+                    negative_prompt=as_text(style.get("negative", "")),
+                    extra=as_text(style.get("extra", "")),
+                    wildcards=as_text(style.get("wildcards", "")),
                     preview=style.get("preview", None),
                     filename=fn,
                     mtime=os.path.getmtime(fn),

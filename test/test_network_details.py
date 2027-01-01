@@ -63,6 +63,18 @@ class TestStyleFiles(unittest.TestCase):
         self.styles.save_style('one', fn, {'prompt': 'new'})
         self.assertEqual(self.read(fn), {'name': 'one', 'prompt': 'new', 'preview': 'data:x'})
 
+    def test_fields_that_hold_no_text(self):
+        """A table of styles of an older version is read into such files, with null for a cell that is not there."""
+        keys = {'prompt': 'prompt', 'negative': 'negative_prompt', 'extra': 'extra', 'wildcards': 'wildcards', 'description': 'description'}
+        for value, text in ((None, ''), (30, '30'), (['a'], "['a']"), ({'Steps': 30}, "{'Steps': 30}")):
+            with self.subTest(value=value):
+                self.write('one.json', {'name': 'one', **dict.fromkeys(keys, value)})
+                style = self.styles.styles['one']
+                self.assertEqual({key: getattr(style, name) for key, name in keys.items()}, dict.fromkeys(keys, text))
+                p = processing.StableDiffusionProcessingTxt2Img(prompt='fox', negative_prompt='', styles=['one'], seed=1)
+                self.styles.apply_styles_to_prompts(['fox'], [''], ['one'], [1], p=p)
+                styles.apply_styles_to_extra(p, style)
+
     def test_saved_new_style_is_listed(self):
         name, fn = self.styles.new_style('a red fox')
         self.styles.save_style(name, fn, {'prompt': 'a red fox'})
