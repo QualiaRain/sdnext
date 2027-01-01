@@ -631,6 +631,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     if shared.sd_model is None: # triggers load if not loaded
         log.warning('Aborted: op=generate model not loaded')
+        if is_generator:
+            yield 'Error: model not loaded' # callers iterate, so the return value alone never reaches the ui or api
         return [], '', '', 'Error: model not loaded'
 
     unit_type = unit_type.strip().lower() if unit_type is not None else ''
@@ -656,6 +658,8 @@ def control_run(state: str = '', # pylint: disable=keyword-arg-before-vararg
 
     # set pipeline
     if pipe is None:
+        if is_generator:
+            yield 'Pipeline not set'
         return [], '', '', 'Pipeline not set'
     elif pipe.__class__.__name__ != shared.sd_model.__class__.__name__:
         original_pipeline = shared.sd_model

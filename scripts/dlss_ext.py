@@ -60,7 +60,7 @@ def create_ui(parent, video_options=False):
                 dlss_full = gr.Checkbox(label='DLSS full precision', value=False, elem_id=f'{parent}_dlss_full')
                 dlss_graph = gr.Checkbox(label='DLSS use CUDA graph', value=False, elem_id=f'{parent}_dlss_graph')
                 dlss_chunk = gr.Slider(label='DLSS chunk size', minimum=0, maximum=262144, step=16384, value=131072, elem_id=f'{parent}_dlss_chunk_tokens')
-                dlss_chunk.change(lambda x: os.environ.__setitem__("DLSS_CHUNK_TOKENS", str(x)))
+                dlss_chunk.change(fn=lambda x: os.environ.__setitem__("DLSS_CHUNK_TOKENS", str(x)), inputs=[dlss_chunk], outputs=[], show_progress='hidden')
 
         with gr.Accordion('Video Options', open=False, elem_id=f'{parent}_dlss_video', visible=video_options):
             from modules.video_models import video_codecs, video_utils

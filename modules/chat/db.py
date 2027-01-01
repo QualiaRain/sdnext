@@ -327,6 +327,8 @@ def update_session(session_id, db_path=None, **fields):
         selected_ids = list(dict.fromkeys(selected_ids))
         fields['selected_image_ids'] = _dump(selected_ids)
         fields['selected_image_id'] = selected_ids[0] if selected_ids else None
+    if 'drafts' in fields and fields['drafts'] is None: # column is not nullable
+        raise ValueError('drafts must be an object')
     for field in ('drafts', 'last_generation_snapshot'):
         if field in fields and fields[field] is not None:
             if not isinstance(fields[field], dict):

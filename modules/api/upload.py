@@ -76,7 +76,7 @@ def post_upload(file: UploadFile, overwrite: str = Form(''), path: str = Form(''
         content = file.file.read()
         with open(fn, 'wb') as f:
             f.write(content)
-        res = ResUpload(input=file.filename, output=fn, mime=file.content_type, size=len(content), overwrite=len(overwrite) > 0)
+        res = ResUpload(input=file.filename, output=fn, mime=file.content_type or 'application/octet-stream', size=len(content), overwrite=len(overwrite) > 0)
         log.trace(f'API upload: {res.dict()}')
         return res
     except Exception as e:

@@ -3,6 +3,7 @@ import os
 import time
 import asyncio
 import base64
+from pathlib import Path
 from secrets import compare_digest
 from urllib.parse import quote, unquote
 from anyio import CapacityLimiter, to_thread
@@ -277,6 +278,14 @@ def register_api(api): # register api
     api.add_api_route("/sdapi/v1/browser/thumb", get_thumb, methods=["GET"], response_model=dict)
     api.add_api_route("/sdapi/v1/browser/files", ht_files, methods=["GET"], response_model=list)
 
+    def ws_folder_allowed(folder: str) -> bool:
+        if shared.demo is None or not folder.strip():
+            return False
+        from modules.api import helpers
+        resolved = Path(folder).resolve()
+        allowed = helpers.allowed_folders(tuple(shared.demo.allowed_paths))
+        return any(root == resolved or root in resolved.parents for root in allowed)
+
     @api.app.websocket("/sdapi/v1/browser/files")
     async def ws_files(ws: WebSocket):
         if not ws_authenticated(ws):
@@ -287,6 +296,11 @@ def register_api(api): # register api
             await manager.connect(ws)
             folder = await ws.receive_text()
             folder = unquote(folder).replace('%3A', ':')
+            if not ws_folder_allowed(folder): # same restriction as the http route: only gallery and allowed folders can be listed
+                log.error(f'Gallery: type=ws folder="{folder}" not allowed')
+                await ws.close(code=1008)
+                manager.disconnect(ws)
+                return
             t0 = time.time()
             numFiles = 0
             files = list(files_cache.list_files(folder, recursive=True)) # snapshot: the loop below yields and cached file lists can be refreshed meanwhile

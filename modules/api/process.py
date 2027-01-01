@@ -25,8 +25,8 @@ class ResPreprocess(BaseModel):
 class ReqMask(BaseModel):
     image: str = Field(title="Image", description="The base64 encoded image")
     type: str = Field(title="Mask type", description="Type of masking image to return")
-    mask: str | None = Field(title="Mask", description="If optional mask image is not provided auto-masking will be performed")
-    model: str | None = Field(title="Model", description="The model to use for preprocessing")
+    mask: str | None = Field(default=None, title="Mask", description="If optional mask image is not provided auto-masking will be performed")
+    model: str | None = Field(default=None, title="Model", description="The model to use for preprocessing")
     params: dict | None = Field(default={}, title="Settings", description="Preprocessor settings")
 
 class ResMask(BaseModel):
@@ -35,7 +35,7 @@ class ResMask(BaseModel):
 
 class ReqFace(BaseModel):
     image: str = Field(title="Image", description="The base64 encoded image")
-    model: str | None = Field(title="Model", description="The model to use for detection")
+    model: str | None = Field(default=None, title="Model", description="The model to use for detection")
 
 class ResFace(BaseModel):
     classes: list[int] = Field(title="Class", description="The class of detected item")
@@ -131,7 +131,7 @@ class APIProcess:
         boxes = []
         labels = []
         with self.queue_lock:
-            items = shared.detailer.predict(req.model, req.model, image)
+            items = shared.detailer.predict(req.model or '', req.model or '', image)
             for item in items:
                 images.append(encode_pil_to_base64(item.item))
                 scores.append(item.score)

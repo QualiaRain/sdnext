@@ -184,7 +184,7 @@ class FlowMatchDPMSolverMultistepScheduler(SchedulerMixin, ConfigMixin):
         if sigma_schedule not in [None, "karras", "exponential", "lambdas", "betas", "flowmatch"]:
             raise NotImplementedError(f"{sigma_schedule} is not implemented for {self.__class__}")
 
-        if beta_schedule not in ["linear", "scaled linear"]:
+        if beta_schedule not in ["linear", "scaled linear", "scaled_linear"]: # "scaled_linear" is the spelling diffusers model configs use
             raise NotImplementedError(f"{beta_schedule} is not implemented for {self.__class__}")
 
         # setable values
@@ -261,7 +261,7 @@ class FlowMatchDPMSolverMultistepScheduler(SchedulerMixin, ConfigMixin):
                 betas = torch.tensor(self.config.trained_betas, dtype=torch.float64)
             elif self.config.beta_schedule == "linear":
                 betas = torch.linspace(beta_start, beta_end, self.config.num_train_timesteps, dtype=torch.float64)
-            elif self.config.beta_schedule == "scaled linear":
+            elif self.config.beta_schedule in ("scaled linear", "scaled_linear"):
                 # this schedule is very specific to the latent diffusion model.
                 betas = torch.linspace(beta_start**0.5, beta_end**0.5, self.config.num_train_timesteps, dtype=torch.float64) ** 2
             else:
@@ -281,7 +281,7 @@ class FlowMatchDPMSolverMultistepScheduler(SchedulerMixin, ConfigMixin):
                 betas = torch.tensor(self.config.trained_betas, dtype=torch.float64)
             elif self.config.beta_schedule == "linear":
                 betas = torch.linspace(beta_start, beta_end, self.config.num_train_timesteps, dtype=torch.float64)
-            elif self.config.beta_schedule == "scaled linear":
+            elif self.config.beta_schedule in ("scaled linear", "scaled_linear"):
                 # this schedule is very specific to the latent diffusion model.
                 betas = torch.linspace(beta_start**0.5, beta_end**0.5, self.config.num_train_timesteps, dtype=torch.float64) ** 2
             else:

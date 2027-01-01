@@ -279,8 +279,6 @@ def run(selected: models_def.Model, *,
     # set scheduler params
     orig_dynamic_shift = shared.opts.schedulers_dynamic_shift
     orig_sampler_shift = shared.opts.schedulers_shift
-    shared.opts.data['schedulers_dynamic_shift'] = dynamic_shift
-    shared.opts.data['schedulers_shift'] = sampler_shift
     if hasattr(shared.sd_model, 'scheduler') and hasattr(shared.sd_model.scheduler, 'config') and hasattr(shared.sd_model.scheduler, 'register_to_config'):
         if hasattr(shared.sd_model.scheduler.config, 'use_dynamic_shifting'):
             shared.sd_model.scheduler.config.use_dynamic_shifting = dynamic_shift
@@ -303,14 +301,17 @@ def run(selected: models_def.Model, *,
     err = None
     t0 = time.time()
     processed = None
+    shared.opts.data['schedulers_dynamic_shift'] = dynamic_shift # process-wide while this run samples; the finally puts them back whatever happens
+    shared.opts.data['schedulers_shift'] = sampler_shift
     try:
         processed = processing.process_images(p)
     except Exception as e:
         err = str(e)
         errors.display(e, 'video')
+    finally:
+        shared.opts.data['schedulers_dynamic_shift'] = orig_dynamic_shift
+        shared.opts.data['schedulers_shift'] = orig_sampler_shift
     t1 = time.time()
-    shared.opts.data['schedulers_dynamic_shift'] = orig_dynamic_shift
-    shared.opts.data['schedulers_shift'] = orig_sampler_shift
     p.close()
 
     # done

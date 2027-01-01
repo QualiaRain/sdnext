@@ -135,7 +135,7 @@ def process_batch(p, input_files, input_dir, output_dir, inpaint_mask_dir, args)
             else:
                 basename = ''
             if output_dir == '':
-                output_dir = shared.opts.outdir_img2img_samples
+                output_dir = resolve_output_path(shared.opts.outdir_samples, shared.opts.outdir_img2img_samples) # same folder a single img2img run saves to
             os.makedirs(output_dir, exist_ok=True)
             info, items = images.read_info_from_image(image)
             for k, v in items.items():

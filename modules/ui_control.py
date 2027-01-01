@@ -164,7 +164,7 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler
     debug(f'Control: tab="{active_tab}" job={job_id} scheduled="{scheduler}" args={args}')
     progress.add_task_to_queue(job_id)
     with call_queue.get_lock():
-        yield [None, None, None, None, 'Control: starting', '']
+        yield [None, None, None, 'Control: starting', ''] # image, video, gallery, text, stats: same shape as return_controls
         shared.mem_mon.reset()
         jobid = shared.state.begin('Control')
         progress.start_task(job_id)
@@ -180,7 +180,7 @@ def generate_click_generator(job_id: str, state: str, active_tab: str, scheduler
         except Exception as e:
             log.error(f"Control exception: {e}")
             errors.display(e, 'Control')
-            yield [None, None, None, None, f'Control: Exception: {e}', '']
+            yield [None, None, None, f'Control: Exception: {e}', '']
         finally:
             progress.finish_task(job_id)
             shared.state.end(jobid)
@@ -213,7 +213,7 @@ def generate_click(job_id: str, state: str, active_tab: str, scheduler: str, *ar
         except Exception as e:
             log.error(f"Control exception: {e}")
             errors.display(e, 'Control')
-            return [None, None, None, None, f'Control: Exception: {e}', '']
+            return [None, None, None, f'Control: Exception: {e}', '']
         finally:
             progress.finish_task(job_id)
             shared.state.end(jobid)

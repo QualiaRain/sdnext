@@ -67,6 +67,13 @@ class ThrottleStatus(IntFlag):
         return ', '.join(self.active())
 
 
+def to_float(val) -> float:
+    try:
+        return float(val)
+    except (TypeError, ValueError): # rocm-smi omitted the key, value is 'unknown'
+        return 0.0
+
+
 def get_rocm_smi():
     try:
         with contextlib.nullcontext():
@@ -99,7 +106,7 @@ def get_rocm_smi():
                 'Throttle reason': str(ThrottleStatus(int(rocm_smi_data[key].get("throttle_status", 0)))),
             }
             name = rocm_smi_data[key].get('Device Name', 'unknown')
-            chart = (load["memory"], load["gpu"])
+            chart = (to_float(load["memory"]), to_float(load["gpu"]))
             devices.append({
                 'name': name,
                 'data': data,

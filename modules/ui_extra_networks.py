@@ -159,11 +159,11 @@ def init_api():
         page_dict = next(iter([x for x in get_pages() if x.name.lower() == page.lower()]), None)
         if page_dict is None:
             return JSONResponse({ 'page': 'none' })
-        item_dict = next(iter([x for x in page_dict.items if (x['alias'].lower() == item.lower() or x['name'].lower() == item.lower())]), None)
+        item_dict = next(iter([x for x in page_dict.items if (x.get('alias', '').lower() == item.lower() or x.get('name', '').lower() == item.lower())]), None)
         if item_dict is None:
             return JSONResponse({ 'item': 'none' })
         obj = json.dumps(item_dict, cls=DateTimeEncoder)
-        return JSONResponse(obj)
+        return Response(content=obj, media_type='application/json')
 
     shared.api.add_api_route("/sdapi/v1/network", get_network, methods=["GET"])
     shared.api.add_api_route("/sdapi/v1/network/thumb", get_thumb, methods=["GET"], auth=False)

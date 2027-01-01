@@ -463,8 +463,7 @@ class StableDiffusionProcessing:
         # special handled items
         self.sampler_name = sampler_name or processing_helpers.get_sampler_name(sampler_index, img=True)
         self.hr_sampler_name: str = hr_sampler_name if hr_sampler_name != 'Same as primary' else self.sampler_name
-        self.inpaint_full_res = inpaint_full_res if isinstance(inpaint_full_res, bool) else self.inpaint_full_res
-        self.inpaint_full_res = inpaint_full_res != 0 if isinstance(inpaint_full_res, int) else self.inpaint_full_res
+        self.inpaint_full_res = inpaint_full_res != 0 if isinstance(inpaint_full_res, (bool, int)) else getattr(self, 'inpaint_full_res', False) # flag or radio index; anything else keeps the current value, or the default on a new object
         try:
             self.override_settings = {k: v for k, v in (override_settings or {}).items() if k not in shared.restricted_opts}
         except Exception as e:
