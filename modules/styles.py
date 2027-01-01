@@ -691,6 +691,10 @@ class StyleDatabase:
         shared.state.end(jobid)
         return parsed_positive, parsed_negative
 
+    def get_templates(self, prompt, negative, styles):
+        """The prompts as typed, each followed by the text of its styles: the form in which a generation text keeps them, from which a paste takes the styles off again"""
+        return _append_style_to_template(prompt, ' '.join(self.get_style_prompts(styles))), _append_style_to_template(negative, ' '.join(self.get_negative_style_prompts(styles)))
+
     def apply_styles_to_prompt(self, prompt, styles, wildcards:bool=True):
         if styles is None:
             return prompt

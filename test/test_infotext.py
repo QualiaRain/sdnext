@@ -154,6 +154,30 @@ class TestInfotext(unittest.TestCase):
                         params = infotext.parse(file.read())
                     self.assertEqual((params['Prompt'] or '', params['Negative prompt'] or '', params['Steps'], params['Seed'], params['Size-1']), (prompt, negative or '', 5, 7, 64))
 
+    def test_video_params_give_the_styles_back(self):
+        from modules import styles  # pylint: disable=import-outside-toplevel
+        from modules import generation_parameters_copypaste as copypaste  # pylint: disable=import-outside-toplevel
+        from modules.video_models import video_save  # pylint: disable=import-outside-toplevel
+
+        database = styles.StyleDatabase.__new__(styles.StyleDatabase)
+        database.no_style = styles.Style('None')
+        database.styles = {'film': styles.Style('film', prompt='film grain', negative_prompt='sharp'), 'wrap': styles.Style('wrap', prompt='photo of {prompt}, soft'), 'dark': styles.Style('dark', negative_prompt='bright')}
+        with patch.object(copypaste.shared, 'prompt_styles', database):
+            for names in (['film'], ['wrap'], ['dark'], ['wrap', 'film'], ['film', 'gone']):
+                for prompt, negative in (('a cat', 'blurry'), ('a cat\nin a box', ''), ('', 'blurry, bad')):
+                    with self.subTest(names=names, prompt=prompt, negative=negative), tempfile.TemporaryDirectory() as folder:
+                        p = SimpleNamespace(prompt=prompt, negative_prompt=negative, steps=5, sampler_name='Euler', seed=7, video_engine='Engine', video_model='Model', frames=17, width=64, height=32, styles=names)
+                        filename = os.path.join(folder, 'clip.txt')
+                        video_save.save_params(p, filename)
+                        with open(filename, encoding='utf8') as file:
+                            params = infotext.parse(file.read())
+                        copypaste.paste_styles_once(params, ['Styles', 'Template', 'Negative template'])
+                        pasted = tuple(params.get(template, params[field]) or '' for template, field in (('Template', 'Prompt'), ('Negative template', 'Negative prompt')))
+                        if 'gone' in names: # the text of the other style stays in the prompts once
+                            self.assertEqual((params['Styles'], pasted[0]), ([], ', '.join(x for x in (prompt, 'film grain') if x)))
+                        else:
+                            self.assertEqual((params['Styles'], pasted), ('; '.join(names), (prompt, negative)))
+
     def test_pasted_styles_give_the_same_prompt(self):
         from modules import extra_networks, styles  # pylint: disable=import-outside-toplevel
         from modules import generation_parameters_copypaste as copypaste  # pylint: disable=import-outside-toplevel

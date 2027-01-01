@@ -46,7 +46,13 @@ def save_params(p, filename: str | None = None):
     prompt, dct = '', {}
     if p is not None:
         # sampler_index, sampler_shift, dynamic_shift, guidance_scale, guidance_true, init_image, init_strength, last_image, vae_type, vae_tile_frames, mp4_fps, mp4_interpolate, mp4_codec, mp4_ext, mp4_opt, mp4_video, mp4_frames, mp4_sf, mp4_thumb, vlm_enhance, vlm_model, vlm_system_prompt, override_settings = args
-        prompt = f'{p.prompt or ""}\nNegative prompt: {p.negative_prompt or ""}\n' # the lines of a generation text: with a label of its own the prompt is pasted together with it
+        positive, negative = p.prompt or '', p.negative_prompt or ''
+        template, negative_template = shared.prompt_styles.get_templates(positive, negative, p.styles if isinstance(p.styles, list) else None)
+        prompt = f'{positive}\nNegative prompt: {negative}\n' # the lines of a generation text: with a label of its own the prompt is pasted together with it
+        if template != positive: # without these two a paste does not find the text of the styles in the prompts, and leaves the styles out
+            prompt += f'Template: {template}\n'
+        if negative_template != negative:
+            prompt += f'Negative template: {negative_template}\n'
         dct = {
             "Steps": p.steps,
             "Sampler": p.sampler_name,
